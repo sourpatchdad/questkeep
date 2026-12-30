@@ -50,6 +50,8 @@ test('a new schedule leaves finished dates alone', async ({ page }) => {
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(page, 'Saved.');
   await go(page, 'completed');
+  // Until then this is still Upcoming, which lists the task on every date.
+  await expect(page.getByRole('heading', { name: 'Completed', level: 1 })).toBeVisible();
   await expect(task(page, 'Stretch')).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Reopen Stretch' })).toHaveCount(0);
   await expect(task(page, 'Stretch')).toContainText('From an earlier schedule.');
