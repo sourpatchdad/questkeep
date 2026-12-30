@@ -1,8 +1,5 @@
-import * as rruleModule from 'rrule';
+import { RRule } from 'rrule';
 import { addUnits, dayOf, isDate, monthOf, weekdayOf, type ISODate, type Unit } from './dates.ts';
-
-// rrule ships CommonJS and ES builds; bundlers and Node expose it differently.
-const { RRule } = ((rruleModule as { default?: typeof rruleModule }).default ?? rruleModule) as typeof rruleModule;
 
 export type Weekday = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
 export const WEEKDAYS: readonly Weekday[] = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];

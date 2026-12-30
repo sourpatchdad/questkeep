@@ -7,5 +7,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // rrule's CommonJS build hides its named exports from Node.
+    server: { deps: { inline: ['rrule'] } },
   },
 });

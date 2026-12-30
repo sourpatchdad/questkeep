@@ -1,4 +1,4 @@
-import type { Appearance } from '../art/character/compose.ts';
+import { STARTER_LOOK } from '../art/character/starter.ts';
 import { FixedClock } from '../domain/clock.ts';
 import { addDays, localParts, toInstant, weekdayOf, type ISODate } from '../domain/dates.ts';
 import type { RecurrenceRule, Weekday } from '../domain/recurrence.ts';
@@ -10,11 +10,6 @@ import { emptyDraft, taskService } from '../services/tasks.ts';
 import { STORES, type QuestDb } from './db.ts';
 
 export const DEFAULT_SETTINGS: UserSettings = { theme: 'system', game: true, reduceMotion: false, allDayReminderTime: '09:00', browserNotifications: false };
-
-export const STARTER_LOOK: Appearance = {
-  build: 'slim', skin: 'honey', eyes: 'bright', eyeColor: 'dark', mouth: 'smile', detail: 'none', hair: 'tousled', hairColor: 'walnut',
-  top: 'shirt', topDye: 'forest', bottom: 'trousers', bottomDye: 'bark', shoes: 'boots', shoeDye: 'bark', accessory: 'kerchief', accessoryDye: 'brick',
-};
 
 export async function clearAll(db: QuestDb): Promise<void> {
   const tx = db.transaction([...STORES], 'readwrite');

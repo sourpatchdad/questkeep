@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../domain/catalog.ts';
-import { STARTER_LOOK } from '../data/seed.ts';
+import { STARTER_LOOK } from './character/starter.ts';
 import { ANIMATIONS, composeCharacter, composeItemIcon, FEET, FRAME, type Appearance } from './character/compose.ts';
 import { EYES, FACE_DETAILS, MOUTHS } from './character/face.ts';
 import { HAIR_STYLES } from './character/hair.ts';
