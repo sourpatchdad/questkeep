@@ -1,0 +1,47 @@
+import { expect, type Page } from '@playwright/test';
+
+/** Tuesday, January 12, 2027, mid-morning in Chicago. */
+export const NOW = '2027-01-12T10:20:00-06:00';
+
+export async function open(page: Page, time = NOW): Promise<string[]> {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  await page.clock.install({ time: new Date(time) });
+  await page.goto('/');
+  return problems;
+}
+
+export async function demo(page: Page): Promise<string[]> {
+  const problems = await open(page);
+  await page.getByRole('button', { name: 'Look around the demo' }).click();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  return problems;
+}
+
+export async function own(page: Page): Promise<string[]> {
+  const problems = await open(page);
+  await page.getByRole('button', { name: 'Create my character' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  return problems;
+}
+
+export const go = async (page: Page, path: string) => { await page.evaluate((h) => { location.hash = h; }, `#/${path}`); };
+export const quick = (page: Page) => page.getByRole('textbox', { name: /^Add a task/ });
+export const add = async (page: Page, text: string) => { await quick(page).fill(text); await quick(page).press('Enter'); await expect(quick(page)).toHaveValue(''); };
+export const finish = (page: Page, title: string) => page.getByRole('checkbox', { name: `Finish ${title}`, exact: true });
+export const task = (page: Page, title: string) => page.getByRole('listitem').filter({ has: page.locator('.task-title', { hasText: title }) });
+export const coins = async (page: Page, n: number) => expect(page.locator('.coins').first()).toContainText(new RegExp(`^${n.toLocaleString('en-US')} `));
+export const toast = (page: Page, text: string | RegExp) => expect(page.locator('.toast', { hasText: text }).last()).toBeVisible();
+
+export async function space(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: /^Space: / }).click();
+  await page.getByRole('menuitemradio', { name }).or(page.getByRole('menuitem', { name })).first().click();
+  await expect(page.getByRole('button', { name: `Space: ${name}. Switch space` })).toBeVisible();
+}
+
+export async function noSidewaysScroll(page: Page, where: string): Promise<void> {
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(over, `${where} scrolls sideways by ${over}px`).toBeLessThanOrEqual(0);
+}

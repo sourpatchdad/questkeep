@@ -1,0 +1,83 @@
+import { expect, test } from '@playwright/test';
+import { demo, finish, go, own, space, toast } from './helpers.ts';
+
+test('switching spaces shows only what belongs there', async ({ page }) => {
+  await demo(page);
+  await space(page, 'Maple Street');
+  await expect(finish(page, 'Buy dish soap and sponges')).toBeVisible();
+  await expect(page.getByText('Book a dental cleaning')).toHaveCount(0);
+
+  await space(page, 'Field office');
+  await expect(finish(page, 'Follow up with Hartwell Supply')).toBeVisible();
+  await expect(page.locator('.coins, .scene-panel, .mini')).toHaveCount(0);
+  await finish(page, 'Follow up with Hartwell Supply').check();
+  await toast(page, 'Finished “Follow up with Hartwell Supply”.');
+  await expect(page.locator('.toast', { hasText: 'coins' })).toHaveCount(0);
+});
+
+test('another person never sees personal tasks, coins, or belongings', async ({ page }) => {
+  await demo(page);
+  for (const p of ['today', 'all', 'upcoming', 'completed']) { await go(page, p); await expect(page.getByText('surprise birthday present')).toHaveCount(0); }
+  await go(page, 'settings');
+  await page.getByRole('radio', { name: 'Sam' }).click();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await go(page, 'all');
+  await expect(finish(page, 'Buy a surprise birthday present for Robin')).toBeVisible();
+  for (const p of ['today', 'all', 'upcoming', 'completed']) { await go(page, p); await expect(page.getByText(/dental cleaning|library books|HVAC/)).toHaveCount(0); }
+
+  await space(page, 'Maple Street');
+  await page.getByRole('button', { name: /^Space: / }).click();
+  await expect(page.getByRole('menuitemradio', { name: /Field office/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await go(page, 'adventure');
+  await expect(page.locator('.plaque')).toContainText('Here now: Robin');
+  await expect(page.locator('.plaque')).not.toContainText('Robin, level');
+  await go(page, 'all');
+  await expect(page.getByRole('checkbox', { name: 'Finish Pay the electric bill' })).toHaveCount(0);
+  await expect(page.getByText('Assigned to Robin', { exact: false }).first()).toBeAttached();
+});
+
+test('create a space, change its rules, and leave no trace in the personal one', async ({ page }) => {
+  await demo(page);
+  await go(page, 'spaces');
+  await page.getByRole('button', { name: 'New shared space' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Garden club');
+  await page.getByRole('radio', { name: 'Other group' }).check();
+  await page.getByRole('button', { name: 'Create space' }).click();
+  await toast(page, 'Created Garden club.');
+  await page.getByRole('button', { name: 'Add a person' }).click();
+  await page.getByRole('menuitem', { name: 'Jo' }).click();
+  await expect(page.locator('.members')).toContainText('Jo');
+  await page.getByLabel('Tasks only').click();
+  await expect(page.locator('.coins')).toHaveCount(0);
+});
+
+test('back up, start over, restore, and reset the demo', async ({ page }) => {
+  await demo(page);
+  await go(page, 'settings/data');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup' }).click()]);
+  let saved = '';
+  for await (const part of await file.createReadStream()) saved += part;
+  await page.getByRole('button', { name: 'Start your own' }).click();
+  await page.getByRole('button', { name: 'Erase and start' }).click();
+  await expect(page.getByRole('heading', { name: 'Create your character' })).toBeVisible();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(page.getByText('Book a dental cleaning')).toHaveCount(0);
+  await go(page, 'settings/data');
+  await page.getByLabel('Backup file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(saved) });
+  await go(page, 'today');
+  await finish(page, 'Book a dental cleaning').check();
+  await go(page, 'settings/data');
+  await page.getByRole('button', { name: 'Reset the demo' }).click();
+  await page.getByRole('button', { name: 'Replace with the demo' }).click();
+  await expect(finish(page, 'Book a dental cleaning')).toBeVisible();
+});
+
+test('a bad backup file is refused and nothing changes', async ({ page }) => {
+  await own(page);
+  await go(page, 'settings/data');
+  await page.getByLabel('Backup file').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"not":"a backup"}') });
+  await expect(page.locator('.toast-error')).toBeVisible();
+  await go(page, 'today');
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+});
