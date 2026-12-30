@@ -48,7 +48,11 @@ function dice(seed: number) {
 }
 type Dice = ReturnType<typeof dice>;
 
-/** Two zones a day apart, half-hour and 45-minute offsets, a half-hour clock change, and both hemispheres. */
+/**
+ * Two zones a day apart, half-hour and 45-minute offsets, a half-hour clock
+ * change, and both hemispheres. None changed its rules lately, because each
+ * browser and each Node brings its own copy of them and some copies are old.
+ */
 const ZONES = ['America/Chicago', 'Europe/Paris', 'Europe/Dublin', 'Australia/Lord_Howe', 'Pacific/Auckland', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Asia/Kathmandu', 'America/St_Johns', 'America/Santiago', 'UTC'];
 
 const cal = (r: Partial<CalendarRule> & Pick<CalendarRule, 'freq' | 'start'>): CalendarRule => ({ kind: 'calendar', interval: 1, shortMonth: 'last-day', end: { type: 'never' }, ...r });
@@ -101,6 +105,11 @@ function schedule() {
     const through = roll(4) ? null : addDays(from, roll(400));
     return { rule, rrules: toRRules(rule), limit, from, through, dates: calendarDates(rule, limit, from, through ?? undefined) };
   });
+  // An end count covers all of a month's days together, however many lines they expand from.
+  for (const [days, count] of [[[15, 31], 3], [[31, 30, 29], 4], [[1, -1], 5]] as const) {
+    const rule = cal({ freq: 'month', start: '2027-01-01', month: { mode: 'dates', days: [...days] }, end: { type: 'count', count } });
+    dates.push({ rule, rrules: toRRules(rule), limit: 10, from: rule.start, through: null, dates: calendarDates(rule, 10) });
+  }
 
   /** One task lived through: finished late, early, or skipped, then given a new schedule. */
   const lives = Array.from({ length: 600 }, () => {
@@ -148,7 +157,9 @@ function schedule() {
     { kind: 'after-completion', interval: 1, unit: 'day', start: '2027-01-01', end: { type: 'never' } },
   ] satisfies RecurrenceRule[]).map((rule) => ({ rule, problem: validateRule(rule) }));
 
-  const lastDay = [cal({ freq: 'day', start: '9999-12-30' }), cal({ freq: 'year', interval: 999, start: '9500-01-01' })].map((rule) => ({ rule, first: firstDate(rule), after: dateAfter(rule, '9999-12-31') }));
+  const lastDay = [cal({ freq: 'day', start: '9999-12-30' }), cal({ freq: 'year', interval: 999, start: '9500-01-01' }),
+    cal({ freq: 'week', start: '9999-12-28', weekdays: ['SU'] }), cal({ freq: 'week', start: '9999-12-28', weekdays: ['FR'] }), cal({ freq: 'month', start: '9999-12-20', month: { mode: 'dates', days: [15] } }), cal({ freq: 'month', start: '9999-12-01', month: { mode: 'ordinal', ordinal: -1, day: 'weekday' } }),
+  ].map((rule) => ({ rule, problem: validateRule(rule), first: firstDate(rule), after: dateAfter(rule, '9999-12-31') }));
   return { dates, lives, adds, same, refused, lastDay };
 }
 
@@ -187,7 +198,7 @@ function drafts() {
     { title: 's', subtasks: steps(200) }, { title: 's', subtasks: steps(201) }, { title: 's', subtasks: steps(201, ' ') }, { title: 's', subtasks: steps(1, 'x'.repeat(500)) }, { title: 's', subtasks: steps(1, 'x'.repeat(501)) }, { title: 's', subtasks: [...steps(1, ' a  b '), ...steps(1, '')] },
     { title: 't', tags: ['#Home', 'home', ' Yard  Work ', '', '#', '##x', 'ÉTÉ', 'İ'] }, { title: 't', tags: Array.from({ length: 12 }, (_, i) => `t${i}`) }, { title: 't', tags: Array.from({ length: 13 }, (_, i) => `t${i}`) }, { title: 't', tags: ['x'.repeat(60)] }, { title: 't', tags: ['x'.repeat(61)] },
     { title: 'z', timezone: 'Mars/Olympus' }, { title: 'z', timezone: '' }, { title: 'z', timezone: 'Asia/Calcutta' }, { title: 'z', timezone: 'UTC' },
-    { title: 'd', dueDate: '2027-02-29' }, { title: 'd', dueDate: '2028-02-29' }, { title: 'd', dueDate: '2027-1-5' }, { title: 'd', dueDate: '' }, { title: 'd', dueDate: '2027-01-05', dueTime: '24:00' }, { title: 'd', dueDate: '2027-01-05', dueTime: '09:30' }, { title: 'd', dueTime: '09:30' }, { title: 'd', dueDate: '2027-01-05', dueTime: '9:30' },
+    { title: 'd', dueDate: '2027-02-29' }, { title: 'd', dueDate: '2028-02-29' }, { title: 'd', dueDate: '2027-1-5' }, { title: 'd', dueDate: '0027-01-05' }, { title: 'd', dueDate: '0100-01-01' }, { title: 'd', recurrence: { ...rule, start: '0027-01-05' } }, { title: 'd', dueDate: '' }, { title: 'd', dueDate: '2027-01-05', dueTime: '24:00' }, { title: 'd', dueDate: '2027-01-05', dueTime: '09:30' }, { title: 'd', dueTime: '09:30' }, { title: 'd', dueDate: '2027-01-05', dueTime: '9:30' },
     { title: 'p', priority: 4 as 3 }, { title: 'p', priority: -1 as 0 }, { title: 'p', effort: 'huge' as 'large' },
     { title: 'r', recurrence: rule }, { title: 'r', recurrence: rule, dueDate: '2030-01-01', dueTime: '08:00' }, { title: 'r', recurrence: { ...rule, interval: 0 } },
     { title: 'm', reminder: { type: 'at-due' } }, { title: 'm', dueDate: '2027-01-05', reminder: { type: 'at-due' } }, { title: 'm', reminder: { type: 'exact', date: '2027-01-05', time: '08:00' } }, { title: 'm', reminder: { type: 'exact', date: '2027-13-05', time: '08:00' } }, { title: 'm', reminder: { type: 'exact', date: '2027-01-05', time: '8' } }, { title: 'm', recurrence: rule, reminder: { type: 'exact', date: '2027-01-05', time: '08:00' } }, { title: 'm', recurrence: rule, reminder: { type: 'before', minutes: 30 } },

@@ -146,6 +146,13 @@ describe('forms that are out of date', () => {
     await k.s.tasks.reschedule(k.me, occ.id, '2027-01-09');
     await expect(k.s.tasks.complete(k.me, occ.id, occ.version)).rejects.toMatchObject({ code: 'stale' });
   });
+  it('refuses to move a date that was moved since', async () => {
+    const t = await k.add('Walk', { recurrence: rule({}) });
+    const occ = (await opened(t.taskId))!;
+    await k.s.tasks.reschedule(k.me, occ.id, '2027-01-09', undefined, occ.version);
+    await expect(k.s.tasks.reschedule(k.me, occ.id, '2027-01-10', undefined, occ.version)).rejects.toMatchObject({ code: 'stale' });
+    expect((await opened(t.taskId))!.dueDate).toBe('2027-01-09');
+  });
   it('is not bothered by a step checked off meanwhile', async () => {
     const t = await k.add('Walk', { subtasks: [{ id: 's', title: 'Shoes' }] });
     const occ = (await opened(t.taskId))!;

@@ -12,10 +12,11 @@ import type { CompletionResult, Expected } from './tasks.ts';
  * What the screens may ask for, wherever the data lives. Browser storage
  * answers these calls today. The household server will answer the same ones.
  *
- * Every write is safe to send twice: it names what should be true ("this step
+ * A write is safe to send twice when it names what should be true ("this step
  * is done"), or carries an id or the version the person was looking at. The
- * exceptions are `duplicate` and `createSpace`, which a server call pairs with
- * a one-time key.
+ * calls that make something new without an id are not: `duplicate`,
+ * `createSpace`, `saveLook`, and `saveList` for a new list. A server call pairs
+ * those with a one-time key.
  *
  * `actor` is who the browser build acts as. A server ignores it and uses the
  * signed-in person.

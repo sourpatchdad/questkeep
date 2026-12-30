@@ -453,7 +453,9 @@ Anyone can edit a backup file, so imported coins cannot be proven. Coins buy onl
 
 Before any Python is written, a script exports cases from the TypeScript code to `contracts/cases/`: every rule in the current tests, 2,000 random ones from fixed seeds, both clock changes, leap years, short months, and zones more than a day apart. Each case has inputs and the expected dates. Quick add stays in the browser and needs no port.
 
-Python uses `python-dateutil`, the library `rrule` was modeled on, and its own time zone data pinned to a version. Both languages run the file in CI, and a mismatch blocks the merge. When time zone rules change, both are updated together.
+Python uses `python-dateutil`, the library `rrule` was modeled on, and its own time zone data pinned to a version. Both languages run the file in CI, and a mismatch blocks the merge.
+
+Clock rules are the exception. Several places changed theirs in 2026, and a browser that has not been updated still has the old ones. Nothing in the project can fix that, so the server decides. It works out which day is today and when a reminder rings, from data that each release brings up to date. The app shows a time in the task's own zone as it was typed. Where it converts a time to the viewer's zone, an old browser can be an hour off, and the reminder still rings when the server says.
 
 ### Changing the server's own schema
 

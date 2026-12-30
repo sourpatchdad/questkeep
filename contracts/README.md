@@ -19,10 +19,11 @@ The server reads `rules.json` when it starts. Its tests work through every case.
 2. Run `npm run contracts` and read the difference. Only the cases you meant to change should move.
 3. Run the server's tests. Change the Python until they pass.
 
-After you change the server's API, run `uv run python manage.py contract` in `server/`. Tests on both sides fail while a file is out of date.
+After you change the server's API, run `uv run python manage.py contract --settings=tests.settings` in `server/`. Tests on both sides fail while a file is out of date.
 
 ## Where the two differ on purpose
 
-- The server accepts only named time zones, such as `America/Chicago`. A browser also accepts a bare offset, such as `+05:00`. The app never offers one.
+- The server accepts only named time zones, spelled as in `America/Chicago`. A browser also accepts other spellings and a bare offset, such as `+05:00`. The app never offers either.
+- Clock rules come from each side's own copy. The server's is pinned. A browser's is as old as the browser, and in a place that changed its clocks lately the two can be an hour apart. The cases stay away from those places. The server's answer is the one that counts.
 - The server refuses a request with a field it does not know, a character the database cannot hold, or half of an emoji.
 - Describing a schedule in words, previewing its dates, and reading quick add happen only in the app.

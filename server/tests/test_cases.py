@@ -81,7 +81,8 @@ def _settling(c: Case) -> bool:
 
 def _last_day(c: Case) -> bool:
     rule = _rule(c["rule"])
-    return (recurrence.first_date(rule), recurrence.date_after(rule, "9999-12-31")) == (c["first"], c["after"])
+    answers = recurrence.problem_with(rule), recurrence.first_date(rule), recurrence.date_after(rule, "9999-12-31")
+    return answers == (c["problem"], c["first"], c["after"])
 
 
 GROUPS: dict[str, tuple[list[Case], Callable[[Case], bool]]] = {

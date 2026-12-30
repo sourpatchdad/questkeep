@@ -4,6 +4,7 @@ contracts/cases/schedule.json holds what the app answers for a few thousand
 rules. The tests here give the same answers or fail.
 """
 
+from collections.abc import Iterator
 from datetime import datetime
 from typing import Literal
 
@@ -68,6 +69,16 @@ def _anchor_near(rule: CalendarRule, start_from: ISODate) -> ISODate:
     return f"{at[:7]}-01" if rule.freq == "month" else f"{at[:4]}-01-01" if rule.freq == "year" else at
 
 
+def _expand(line: str, anchor: datetime) -> Iterator[datetime]:
+    """One line's dates in order. The library raises where the calendar ends, and here the series just ends."""
+    dates = iter(rrulestr(line, dtstart=anchor))
+    while True:
+        try:
+            yield next(dates)
+        except StopIteration, ValueError, OverflowError:
+            return
+
+
 def calendar_dates(rule: CalendarRule, limit: int, start_from: ISODate | None = None, through: ISODate | None = None) -> list[ISODate]:
     """Dates the rule names, on or after `start_from`. Expansion has no zone, so no clock change can touch it."""
     start_from = start_from or rule.start
@@ -78,7 +89,7 @@ def calendar_dates(rule: CalendarRule, limit: int, start_from: ISODate | None = 
     anchor = datetime.fromisoformat(_anchor_near(rule, start_from))
     for line in to_rrules(rule):
         kept = 0
-        for seen, at in enumerate(rrulestr(line, dtstart=anchor), start=1):
+        for seen, at in enumerate(_expand(line, anchor), start=1):
             day = at.date().isoformat()
             if (last and day > last) or (count is not None and seen > count):
                 break

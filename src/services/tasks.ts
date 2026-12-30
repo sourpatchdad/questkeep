@@ -45,7 +45,8 @@ export function checkDraft(d: TaskDraft): TaskDraft {
   if (d.dueTime && !isTime(d.dueTime)) bad('Enter a valid time.');
   if (![0, 1, 2, 3].includes(d.priority) || !(d.effort in REWARDS)) bad('Choose a listed priority and effort.');
   if (d.recurrence) {
-    const problem = validateRule(d.recurrence);
+    // A date box takes "27" as the year 27, and dates that early do not repeat correctly.
+    const problem = validateRule(d.recurrence) ?? (d.recurrence.start < '0100' ? 'Enter the year in full, such as 2027.' : null);
     if (problem) bad(problem);
   }
   const dated = d.recurrence ? d.recurrence.start : d.dueDate || null;

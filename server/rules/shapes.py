@@ -51,7 +51,8 @@ End = Annotated[Never | Until | Count, Field(discriminator="type")]
 
 class MonthDates(Shape):
     mode: Literal["dates"]
-    days: list[int]
+    # More than there are, so only nonsense is refused here.
+    days: list[int] = Field(max_length=40)
 
 
 class MonthOrdinal(Shape):
@@ -66,7 +67,7 @@ class CalendarRule(Shape):
     kind: Literal["calendar"]
     freq: Literal["day", "week", "month", "year"]
     interval: int
-    weekdays: list[Weekday] | None = None
+    weekdays: list[Weekday] | None = Field(default=None, max_length=40)
     month: Annotated[MonthDates | MonthOrdinal, Field(discriminator="mode")] | None = None
     short_month: Literal["last-day", "skip"]
     start: Text

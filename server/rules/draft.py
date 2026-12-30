@@ -57,6 +57,9 @@ def check_draft(d: TaskDraft) -> TaskDraft:
         _bad("Choose a listed priority and effort.")
     if d.recurrence and (problem := problem_with(d.recurrence)):
         _bad(problem)
+    if d.recurrence and d.recurrence.start < "0100":
+        # A date box takes "27" as the year 27, and dates that early do not repeat correctly.
+        _bad("Enter the year in full, such as 2027.")
     dated = d.recurrence.start if d.recurrence else d.due_date or None
     if isinstance(d.reminder, Exact):
         if d.recurrence:

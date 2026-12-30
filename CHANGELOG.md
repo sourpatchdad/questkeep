@@ -25,6 +25,7 @@
 - Quick add keeps your text until the task is saved, and you can type the next one meanwhile. Text that could not be saved is offered back.
 - Undo in quick add takes back everything you typed or pasted while the task before it was being saved.
 - Moving a date that someone else already moved or finished tells you instead of moving it again.
+- A repeating task that starts in a year such as 27 is refused, and the message asks for the year in full.
 - Quick add leaves a phrase it cannot use, such as "13pm", in the name and says why.
 - Reminders accept any time before a task is due. They follow the task to whoever takes it, and a failed notification is tried again.
 - Holding one date of someone else's series no longer lets you change or delete the series.
