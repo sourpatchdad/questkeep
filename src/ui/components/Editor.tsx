@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { formatShort, formatTime, formatWithYear } from '../../domain/dates.ts';
 import { DomainError } from '../../domain/errors.ts';
 import { sameRule } from '../../domain/recurrence.ts';
-import { refusal } from '../../domain/permissions.ts';
+import { holderOf, refusal } from '../../domain/permissions.ts';
 import { REWARDS, type Effort } from '../../domain/rewards.ts';
 import type { Priority, ReminderSpec, TaskDraft } from '../../domain/types.ts';
 import { openingDate, settlingDay } from '../../domain/schedule.ts';
 import { toRow } from '../../domain/views.ts';
-import { emptyDraft } from '../../services/tasks.ts';
+import { DRAFT, emptyDraft } from '../../services/tasks.ts';
 import { useApp, type EditTarget } from '../state.tsx';
 import { Icon } from './Icon.tsx';
 import { Choice, Dialog, Field, NumberBox } from './kit.tsx';
@@ -53,7 +53,9 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
     return { task, row, series: series as TaskDraft, one };
   }, []);
 
-  const [scope, setScope] = useState<'series' | 'one'>('series');
+  // Someone holding one date of a series they may not change starts on that date.
+  const whole = start?.task ? refusal('edit', { me, role: space.me.role, createdBy: start.task.createdBy, assigneeId: holderOf(start.task, start.row?.assigneeId ?? null) }) : null;
+  const [scope, setScope] = useState<'series' | 'one'>(whole && start?.one && !refusal('edit', start.row!.standing) ? 'one' : 'series');
   const [series, setSeries] = useState<TaskDraft>(start?.series ?? emptyDraft(user.timezone));
   const [one, setOne] = useState<TaskDraft | null>(start?.one ?? null);
   const [tags, setTags] = useState({ series: (start?.series.tags ?? []).join(', '), one: (start?.one?.tags ?? []).join(', ') });
@@ -68,12 +70,14 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
   const [saving, setSaving] = useState(false);
   if (!start) return null;
 
-  const cannot = start.row && refusal('edit', start.row.standing);
   const single = scope === 'one' && one !== null;
+  const cannot = start.task?.archivedAt ? 'Restore this task to change it.' : single ? refusal('edit', start.row!.standing) : whole;
   const d = single ? one : series;
   const set = (patch: Partial<TaskDraft>) => { setError(null); (single ? setOne : setSeries)({ ...d, ...patch } as TaskDraft); };
   const dirty = JSON.stringify([series, one, tags]) !== JSON.stringify([start.series, start.one, { series: start.series.tags.join(', '), one: (start.one?.tags ?? []).join(', ') }]) || !!step.trim();
-  const close = () => (dirty && !leaving ? setLeaving(true) : onClose());
+  // Only the Discard button discards, so pressing Escape twice loses nothing.
+  const close = () => (dirty ? setLeaving(true) : onClose());
+  const other = single ? JSON.stringify([series, tags.series]) !== JSON.stringify([start.series, start.series.tags.join(', ')]) : JSON.stringify([one, tags.one]) !== JSON.stringify([start.one, (start.one?.tags ?? []).join(', ')]);
   const dated = !!(d.recurrence ? d.recurrence.start : d.dueDate);
 
   // The first dates to preview: what is open now for an unchanged schedule, or where a changed one would begin.
@@ -124,6 +128,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
           {one && (
             <Choice label="Change" value={scope} options={[{ id: 'series', name: 'Every date' }, { id: 'one', name: `Only ${formatShort(start.row!.occ.scheduledDate!, today)}` }]} onChange={setScope} />
           )}
+          {other && <p className="hint" role="status">You also changed {single ? 'every date' : 'only this date'}. Saving here does not save that.</p>}
           <Field label="Name"><input value={d.title} onChange={(e) => set({ title: e.target.value })} maxLength={300} required autoFocus={target.kind === 'new' && !d.title} /></Field>
 
           <div className="editor-pair">
@@ -136,8 +141,8 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
 
           {!single && (
             <RecurrenceFields value={d.recurrence} today={today} base={d.dueDate ?? today}
-              first={firstDate} restarts={!!start.task?.recurrence && !sameRule(d.recurrence, start.task.recurrence)}
-              onChange={(recurrence) => set({ recurrence, dueDate: recurrence?.start ?? d.dueDate, reminder: recurrence && d.reminder?.type === 'exact' ? null : d.reminder })} />
+              first={firstDate} restarts={!!start.task?.recurrence && !sameRule(d.recurrence, start.task.recurrence)} stops={!!start.task?.recurrence && settled.length > 0}
+              onChange={(recurrence) => set({ recurrence, dueDate: recurrence ? recurrence.start : (start.task?.recurrence && start.row?.occ.dueDate) || d.dueDate, reminder: recurrence && d.reminder?.type === 'exact' ? null : d.reminder })} />
           )}
 
           {!single && (
@@ -177,17 +182,17 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
             <legend>Steps</legend>
             {d.subtasks.map((x, i) => (
               <div key={x.id} className="step-edit">
-                <input aria-label={`Step ${i + 1}`} value={x.title} onChange={(e) => set({ subtasks: d.subtasks.map((y) => (y.id === x.id ? { ...y, title: e.target.value } : y)) })} />
+                <input maxLength={DRAFT.step} aria-label={`Step ${i + 1}`} value={x.title} onChange={(e) => set({ subtasks: d.subtasks.map((y) => (y.id === x.id ? { ...y, title: e.target.value } : y)) })} />
                 <button type="button" className="icon-button" aria-label={`Remove step ${i + 1}`} onClick={() => set({ subtasks: d.subtasks.filter((y) => y.id !== x.id) })}><Icon name="close" size={16} /></button>
               </div>
             ))}
             <div className="step-edit">
-              <input aria-label="Add a step" placeholder="Add a step" value={step} onChange={(e) => setStep(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && step.trim()) { e.preventDefault(); set({ subtasks: [...d.subtasks, { id: crypto.randomUUID(), title: step.trim() }] }); setStep(''); } }} />
+              <input maxLength={DRAFT.step} aria-label="Add a step" placeholder="Add a step" value={step} onChange={(e) => setStep(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && step.trim()) { e.preventDefault(); set({ subtasks: [...d.subtasks, { id: crypto.randomUUID(), title: step.trim() }] }); setStep(''); } }} />
               <button type="button" className="icon-button" aria-label="Add this step" disabled={!step.trim()} onClick={() => { set({ subtasks: [...d.subtasks, { id: crypto.randomUUID(), title: step.trim() }] }); setStep(''); }}><Icon name="plus" size={16} /></button>
             </div>
           </fieldset>
 
-          <Field label="Notes"><textarea rows={3} value={d.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
+          <Field label="Notes"><textarea rows={3} maxLength={DRAFT.notes} value={d.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
           <Choice<Priority> label="Priority" value={d.priority} options={[{ id: 0, name: 'None' }, { id: 1, name: 'Low' }, { id: 2, name: 'Medium' }, { id: 3, name: 'High' }]} onChange={(priority) => set({ priority })} />
           <Choice<Effort> label="Effort" value={d.effort} options={(['small', 'medium', 'large'] as const).map((e) => ({ id: e, name: e[0]!.toUpperCase() + e.slice(1), hint: game ? `${REWARDS[e].coins} coins` : undefined }))} onChange={(effort) => set({ effort })} />
           <Field label="Tags" hint="Separate tags with commas."><input value={tags[single ? 'one' : 'series']} onChange={(e) => setTags({ ...tags, [single ? 'one' : 'series']: e.target.value })} autoCapitalize="none" /></Field>
@@ -206,7 +211,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
             </>
           ) : (
             <>
-              {start.task && !(start.row && refusal('edit', start.row.standing)) && <button type="button" className="button quiet danger" onClick={() => void attempt(async () => {
+              {start.task && !whole && !start.task.archivedAt && <button type="button" className="button quiet danger" onClick={() => void attempt(async () => {
                 const id = start.task!.id;
                 await s.tasks.setState(me, id, 'deleted');
                 toast(`Deleted “${start.task!.title}”.`, { action: { label: 'Undo', run: () => void attempt(() => s.tasks.setState(me, id, 'active')) } });

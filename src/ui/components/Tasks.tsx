@@ -16,7 +16,7 @@ export const nextMonday = (today: string) => addDays(today, 8 - weekdayOf(today)
 
 function rowMenu(row: Row, app: ReturnType<typeof useApp>): (MenuItem | 'line')[] {
   const { s, me, today, attempt, toast, edit, space } = app;
-  const open = row.occ.status === 'open', may = (what: Parameters<typeof refusal>[0]) => !refusal(what, row.standing);
+  const open = row.occ.status === 'open', may = (what: Parameters<typeof refusal>[0]) => !refusal(what, row.standing), mayAll = !refusal('edit', row.whole);
   const move = (date: string) => void attempt(async () => { await s.tasks.reschedule(me, row.key, date); toast(`Moved to ${relativeDay(date, today).toLowerCase() === 'tomorrow' ? 'tomorrow' : formatShort(date, today)}.`); });
   const state = (to: 'archived' | 'deleted', word: string) => void attempt(async () => {
     await s.tasks.setState(me, row.task.id, to);
@@ -24,12 +24,13 @@ function rowMenu(row: Row, app: ReturnType<typeof useApp>): (MenuItem | 'line')[
   });
   const items: (MenuItem | 'line')[] = [];
   if (row.task.archivedAt || row.task.deletedAt) {
-    if (may('edit')) items.push({ label: 'Restore', icon: 'inbox', onSelect: () => void attempt(async () => { await s.tasks.setState(me, row.task.id, 'active'); toast(`Restored “${row.title}”.`); }) });
-    if (row.task.archivedAt && !row.task.deletedAt && may('edit')) items.push({ label: 'Delete', icon: 'close', danger: true, onSelect: () => state('deleted', 'Deleted') });
+    if (!row.task.deletedAt) items.push({ label: 'View details', icon: 'settings', onSelect: () => edit(open ? { kind: 'row', key: row.key } : { kind: 'task', taskId: row.task.id }) });
+    if (mayAll) items.push({ label: 'Restore', icon: 'inbox', onSelect: () => void attempt(async () => { await s.tasks.setState(me, row.task.id, 'active'); toast(`Restored “${row.title}”.`); }) });
+    if (row.task.archivedAt && !row.task.deletedAt && mayAll) items.push({ label: 'Delete', icon: 'close', danger: true, onSelect: () => state('deleted', 'Deleted') });
     return items;
   }
   if (open) {
-    items.push({ label: may('edit') ? 'Edit' : 'View details', icon: 'settings', onSelect: () => edit({ kind: 'row', key: row.key }) });
+    items.push({ label: may('edit') || mayAll ? 'Edit' : 'View details', icon: 'settings', onSelect: () => edit({ kind: 'row', key: row.key }) });
     if (may('edit') && row.due?.date !== today) items.push({ label: 'Move to today', icon: 'today', onSelect: () => move(today) });
     if (may('edit')) items.push({ label: 'Move to tomorrow', icon: 'chevron', onSelect: () => move(addDays(today, 1)) }, { label: 'Move to next Monday', icon: 'upcoming', onSelect: () => move(nextMonday(today)) });
     if (row.task.recurrence && may('finish')) items.push({ label: 'Skip this date', icon: 'repeat', onSelect: () => void attempt(async () => {
@@ -42,7 +43,7 @@ function rowMenu(row: Row, app: ReturnType<typeof useApp>): (MenuItem | 'line')[
   } else if (!row.sealed) items.push({ label: 'Reopen', icon: 'repeat', onSelect: () => void app.reopen(row) });
   if (items.length) items.push('line');
   items.push({ label: 'Duplicate', icon: 'plus', onSelect: () => void attempt(async () => { await s.tasks.duplicate(me, row.task.id); toast(`Duplicated “${row.title}”.`); }) });
-  if (!may('edit')) return items;
+  if (!mayAll) return items;
   items.push({ label: 'Archive', icon: 'inbox', onSelect: () => state('archived', 'Archived') });
   items.push({ label: row.task.recurrence ? 'Delete series' : 'Delete', icon: 'close', danger: true, onSelect: () => state('deleted', 'Deleted') });
   return items;
@@ -106,7 +107,7 @@ export function TaskRow({ row, showList = false, showDate = true, history = fals
           : row.occ.status === 'skipped' ? <span className="check check-locked" title="Skipped"><Icon name="repeat" size={16} /><span className="sr">Skipped</span></span>
             : settled && row.sealed ? <span className="check check-sealed" title={row.sealed}><Icon name="check" size={16} /><span className="sr">Finished. {row.sealed}</span></span>
             : <label className="check"><input type="checkbox" checked={settled || finishing} onChange={(e) => void check(e.currentTarget)} aria-label={settled ? `Reopen ${row.title}` : `Finish ${row.title}`} /><span><Icon name="check" size={16} /></span></label>}
-        <button type="button" className="task-main" onClick={() => edit(settled ? { kind: 'task', taskId: row.task.id } : { kind: 'row', key: row.key })} disabled={away || !!row.task.deletedAt}>
+        <button type="button" className="task-main" onClick={() => edit(settled ? { kind: 'task', taskId: row.task.id } : { kind: 'row', key: row.key })} disabled={!!row.task.deletedAt}>
           <span className="task-title">{row.priority > 0 && <span className={`flag flag-${row.priority}`} title={PRIORITY[row.priority]}><Icon name="flag" size={15} /><span className="sr">{PRIORITY[row.priority]}. </span></span>}{row.title}</span>
           <span className="task-meta">
             {showDate && !history && <When row={row} />}
@@ -119,7 +120,7 @@ export function TaskRow({ row, showList = false, showDate = true, history = fals
         </button>
         {row.subtasks.length > 0 && !settled && <button type="button" className="steps-button" aria-expanded={steps} onClick={() => setSteps(!steps)}><Icon name="steps" size={16} />{stepsDone}/{row.subtasks.length}<span className="sr"> steps done. {steps ? 'Hide' : 'Show'} steps</span></button>}
         {shared && name && <span className={`person ${who === me ? 'person-me' : ''}`} title={settled ? `Finished by ${name}` : `Assigned to ${name}`}>{name.slice(0, 2)}<span className="sr">, {settled ? 'finished by' : 'assigned to'} {name}</span></span>}
-        {(!row.task.deletedAt || !refusal('edit', row.standing)) && <Menu label={`Actions for ${row.title}`} items={rowMenu(row, app)}><Icon name="more" /></Menu>}
+        {(!row.task.deletedAt || !refusal('edit', row.whole)) && <Menu label={`Actions for ${row.title}`} items={rowMenu(row, app)}><Icon name="more" /></Menu>}
       </div>
       {steps && !settled && (
         <ul className="steps">

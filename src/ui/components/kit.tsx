@@ -70,8 +70,13 @@ export function Dialog({ title, onClose, children, side = false, className = '' 
     if (!d.open) d.showModal();
     return () => { d.close(); if (from?.isConnected) from.focus(); };
   }, []);
+  // Browsers let a page object to the first Escape or Back, then close the dialog anyway on the next one.
+  // So Escape is answered here, and a dialog the browser closed opens again for the page to decide.
   return (
-    <dialog ref={ref} aria-labelledby={id} className={`${side ? 'drawer' : 'sheet'} ${className}`} onCancel={(e) => { e.preventDefault(); onClose(); }} onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}>
+    <dialog ref={ref} aria-labelledby={id} className={`${side ? 'drawer' : 'sheet'} ${className}`} onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}
+      onClose={(e) => { const d = ref.current; if (e.target === d && d && !d.open) { d.showModal(); onClose(); } }}
+      onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}>
       <div className="dialog-body">
         <header className="dialog-head">
           <h2 id={id}>{title}</h2>
@@ -118,11 +123,14 @@ export function Toggle({ label, hint, checked, onChange }: { label: string; hint
 export function NumberBox({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
+  const settle = () => { const n = Math.min(max, Math.max(min, Number(text) || min)); setText(String(n)); onChange(n); };
   return (
     <input
       className="number" inputMode="numeric" aria-label={label} value={text}
       onChange={(e) => { const t = e.target.value.replace(/\D/g, '').slice(0, 4); setText(t); const n = Number(t); if (t && n >= min && n <= max) onChange(n); }}
-      onBlur={() => { const n = Math.min(max, Math.max(min, Number(text) || min)); setText(String(n)); onChange(n); }}
+      onBlur={settle}
+      // Enter saves the form. A number that has to change first is shown, not saved behind the person's back.
+      onKeyDown={(e) => { if (e.key === 'Enter' && !(text && Number(text) >= min && Number(text) <= max)) { e.preventDefault(); settle(); } }}
     />
   );
 }

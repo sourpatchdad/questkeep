@@ -67,7 +67,7 @@ export function SettingsPage() {
           <section>
             <h2>Demo people</h2>
             <p className="hint">There are no accounts in this version. Look at the demo as someone else to check what each person can see.</p>
-            <Choice label="View as" value={me} options={people} wrap onChange={(p) => void attempt(async () => { await s.session.actAs(p); go('today'); })} />
+            <Choice label="View as" value={me} options={people} wrap onChange={(p) => void attempt(async () => { await s.session.actAs(p); toast(`You are looking as ${people.find((x) => x.id === p)?.name}.`, { fresh: true }); go('today'); })} />
           </section>
         )}
         <section id="set-data">
@@ -107,7 +107,7 @@ export function SettingsPage() {
           <div className="stack">
             <p>{confirm === 'demo'
               ? session.mode === 'own' ? 'This opens the demo in place of your data. Your data is set aside here, and you can put it back from Your data.' : 'This puts the demo back to how it began.'
-              : session.mode === 'own' ? 'This erases every task, coin, and item in this browser, along with any copies set aside here. Download a backup first if you want to keep anything.' : 'This clears the demo and takes you to character creation.'}</p>
+              : session.mode === 'own' ? 'This erases every task, coin, and item in this browser, along with any copies set aside here. Download a backup first if you want to keep anything.' : `This clears the demo and takes you to character creation.${copies.length ? ' Copies set aside here stay.' : ''}`}</p>
             <div className="actions"><button type="button" className="button" onClick={() => setConfirm(null)}>Cancel</button>
               <button type="button" className="button danger" onClick={() => void attempt(async () => { if (confirm === 'demo') { await s.session.startDemo(deviceZone(), { replace: true }); toast('The demo is reset.', { fresh: true }); go('today'); } else { await s.session.startOwn(deviceZone(), { replace: true }); toast('This is a fresh start.', { fresh: true }); go('welcome'); } setConfirm(null); })}>{confirm === 'demo' ? 'Replace with the demo' : 'Erase and start'}</button></div>
           </div>

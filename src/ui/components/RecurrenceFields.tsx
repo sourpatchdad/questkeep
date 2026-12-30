@@ -20,7 +20,7 @@ export function starterRule(mode: Exclude<Mode, 'none'>, start: ISODate): Recurr
     : { kind: 'after-completion', interval: 14, unit: 'day', start, end: { type: 'never' } };
 }
 
-export function RecurrenceFields({ value, today, base, first, restarts, onChange }: {
+export function RecurrenceFields({ value, today, base, first, restarts, stops, onChange }: {
   value: RecurrenceRule | null;
   today: ISODate;
   /** Date to begin from when repeating is first switched on. */
@@ -29,6 +29,8 @@ export function RecurrenceFields({ value, today, base, first, restarts, onChange
   first: ISODate | null;
   /** True when saving would start a new schedule over an old one. */
   restarts: boolean;
+  /** True when saving would turn a series with finished dates into a one-off. */
+  stops: boolean;
   onChange: (r: RecurrenceRule | null) => void;
 }) {
   const mode: Mode = value?.kind ?? 'none';
@@ -52,6 +54,7 @@ export function RecurrenceFields({ value, today, base, first, restarts, onChange
       <Choice<Mode> label="Repeat" value={mode} options={[{ id: 'none', name: 'Never' }, { id: 'calendar', name: 'On a schedule' }, { id: 'after-completion', name: 'After I finish it' }]}
         onChange={(m) => onChange(m === 'none' ? null : starterRule(m, value?.start ?? base))} />
 
+      {!value && stops && <p className="hint">This stops the series. Dates you already finished stay in your history as they were and can no longer be reopened.</p>}
       {value && (
         <div className="repeat-body">
           <div className="inline-fields">

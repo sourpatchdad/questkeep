@@ -155,18 +155,22 @@ export function AppProvider({ s, data, setSpace, edit, toast, children }: { s: S
     if (r) toast(gameHere && r.returned.coins ? `Reopened. ${r.returned.coins} coins and ${r.returned.xp} XP returned.` : 'Reopened.');
   }, [attempt, s, me, toast, gameHere]);
 
+  // Counted here as well as loaded, so two quick finishes each see the XP the one before them earned.
+  const xp = useRef(data.belongings.wallet.xp);
+  useEffect(() => { xp.current = data.belongings.wallet.xp; }, [data]);
   const complete = useCallback(async (row: TaskRow) => {
     const r = await attempt(() => s.tasks.complete(me, row.key, row.occ.version));
     if (!r?.changed) return !!r;
     const parts = [`Finished “${row.title.length > 48 ? `${row.title.slice(0, 46)}…` : row.title}”.`];
     if (gameHere) parts.push(`+${r.reward.coins} coins, +${r.reward.xp} XP.`);
-    const up = gameHere && reached(data.belongings.wallet.xp, r.reward.xp);
+    const up = gameHere && reached(xp.current, r.reward.xp);
+    xp.current += r.reward.xp;
     if (up) parts.push(`You reached level ${up.level}, ${up.title}.`);
     if (r.next?.dueDate) parts.push(`Next: ${formatShort(r.next.dueDate, today)}.`);
     toast(parts.join(' '), { tone: 'reward', action: { label: 'Undo', run: () => void reopen(row) } });
     if (gameHere) celebrate(r.reward.coins);
     return true;
-  }, [attempt, s, me, gameHere, toast, reopen, today, data]);
+  }, [attempt, s, me, gameHere, toast, reopen, today]);
 
   const value = useMemo<AppValue>(() => ({
     ...data, reminders, s, me, today, now, game, gameHere, still, dark, setSpace, toast, attempt, complete, reopen, edit,

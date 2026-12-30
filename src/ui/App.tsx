@@ -32,7 +32,7 @@ export function App() {
   const start = useCallback(async (setAside = false) => {
     setTrouble(null);
     try {
-      setServices(await openServices(() => setVersion((v) => v + 1), { setAside, waiting: () => setTrouble('waiting'), lost: () => setTrouble('lost') }));
+      setServices(await openServices(() => setVersion((v) => v + 1), { setAside, waiting: () => setTrouble('waiting'), lost: () => setTrouble('lost'), closed: () => setTrouble('closed') }));
       setTrouble(null);
     } catch (e) {
       console.error(e);
@@ -40,8 +40,8 @@ export function App() {
     }
   }, []);
   useEffect(() => { void start(); }, [start]);
-  if (trouble) return <Trouble problem={trouble} retry={trouble === 'lost' || trouble === 'newer' ? undefined : () => void start()} setAside={trouble === 'damaged' ? () => start(true) : undefined} />;
-  return services ? <Guard place={page}><Opened s={services} version={version} /></Guard> : <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
+  if (trouble) return <Trouble problem={trouble} retry={trouble === 'lost' || trouble === 'closed' || trouble === 'newer' ? undefined : () => void start()} setAside={trouble === 'damaged' ? () => start(true) : undefined} />;
+  return services ? <Guard place={page} s={services}><Opened s={services} version={version} /></Guard> : <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
 }
 
 function Opened({ s, version }: { s: Services; version: number }) {
@@ -67,7 +67,7 @@ function Opened({ s, version }: { s: Services; version: number }) {
   }, []);
 
   if (loaded.state === 'loading') return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
-  if (loaded.state === 'failed') return <Trouble problem="unread" retry={retry} />;
+  if (loaded.state === 'failed') return <Trouble problem="unread" retry={retry} s={s} setAside={s.session.setAside} />;
   if (loaded.state === 'damaged') return <Trouble problem="inconsistent" detail={loaded.reason} retry={retry} s={s} setAside={s.session.setAside} />;
   if (!data) return <Welcome s={s} />;
   if (page === 'welcome' && !data.character) return <FirstCharacter s={s} me={data.session.actorId} />;

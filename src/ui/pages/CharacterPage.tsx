@@ -31,7 +31,7 @@ function Swatches({ label, list, value, onPick }: { label: string; list: readonl
 
 function Tiles({ label, list, value, look, prop, onPick, portrait = true }: { label: string; list: readonly { id: string; name: string }[]; value: string; look: Appearance; prop: keyof Appearance; onPick: (id: string) => void; portrait?: boolean }) {
   return (
-    <fieldset className="tiles"><legend>{label}</legend>
+    <fieldset className="tiles" onFocus={(e) => e.target.scrollIntoView({ block: 'nearest' })}><legend>{label}</legend>
       {list.map((x) => (
         <label key={x.id}><input type="radio" name={label} checked={x.id === value} onChange={() => onPick(x.id)} />
           <span><CharacterSprite look={{ ...look, [prop]: x.id }} portrait={portrait} scale={portrait ? 3 : 2} still /><small>{x.name}</small></span></label>

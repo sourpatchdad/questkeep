@@ -39,7 +39,7 @@ export function RestoreDialog({ s, text, replacing, onClose, onDone }: { s: Serv
   useEffect(() => { try { setFound(s.backup.inspect(text)); } catch (e) { setProblem(say(e)); } }, [s, text]);
   const restore = async () => {
     setBusy(true);
-    try { await s.backup.importAll(text); onDone(); } catch (e) { setProblem(say(e)); setBusy(false); }
+    try { await s.backup.importAll(text, { copy: replacing === 'damaged' ? 'any' : 'own' }); onDone(); } catch (e) { setProblem(say(e)); setBusy(false); }
   };
   const n = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
   return (
@@ -55,7 +55,7 @@ export function RestoreDialog({ s, text, replacing, onClose, onDone }: { s: Serv
             </dl>
             {found.warnings.map((w) => <p key={w} className="hint">{w}</p>)}
             {!problem && <p>{replacing === 'own' ? 'This replaces everything in Questkeep on this device. A copy of what is here now is set aside under Your data.'
-              : replacing === 'demo' ? 'This replaces the demo.' : replacing === 'damaged' ? 'This replaces the damaged data. A copy of it is set aside under Your data.' : 'Questkeep will open with this data.'}</p>}
+              : replacing === 'demo' ? 'This replaces the demo.' : replacing === 'damaged' ? 'This replaces what is stored now. A copy of it is set aside under Your data in Settings.' : 'Questkeep will open with this data.'}</p>}
           </>
         )}
         {problem && <p className="problem" role="alert">{problem}</p>}
