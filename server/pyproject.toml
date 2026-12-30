@@ -1,0 +1,49 @@
+[project]
+name = "questkeep-server"
+version = "0.1.0"
+description = "The household server for Questkeep."
+license = "MIT"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "argon2-cffi>=25.1",
+  "django>=6.1.4,<6.2",
+  "django-ninja>=1.8",
+  "gunicorn>=27.0",
+  "psycopg[binary]>=3.3",
+  "pydantic>=2.14",
+  "python-dateutil>=4.0",
+  # Clock rules come from here and not from the machine, so every install agrees.
+  "tzdata>=2026.6",
+]
+
+[dependency-groups]
+dev = ["mypy>=2.5", "pytest>=9.2", "pytest-django>=4.14", "ruff>=0.17"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tests.settings"
+testpaths = ["tests"]
+pythonpath = ["."]
+django_find_project = false
+addopts = "-q --strict-markers"
+
+[tool.ruff]
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "DTZ", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"household/migrations/*" = ["RUF012", "E501"]
+
+[tool.mypy]
+strict = true
+packages = ["rules"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "dateutil.*"
+ignore_missing_imports = true

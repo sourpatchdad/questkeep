@@ -17,3 +17,11 @@ coverage/
 .design-review/
 .dev-runs/
 scripts/_*
+
+# Python
+.venv/
+__pycache__/
+.*_cache/
+
+# One machine's own setup
+deploy/compose.override.yml
