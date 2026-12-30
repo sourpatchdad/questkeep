@@ -106,11 +106,11 @@ export const ITEM_ART: Record<string, WearArt> = {
     '.BBb..', 'BW.Bb.', 'B...b.', '...Bb.', '..WB..', '.LWb..', 'LLWb..', '.lWB..', '..WB..', '..WB..', '..WB..', '..WB..', '..WB..', '..WB..', '..WB..', '..WB..', '..WB..', '..Wb..', '..Wb..', '..Wb..', '..Wb..', '..Wb..', '..bb..'] } } },
   'fishing-rod': { held: { inks: { b: '#6b4630', B: '#a5753f', W: '#d6a561', q: '#d9d5c8', r: '#c8553d', R: '#f0ebdc', x: '#5d6672', s: '#a7b0b8' }, grid: { x: -8, y: -19, rows: [
     'Wq........', 'qW........', 'qWB.......', 'q.B.......', 'q.WB......', 'q..B......', 'q..WB.....', 'q...B.....', 'q...B.....', 'q...WB....', 'r....B....', 'R....B....', '.....WB...', '......B...', '......BB..', '.....sxB..', '.....ssB..', '......xBb.', '.......bb.', '.......bb.', '........b.', '........b.'] } } },
-  'watering-can': { held: { inks: { ...clothInks('#4d8a86'), h: '#35615f' }, grid: { x: -5, y: 0, rows: [
+  'watering-can': { held: { inks: { ...clothInks('#4d8a86'), h: '#35615f' }, grid: { x: -5, y: -1, rows: [
     '....hh...', '...h..h..', 'T..tTtth.', '.T.tTttuh', '.tTtTttuh', '..tuTttu.', '...tTttu.', '....uuu..'] } } },
 
   /* Held in the other hand */
-  'storm-lantern': { held: { inks: { ...GOLD, k: '#4c4046', K: '#6d5f63', o: '#f4b13d', O: '#fff0b0' }, grid: { x: -2, y: 1, rows: [
+  'storm-lantern': { held: { inks: { ...GOLD, k: '#4c4046', K: '#6d5f63', o: '#f4b13d', O: '#fff0b0' }, grid: { x: -2, y: 0, rows: [
     '..kk..', '.k..k.', '.KKkk.', 'KoOOok', 'KoOOok', 'KooOok', '.KKkk.'] } } },
   'oak-shield': { held: { inks: { ...STEEL, b: '#6b4630', B: '#96683a', W: '#b98a52', ...GOLD }, grid: { x: -5, y: -6, rows: [
     '.sSSSSSSx.', 'sSWBBWBBxx', 'sWWBBWBBbx', 'sWBBYGBBbx', 'sWBYGGgBbx', 'sWBBGgBBbx', 'sWWBBWBBbx', '.sWBBWBbx.', '.sWBBWBbx.', '..sWBBbx..', '...sxxx...'] } } },
