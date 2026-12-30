@@ -6,11 +6,14 @@ takes two tables, or a schedule, to see. It names ids and never what anyone wrot
 
 from collections import defaultdict
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
 from rules.contracts import RULES
-from rules.dates import add_within, is_date, is_time, is_zone, local_parts
+from rules.dates import ISODate, is_date, is_time, local_parts
+from rules.draft import check_draft
+from rules.errors import Refused
 from rules.schedule import Settled, next_date, occurrence_key, opening_date
 from rules.shapes import CalendarRule, TaskDraft
 
@@ -21,6 +24,10 @@ from .tasks import FOR_ONE_DATE, RECORDED, draft_of, rule_of
 
 Kind = LedgerEntry.Kind
 Status = Occurrence.Status
+# Nowhere on earth is the day further along.
+EARLIEST_MIDNIGHT = "Pacific/Kiritimati"
+# A snooze is until tomorrow at most.
+LONGEST_SNOOZE = timedelta(days=3)
 
 
 def problems() -> list[str]:
@@ -53,6 +60,7 @@ class Payments:
     def __init__(self) -> None:
         self.problems: list[str] = []
         self.standing: dict[UUID, list[LedgerEntry]] = defaultdict(list)
+        self.times: dict[UUID, int] = defaultdict(int)
         entries = list(LedgerEntry.objects.filter(kind__in=[Kind.REWARD, Kind.REVERSAL]))
         rewards = {e.pk: e for e in entries if e.kind == Kind.REWARD}
         amounts = [(r["coins"], r["xp"]) for r in RULES["rewards"].values()]
@@ -61,6 +69,8 @@ class Payments:
             if e.kind == Kind.REWARD:
                 if (e.coins, e.xp) not in amounts or not e.key.startswith(f"reward:{e.occurrence_id}:"):
                     self.problems.append(f"reward {e.pk} is not one a task pays")
+                time = e.key.rpartition(":")[2]
+                self.times[e.occurrence_id] = max(self.times[e.occurrence_id], int(time) if time.isdecimal() else 0)
                 continue
             of = rewards.get(e.reverses_id)
             if not of or (of.coins, of.xp, of.person_id, of.occurrence_id) != (-e.coins, -e.xp, e.person_id, e.occurrence_id):
@@ -81,6 +91,9 @@ def _tasks(members: set[tuple[UUID, UUID]], paid: Payments) -> Iterator[str]:
         about = [paid.standing.pop(o, []) for o in its], [ringing.pop(o, None) for o in its]
         try:
             yield from list(_task(task, its, *about, members))
+            for o in its.values():
+                if o.completions < paid.times[o.pk]:
+                    yield f"date {o.pk} was finished more often than it says"
         except Exception:  # Whatever is wrong with it, say which task, and go on to the next. The reason could quote what someone wrote.
             yield f"task {task.pk} or one of its dates holds something that cannot be read"
     for left in paid.standing:
@@ -101,6 +114,8 @@ def _task(
         return
     if not _makes_sense(draft_of(task)):
         yield f"task {task.pk} holds something no form could have saved"
+    if task.version < 1 or any(o.version < 1 for o in its.values()):
+        yield f"task {task.pk} or one of its dates has a version that no change makes"
     if task.recurrence and task.due_date != task.recurrence["start"]:
         yield f"task {task.pk} starts on another day than its schedule"
     now_open = next((o for o in its.values() if o.status == Status.OPEN), None)
@@ -113,30 +128,40 @@ def _task(
 
 def _makes_sense(wire: dict[str, Any]) -> bool:
     draft = TaskDraft.model_validate(wire)
-    return (
-        bool(draft.title)
-        and draft.effort in RULES["rewards"]
-        and 0 <= draft.priority <= 3
-        and is_zone(draft.timezone)
-        and (draft.due_date is None or is_date(draft.due_date))
-        and (draft.due_time is None or is_time(draft.due_time))
-    )
+    try:
+        check_draft(draft)
+    except Refused:
+        return False
+    return (draft.due_date is None or is_date(draft.due_date)) and (draft.due_time is None or is_time(draft.due_time))
+
+
+def _one_date(task: Task, about: dict[str, Any]) -> bool:
+    # The schedule and the reminder belong to the task, and may have changed since this date was settled.
+    return _makes_sense({**draft_of(task), "recurrence": None, "reminder": None, **about})
+
+
+def _latest_day(ms: int) -> ISODate:
+    return local_parts(ms, EARLIEST_MIDNIGHT)[0]
 
 
 def _goes_on(task: Task, its: list[Occurrence]) -> bool:
-    """Whether the schedule has a date left to open. When in doubt about someone's midnight, it says no."""
+    """Whether the schedule has a date left to open.
+
+    Which day it was depended on the zone of whoever settled the last date, and
+    they may have moved since. A later day leaves fewer dates, so this takes the
+    latest day it can have been anywhere, and in doubt says no.
+    """
     rule, now = rule_of(task), [o for o in its if o.revision == task.revision]
     if not rule:
         return not now
     done = [Settled(o.scheduled_date, clock.to_ms(o.settled_at)) for o in its if o.settled_at]
     if not now:
-        return opening_date(rule, done, local_parts(clock.to_ms(clock.now()), task.timezone)[0], task.timezone) is not None
+        return opening_date(rule, done, _latest_day(clock.to_ms(clock.now())), EARLIEST_MIDNIGHT) is not None
     last = max(now, key=lambda o: o.position)
     if last.settled_at is None:
         return False
-    day = add_within(local_parts(clock.to_ms(last.settled_at), task.timezone)[0], 1, "day")
     earlier = {s.scheduled for s in done} if isinstance(rule, CalendarRule) else set()
-    on = day or last.scheduled_date or ""
+    on = _latest_day(clock.to_ms(last.settled_at))
     return next_date(rule, scheduled=last.scheduled_date, on=on, how="done", position=last.position, taken=earlier) is not None
 
 
@@ -152,13 +177,11 @@ def _date(
         yield f"date {o.pk} comes from a schedule that does not exist yet"
     if o.revision == task.revision and o.key != occurrence_key(rule_of(task), o.revision, o.scheduled_date, o.position):
         yield f"date {o.pk} is not one its schedule makes"
-    if not _makes_sense({**draft_of(task), "dueDate": o.due_date, "dueTime": o.due_time, **(o.override or {})}):
+    if not _one_date(task, {"dueDate": o.due_date, "dueTime": o.due_time, **(o.override or {})}):
         yield f"date {o.pk} holds something no form could have saved"
     if o.status == Status.OPEN and not set(o.done_steps) <= {s["id"] for s in (o.override or {}).get("subtasks", task.subtasks)}:
         yield f"date {o.pk} has a finished step that is not on the task"
-    if o.record is not None and not (
-        o.record.keys() == RECORDED and _makes_sense({**draft_of(task), **{f: o.record[f] for f in FOR_ONE_DATE}})
-    ):
+    if o.record is not None and not (o.record.keys() == RECORDED and _one_date(task, {f: o.record[f] for f in FOR_ONE_DATE})):
         yield f"date {o.pk} has a record that is not whole"
     due = [(o.settled_by_id, f"reward:{o.pk}:{o.completions}")] if o.status == Status.DONE else []
     if [(e.person_id, e.key) for e in paid] != due:
@@ -197,3 +220,5 @@ def _ringing(task: Task, o: Occurrence, had: Reminder | None) -> Iterator[str]:
     untouched = had.status == Reminder.Status.SCHEDULED and had.delivered_at is None and had.fire_at == had.due_at
     if had.due_at != due_at and untouched and had.due_at > clock.now():
         yield f"the reminder for date {o.pk} rings at the wrong moment"
+    if had.status == Reminder.Status.SCHEDULED and had.fire_at != had.due_at and had.fire_at > clock.now() + LONGEST_SNOOZE:
+        yield f"the reminder for date {o.pk} waits longer than any snooze"

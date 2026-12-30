@@ -121,10 +121,11 @@ def once(actor: UUID, asked: Asked, request: object, work: Callable[[], Any], *,
     with transaction.atomic():
         RepeatRequest.objects.bulk_create([RepeatRequest(person_id=actor, key=key, fingerprint=fingerprint)], ignore_conflicts=True)
         row = RepeatRequest.objects.select_for_update().get(person_id=actor, key=key)
+        # First, because after a restore what it was about may be gone, and "restored" is the answer that explains it.
+        _still_welcome(asked)
         if row.answer is None and space:
             row.space_id = space()
         _may_enter(actor, {row.space_id} if row.space_id else set())
-        _still_welcome(asked)
         if row.fingerprint != fingerprint:
             raise Refused("conflict", "That request was already used for something else.")
         if row.answer is None:

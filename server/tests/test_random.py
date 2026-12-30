@@ -8,9 +8,10 @@ from typing import Any
 import pytest
 
 from household.check import problems
-from household.models import LedgerEntry, Occurrence, Reminder, Task
+from household.models import LedgerEntry, Occurrence, Reminder, Space, Task
 from rules.contracts import RULES
 
+from .kit import person
 from .test_tasks import App, Hands, after, app, draft, hands, rule  # noqa: F401 (two of these are fixtures)
 
 pytestmark = pytest.mark.django_db
@@ -43,6 +44,7 @@ def test_stays_consistent_through_random_use(seed: int, app: App, hands: Hands) 
             title=pick(["Walk", "Run", "Swim"]), effort=pick(["small", "medium", "large"]), recurrence=repeats,
             dueDate=start if repeats else pick([None, day(0)]), dueTime=pick([None, "09:00"]) if repeats else None,
             reminder=pick([None, {"type": "at-due"}]) if repeats else None,
+            subtasks=[{"id": s, "title": s} for s in pick([[], ["s1"], ["s1", "s2"]])],
         )  # fmt: skip
 
     saved = app.add(**anything())
@@ -72,6 +74,12 @@ def test_stays_consistent_through_random_use(seed: int, app: App, hands: Hands) 
         def move(o: dict[str, Any] | None = now_open) -> object:
             return o and app.ask("PUT", f"/dates/{o['id']}/due", {"date": day(pick([0, 3])), "time": None, "version": o["version"]})
 
+        def step(o: dict[str, Any] | None = now_open) -> object:
+            return o and app.ask("PUT", f"/dates/{o['id']}/steps/{pick(['s1', 's2'])}", {"done": pick([True, True, False])})
+
+        def travel() -> None:
+            app.ok("PATCH", "/me", {"timezone": pick(["America/Chicago", "Asia/Tokyo", "Pacific/Kiritimati", "Pacific/Pago_Pago"])})
+
         name, act = pick([
             ("wait", lambda: hands.on(hours=pick([1, 26, 75]))),
             ("finish", finish), ("finish", finish), ("finish twice", lambda f=finish: (f(), f())),
@@ -85,6 +93,8 @@ def test_stays_consistent_through_random_use(seed: int, app: App, hands: Hands) 
             ("one date", lambda: app.change(saved, "one", title="Just once", dueDate=day(2))),
             ("move", move),
             ("snooze", lambda o=now_open: o and app.ask("POST", f"/reminders/{o['id']}/snooze", {"how": "hour"})),
+            ("step", step), ("step", step),
+            ("travel", travel),
             ("copy", lambda: app.ask("POST", f"{path}/duplicate")),
             ("archive", lambda: app.ask("PUT", f"{path}/state", {"state": "archived"})),
             ("restore", lambda: app.ask("PUT", f"{path}/state", {"state": "active"})),
@@ -112,19 +122,30 @@ def test_the_check_notices_damage(app: App) -> None:  # noqa: F811
     """Each of these gets past the database. Without this, a check that found nothing would look the same as one that looked at nothing."""
     saved = app.add(recurrence=rule(), reminder={"type": "at-due"})
     app.finish(saved["open"])
-    done, now_open, paid = Occurrence.objects.filter(status="done"), Occurrence.objects.filter(status="open"), LedgerEntry.objects.all()
+    task, dates = Task.objects.filter(pk=saved["task"]["id"]), Occurrence.objects.filter(task=saved["task"]["id"])
+    done, now_open = dates.filter(status="done"), dates.filter(status="open")
+    paid = LedgerEntry.objects.filter(occurrence_id=saved["open"]["id"])
+    undone = app.add()["open"]
+    app.finish(undone)
+    app.reopen(undone)
+    returned, stranger = LedgerEntry.objects.filter(kind="task-reversal"), person("stranger")
     hour = timedelta(hours=1)
     damage: list[tuple[Any, dict[str, Any], str]] = [
         (paid, {"coins": 20}, "not one a task pays"),
         (paid, {"key": "reward:x"}, "not one a task pays"),
         (paid, {"coins": 20, "xp": 20}, "another amount"),
+        (returned, {"coins": -20, "xp": -20}, "does not match what it returns"),
+        (now_open, {"position": 3}, "out of place"),
+        (now_open, {"revision": 0}, "from an old schedule"),
+        (Reminder.objects.all(), {"fire_at": Reminder.objects.get().fire_at + timedelta(days=9000)}, "longer than any snooze"),
+        (Space.objects.filter(pk=app.home.pk), {"personal_for": stranger}, "its person alone"),
         (done, {"completions": 2}, "does not match its history"),
         (done, {"successor_id": None}, "was the last one"),
         (done, {"successor_id": saved["task"]["id"]}, "is missing"),
         (now_open, {"revision": 2, "key": "x"}, "does not exist yet"),
         (now_open, {"override": {"assigneeId": saved["task"]["id"]}}, "outside its space"),
-        (Task.objects.all(), {"due_date": "2027-01-04"}, "another day"),
-        (Task.objects.all(), {"reminder": None}, "should not have"),
+        (task, {"due_date": "2027-01-04"}, "another day"),
+        (task, {"reminder": None}, "should not have"),
         (Reminder.objects.all(), dict.fromkeys(["due_at", "fire_at"], Reminder.objects.get().due_at + hour), "wrong moment"),
         (app.home.membership_set.all(), {"role": "member"}, "exactly one owner"),
     ]

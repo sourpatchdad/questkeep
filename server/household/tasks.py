@@ -507,6 +507,8 @@ def reopen(actor: UUID, date_id: UUID) -> Wire:
             occ.due_time = task.due_time
         _free_if_gone(task, occ)
         occ.status, occ.settled_at, occ.settled_by, occ.successor_id, occ.record = Status.OPEN, None, None, None, None
+        # A step may have left the task since.
+        occ.done_steps = [x for x in occ.done_steps if x in _steps(task, occ)]
         occ.version += 1
         occ.save()
         reminders.sync(task, occ, reopened=True)

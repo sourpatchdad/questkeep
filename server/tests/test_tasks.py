@@ -715,15 +715,15 @@ def test_new_clock_rules_move_only_what_has_not_rung(app: App, hands: Hands) -> 
     waiting, snoozed, dismissed = (app.add(title, **at_ten)["open"]["id"] for title in ("Waiting", "Snoozed", "Dismissed"))
     app.ok("POST", f"/reminders/{dismissed}/dismiss")
     hour = timedelta(hours=1)
-    was = Reminder.objects.get(pk=waiting).due_at
+    was, soon = Reminder.objects.get(pk=waiting).due_at, hands.at + hour
     Reminder.objects.update(due_at=was - hour, fire_at=was - hour)
-    Reminder.objects.filter(pk=snoozed).update(fire_at=was + hour)
+    Reminder.objects.filter(pk=snoozed).update(fire_at=soon)
     before = [list(m.objects.order_by("pk").values()) for m in (Task, Occurrence)]
     ServerState.objects.update(clock_rules="2020a")
     assert reminders.follow_clock_rules() == 1
     assert reminders.follow_clock_rules() == 0
     now = {str(r.pk): (r.due_at, r.fire_at) for r in Reminder.objects.all()}
-    assert now == {waiting: (was, was), snoozed: (was - hour, was + hour), dismissed: (was - hour, was - hour)}
+    assert now == {waiting: (was, was), snoozed: (was - hour, soon), dismissed: (was - hour, was - hour)}
     assert before == [list(m.objects.order_by("pk").values()) for m in (Task, Occurrence)]
 
 

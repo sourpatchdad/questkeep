@@ -6,7 +6,8 @@ from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
-from django.db import transaction
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 
 from household import clock, reminders, tasks
 from household.check import problems
@@ -86,7 +87,65 @@ def test_a_repeat_is_answered_after_its_date_is_gone(home: tuple[App, App, App])
 
 @pytest.mark.parametrize("key", ["a b", "a\0", "ä", "k" * 81, ""])
 def test_a_key_is_plain_and_short(key: str, app: App) -> None:  # noqa: F811
-    assert send(app.browser, "POST", f"/spaces/{app.home.pk}/tasks", {}, **{**headers(), "Idempotency-Key": key})[0] == 422
+    form = {"id": str(uuid4()), "draft": draft(), "shown": {"date": None, "here": None}}
+    path = f"/spaces/{app.home.pk}/tasks"
+    assert send(app.browser, "POST", path, form, **{**headers(), "Idempotency-Key": key})[0] == 422
+    assert send(app.browser, "POST", path, form, **{**headers(), "Idempotency-Key": "k" * 80})[0] == 200, "only the key was wrong"
+
+
+def test_a_request_from_before_a_restore_says_so_even_when_its_date_is_gone(app: App, hands: Hands) -> None:  # noqa: F811
+    """A date added after the backup is gone once it is restored. "That date is gone" would send a person looking for it."""
+    old = headers("press")
+    ask = lambda: send(app.browser, "POST", f"/dates/{uuid4()}/finish", SEEN, **old)[1]["code"]  # noqa: E731
+    assert ask() == "not-found"
+    hands.on(hours=25)
+    assert ask() == "too-old"
+    ServerState.objects.update(epoch=uuid4())
+    assert ask() == "restored"
+
+
+def test_an_id_from_another_space_of_ones_own_is_not_the_same_task(app: App) -> None:  # noqa: F811
+    first = app.add("Walk")
+    other = App(app.me, space((app.me, "owner")))
+    form = {"id": first["task"]["id"], "draft": draft(title="Run"), "shown": {"date": None, "here": None}}
+    assert other.no("POST", f"/spaces/{other.home.pk}/tasks", form)[0] == "conflict"
+
+
+def test_an_empty_time_is_no_time(app: App) -> None:  # noqa: F811
+    saved = app.add(dueDate=TODAY, dueTime="")
+    assert (saved["task"]["dueTime"], saved["open"]["dueTime"]) == (None, None)
+    assert problems() == []
+
+
+def test_a_step_that_left_the_task_does_not_come_back_with_a_date(app: App) -> None:  # noqa: F811
+    steps = [{"id": "s1", "title": "Fill the can"}, {"id": "s2", "title": "Water"}]
+    saved = app.add(recurrence=rule(), subtasks=steps)
+    for step in ("s1", "s2"):
+        app.ok("PUT", f"/dates/{saved['open']['id']}/steps/{step}", {"done": True})
+    app.finish(saved["open"])
+    assert app.change(saved, subtasks=steps[1:])[0] == "ok"
+    app.reopen(saved["open"])
+    now_open = app.open(saved)
+    assert now_open
+    assert now_open["doneSubtasks"] == ["s2"]
+    assert problems() == []
+
+
+def test_a_snooze_rings_again(app: App, hands: Hands) -> None:  # noqa: F811
+    saved = app.add(dueDate=TODAY, reminder={"type": "at-due"})
+    Reminder.objects.update(delivered_at=clock.now())
+    app.ok("POST", f"/reminders/{saved['open']['id']}/snooze", {"how": "hour"})
+    assert Reminder.objects.get().delivered_at is None
+
+
+def test_new_clock_rules_take_spaces_in_the_order_every_write_does() -> None:
+    """Two that took them in different orders could wait for each other forever."""
+    ServerState.objects.get_or_create(pk=1)
+    ServerState.objects.update(clock_rules="old")
+    with CaptureQueriesContext(connection) as asked:
+        reminders.follow_clock_rules()
+    (locks,) = [q["sql"] for q in asked if 'FROM "household_space"' in q["sql"] and "FOR UPDATE" in q["sql"]]
+    assert 'ORDER BY "household_space"."id" ASC' in locks
 
 
 def test_an_id_used_elsewhere_is_refused_and_says_nothing_early(app: App) -> None:  # noqa: F811
@@ -336,11 +395,16 @@ def test_the_check_reads_past_what_it_cannot_read(app: App) -> None:  # noqa: F8
     app.finish(fine["open"])
     LedgerEntry.objects.filter(occurrence_id=fine["open"]["id"]).update(coins=20, xp=20)
     (other,) = problems()
+    whole = done.get().record
     for rows, change in [
         (task, {"reminder": {"type": secret}}), (task, {"effort": secret}), (task, {"priority": 99}), (task, {"timezone": secret}),
         (task, {"recurrence": {}}), (task, {"subtasks": [secret]}), (now_open, {"override": {"assigneeId": secret}}),
         (now_open, {"due_date": secret[:10]}), (now_open, {"scheduled_date": "2027-01-07"}), (now_open, {"scheduled_date": None}),
-        (now_open, {"done_steps": [secret]}), (done, {"record": {}}), (done, {"record": {"effort": secret}}),
+        (now_open, {"done_steps": [secret]}), (task, {"version": 0}), (now_open, {"version": 0}), (now_open, {"due_time": ""}),
+        (task, {"recurrence": rule(interval=0)}), (task, {"recurrence": rule(freq="week", weekdays=[])}),
+        (task, {"recurrence": rule(end={"type": "until", "date": secret})}), (task, {"reminder": {"type": "before", "minutes": -5}}),
+        (done, {"record": {**whole, "title": ""}}), (done, {"record": {**whole, "priority": 9}}), (done, {"record": {}}),
+        (done, {"record": {"effort": secret}}),
     ]:  # fmt: skip
         was = {f: rows.values_list(f, flat=True).get() for f in change}
         rows.update(**change)
@@ -366,6 +430,42 @@ def test_the_check_misses_no_lost_date(again: bool, app: App) -> None:  # noqa: 
     assert problems() == [f"task {saved['task']['id']} should have an open date"]
     Occurrence.objects.create(**row)
     Occurrence.objects.filter(status="done", revision=row["revision"]).update(successor_id=row["id"])
+
+
+def test_the_check_sees_a_reminder_that_goes_to_someone_else(home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, sam, _ = home
+    saved = robin.add(dueDate="2027-01-09", reminder={"type": "at-due"})
+    Reminder.objects.update(person=sam.me)
+    assert problems() == [f"the reminder for date {saved['open']['id']} goes to the wrong person"]
+    Reminder.objects.update(person=robin.me)
+
+
+def test_the_check_sees_a_date_paid_more_often_than_it_says(app: App) -> None:  # noqa: F811
+    """The next finish would ask for a payment that was already made, and fail."""
+    saved = app.add()
+    app.finish(saved["open"])
+    app.reopen(saved["open"])
+    assert problems() == []
+    Occurrence.objects.update(completions=0)
+    assert problems() == [f"date {saved['open']['id']} was finished more often than it says"]
+    Occurrence.objects.update(completions=1)
+
+
+def test_a_schedule_that_ended_far_from_home_needs_no_date(app: App, hands: Hands) -> None:  # noqa: F811
+    """It is the 6th in Tokyo while it is still the 5th where the task is. The app went by the person's day."""
+    app.me.timezone = "Asia/Tokyo"
+    app.me.save()
+    last_day = {"type": "until", "date": "2027-01-06"}
+    changed = app.add(recurrence=rule())
+    app.finish(changed["open"])
+    app.change(changed, recurrence=after(start="2027-01-06", end=last_day))
+    for repeats in (rule(end=last_day), after(end=last_day)):
+        app.finish(app.add(recurrence=repeats)["open"])
+    assert problems() == []
+    app.me.timezone = "America/Chicago"
+    app.me.save()
+    hands.on(days=40)
+    assert problems() == []
 
 
 def test_a_schedule_that_ran_out_needs_no_date(app: App, hands: Hands) -> None:  # noqa: F811
