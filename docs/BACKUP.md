@@ -1,8 +1,8 @@
 # Backups, secrets, and recovery
 
-For whoever looks after a household server. Run the commands in the `deploy` folder, with the same settings in the environment that you start the server with. The scripts need Docker Compose and nothing else. Encrypting needs one tool of your choice. The examples use [age](https://age-encryption.org).
+For whoever looks after a household server. Unless a step says otherwise, run the commands on the server, in the `deploy` folder, in `bash`, with the same settings you start the server with. The scripts need Docker Compose and one encryption tool, [age](https://age-encryption.org).
 
-`deploy/rehearse.sh` follows every step below on a throwaway install, and GitHub runs it for each change.
+`deploy/rehearse.sh` practices these recoveries on a throwaway install, and GitHub runs it for each change.
 
 ## What there is to lose
 
@@ -12,7 +12,7 @@ For whoever looks after a household server. Run the commands in the `deploy` fol
 | `owner-password` | The `postgres-secrets` and `migrate-secrets` volumes | Make a new one. Nobody notices |
 | `app-password` | The `migrate-secrets` and `web-secrets` volumes | Make a new one. Nobody notices |
 | `secret-key`, which signs what the server hands out | The `migrate-secrets` and `web-secrets` volumes | Put your copy back, or make a new one. With a new one, everybody signs in again |
-| The key that opens your backups | With you, never on the server | The backups cannot be opened. Keep two copies |
+| The key that opens your backups | With you, not on the server | The backups cannot be opened. Keep two copies |
 
 ## Where secrets live
 
@@ -30,72 +30,80 @@ On your own computer, not on the server, make a key:
 age-keygen -o questkeep-backup-key.txt
 ```
 
-Keep that file in your password manager and on paper in a safe place. It prints a public key that starts with `age1`. Put only the public key on the server, in a file such as `recipients.txt`. The server can then lock backups and cannot open them.
+Keep that file in your password manager and on paper in a safe place. It prints a public key that starts with `age1`. On the server, make a folder for backups and put only the public key in it, in a file named `recipients.txt`. The server can then lock backups and cannot open them.
 
-Save this on the server as a script and run it every night with the machine's own scheduler. Change the two folders first.
+Have the server's own scheduler run this every night:
 
-```bash
-#!/bin/bash
-set -euo pipefail
-umask 077
-backups=/path/to/backups
-questkeep=/path/to/questkeep
-file="$backups/questkeep-$(date -u +%Y-%m-%d).dump.age"
-sh "$questkeep/deploy/backup.sh" | age -R "$backups/recipients.txt" > "$file.part"
-mv "$file.part" "$file"
-find "$backups" -name 'questkeep-*.dump.age' -mtime +14 -delete
+```
+bash /path/to/questkeep/deploy/nightly-backup.sh /path/to/backups
 ```
 
-`pipefail` matters. Without it a backup that stops halfway looks finished. Old files go only after a new one is complete.
+It writes one encrypted file with the date and time in its name. A backup that stops halfway leaves no file. Files older than 14 days go only after a new one is complete.
 
 Copy the folder to another machine or a storage service every day. The files are already encrypted, so the other place never sees anyone's tasks. A copy on the same disk does not count. Have the scheduler tell you when the script fails, and look at the newest file's date now and then.
 
-Run the script by hand before every upgrade. Write down which version of Questkeep was running.
+Run the same command by hand before every upgrade, and write down which version of Questkeep was running.
 
 ## Keep a copy of the secrets, if you want one
 
 You can recover without it. A copy only spares people from signing in again.
 
 ```
-docker compose run --rm -T --no-deps --cap-add DAC_READ_SEARCH secrets tar -C /secrets -cf - postgres migrate web | age -R recipients.txt > secrets.tar.age
+set -o pipefail
+docker compose run --rm -T --no-deps --cap-add DAC_READ_SEARCH secrets tar -C /secrets -cf - postgres migrate web | age -R /path/to/backups/recipients.txt > /path/to/secrets.tar.age && echo saved
 ```
 
-Keep it somewhere other than the database backups. Make a new copy after you change a secret.
+Trust the file only if it says `saved`. Keep it somewhere other than the database backups. Make a new copy after you change a secret.
 
 ## Restore a backup
 
-Use the version of Questkeep that made the backup, or a newer one. With the server running, copy the key to the machine, then:
+Use the version of Questkeep that made the backup, or a newer one. An older one refuses it. The server must be running, with free disk space for a second copy of the data.
+
+The backup key can stay on your own computer. Open the backup there and send it to the server:
 
 ```
 set -o pipefail
-age -d -i questkeep-backup-key.txt questkeep-2027-01-05.dump.age | sh restore.sh
+age -d -i questkeep-backup-key.txt questkeep-2027-01-05-031000.dump.age | ssh server 'sh /path/to/questkeep/deploy/restore.sh'
 ```
 
-Delete the key from the server afterward.
+Without `ssh`, copy the key to the server, run the same thing there, and delete the key afterward.
 
-The backup is loaded and upgraded beside the current data. Only when that has worked does the server stop for a few seconds while the two trade places. A wrong key, a damaged file, or a failed upgrade changes nothing. The data from before stays in the database under another name, and the script prints the command that removes it.
+The backup is loaded and upgraded beside the current data. Only when that has worked does the server stop for a few seconds while the two trade places. A wrong key, a damaged file, a failed upgrade, or pressing Ctrl+C before that moment changes nothing. The last lines always say whether the data was replaced.
+
+The data from before stays in the database under another name, and the script prints the command that removes it. It takes as much space as it did, so remove it when you are sure.
 
 Every device notices the restore and loads everything again. A restore also brings back who was a member, and their passwords, as of that day. Repeat any removal or password reset made since.
 
 ## Recover from a loss
 
-**The machine is gone.** Install Questkeep on a new one, with the same address and settings, and start it. It makes new secrets and an empty database. Then restore the newest backup. To keep people signed in, put the secrets back before the first start:
+**The machine is gone.** Install Questkeep on a new one, with the same address and settings, and start it. It makes new secrets and an empty database. Then restore the newest backup.
+
+To keep people signed in, put the secrets back before the first start. As with a restore, the first half can run on your own computer:
 
 ```
+set -o pipefail
 age -d -i questkeep-backup-key.txt secrets.tar.age | docker compose run --rm -T --no-deps --cap-add FOWNER secrets tar -C /secrets -xpf -
 docker compose up -d --wait
 ```
 
-**A database password is lost or leaked.** Make new ones. The old ones stop working at once.
+**A database password is lost or leaked.** Make new ones. The old ones stop working at once. This also works when the server no longer starts.
 
 ```
 sh new-secrets.sh owner-password app-password
 ```
 
-**The signing key is lost or leaked.** Put your copy back only if it was lost. If it leaked, make a new one, and everybody signs in again.
+**The signing key leaked, or is lost and you have no copy.** Make a new one. Everybody signs in again.
 
 ```
 sh new-secrets.sh secret-key
+```
+
+**The signing key is lost and you have a copy.** Put back only that key. The passwords in the copy may be older than the ones in use.
+
+```
+set -o pipefail
+age -d -i questkeep-backup-key.txt secrets.tar.age | docker compose run --rm -T --no-deps --cap-add FOWNER secrets tar -C /secrets -xpf - migrate/secret-key web/secret-key
+docker compose restart web
 ```
 
 **The backup key is lost.** Make a new one, change `recipients.txt`, and run a backup right away. Older backups cannot be opened.

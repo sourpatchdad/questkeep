@@ -157,7 +157,12 @@ def test_after_a_restore_every_device_loads_again() -> None:
     call_command("after_restore", verbosity=0)
     first = ServerState.objects.get().epoch
     call_command("after_restore", verbosity=0)
-    assert ServerState.objects.get().epoch != first
+    second = ServerState.objects.get().epoch
+    assert second != first
+    MigrationRecorder(connection).record_applied("household", "9999_future")
+    with pytest.raises(CommandError, match="newer version"):
+        call_command("after_restore", verbosity=0)
+    assert ServerState.objects.get().epoch == second
 
 
 @pytest.mark.django_db(transaction=True)

@@ -27,7 +27,7 @@ docker compose down
 | `QUESTKEEP_PORT` | `8080` | The port on this machine. If you change it for local use, change the public address to match |
 | `QUESTKEEP_VERSION` | `local` | The image tag |
 
-Set them in the environment. Put anything else that belongs to one machine in `deploy/compose.override.yml`, which Git ignores and Compose reads by itself. The server speaks plain HTTP and expects a proxy in front of it for HTTPS.
+Put them in `deploy/.env`, one `NAME=value` per line. Compose and the scripts read it wherever they are started from, and Git ignores it. None of these is a secret, and no secret belongs in that file. Put anything else that belongs to one machine in `deploy/compose.override.yml`, which Git ignores and Compose reads by itself. The server speaks plain HTTP and expects a proxy in front of it for HTTPS.
 
 | Service | What it does |
 | --- | --- |
