@@ -14,7 +14,7 @@
 - Restoring a backup checks the whole file, shows what is in it, and asks before it replaces anything. Your previous data is set aside and can be put back. Setting data aside again keeps the earlier copies.
 - When stored data cannot be opened, Questkeep says why and offers a copy to download. Where it can, it also offers a restore or a fresh start that keeps the old data.
 - Closing or reloading the page while a change is being saved asks first.
-- The settings page no longer shifts while it loads, so a tap lands on the button you aimed at.
+- The buttons in settings stay put while the page loads, so a tap lands on the one you aimed at. Copies set aside are now listed below them.
 - Data from the first version is upgraded when you open the app.
 - A backup made after finishing or skipping a date that the first version had mixed up can be restored.
 

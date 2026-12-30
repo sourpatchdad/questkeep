@@ -93,7 +93,8 @@ test('an update waits for the old tab, then carries on by itself', async ({ page
   await next.goto('/');
   await heading(next, 'Close your other Questkeep tabs');
   await page.close();
-  await heading(next, 'Today');
+  // The browser decides when a closed tab lets go of the database, and a busy computer can take a while.
+  await expect(next.getByRole('heading', { name: 'Today' })).toBeVisible({ timeout: 15_000 });
 });
 
 test('a tab left open during an update asks for a reload', async ({ page, context }) => {
@@ -133,19 +134,31 @@ test('a restore shows what it holds first, sets the old data aside, and can be p
   await coins(page, 10);
 });
 
-test('the settings page holds still while it loads', async ({ page }) => {
-  await demo(page);
+test('the buttons in settings hold still while the page loads', async ({ page }) => {
+  // The demo people and the copies set aside both arrive after the page does.
+  await own(page);
+  await add(page, 'Mine to keep');
+  await go(page, 'settings/data');
+  await upload(page, fixture('v1-demo'));
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace my data' }).click();
+  await toast(page, 'Backup restored.');
+  // The message can show just before the restored data does.
+  await expect(page.getByRole('radio', { name: 'Sam' })).toBeAttached();
+  await go(page, 'today');
+  await expect(page.locator('.task').first()).toBeVisible();
   await page.evaluate(() => {
-    const seen = new Set<number>();
-    Object.assign(window, { seen });
+    const moved: Record<string, number[]> = {};
+    Object.assign(window, { moved });
     new MutationObserver(() => {
-      const data = document.querySelector('#set-data');
-      if (data) seen.add(Math.round(data.getBoundingClientRect().top + scrollY));
+      for (const el of document.querySelectorAll('#set-data .actions .button')) (moved[el.textContent!] ??= []).push(el.getBoundingClientRect().top + scrollY);
     }).observe(document.body, { childList: true, subtree: true });
   });
   await go(page, 'settings/data');
   await expect(page.getByRole('radio', { name: 'Sam' })).toBeAttached();
-  expect(await page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen])).toHaveLength(1);
+  await expect(page.locator('.copies li')).toHaveCount(1);
+  const moved = await page.evaluate(() => Object.entries((window as unknown as { moved: Record<string, number[]> }).moved).map(([name, tops]) => ({ name, by: Math.max(...tops) - Math.min(...tops) })));
+  expect(moved.map((m) => m.name)).toContain('Reset the demo');
+  expect(moved.filter((m) => m.by > 1)).toEqual([]);
 });
 
 test('a damaged backup is refused with a reason before anything changes', async ({ page }) => {
