@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { add, coins, demo, finish, go, own, quick, task, toast } from './helpers.ts';
 
 const QUARTER = ['Tue, Jan 19, 2027', 'Tue, Apr 20, 2027', 'Tue, Jul 20, 2027', 'Tue, Oct 19, 2027', 'Tue, Jan 18, 2028'];
@@ -13,7 +13,7 @@ test('add, edit, finish, and reopen a task, with everything kept after a refresh
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(task(page, 'Call the dentist about Thursday')).toContainText('3:30 PM');
 
-  await finish(page, 'Call the dentist about Thursday').check();
+  await finish(page, 'Call the dentist about Thursday').click();
   await toast(page, '+10 coins, +10 XP');
   await coins(page, 10);
   await page.reload();
@@ -55,7 +55,7 @@ test('the same schedule built by hand in the editor', async ({ page }) => {
 test('finishing a repeating task brings up the right next date', async ({ page }) => {
   await demo(page);
   // Monday's watering, finished on Tuesday: Wednesday is next.
-  await finish(page, 'Water the plants').check();
+  await finish(page, 'Water the plants').click();
   await toast(page, /Next: Tomorrow|Next: Wed/);
   await go(page, 'upcoming');
   await expect(finish(page, 'Water the plants')).toHaveCount(1);
@@ -64,7 +64,7 @@ test('finishing a repeating task brings up the right next date', async ({ page }
   await page.getByRole('button', { name: /^Space: / }).click();
   await page.getByRole('menuitemradio', { name: /Field office/ }).click();
   await go(page, 'today');
-  await finish(page, 'Follow up with Hartwell Supply').check();
+  await finish(page, 'Follow up with Hartwell Supply').click();
   await toast(page, /Next: .*Jan 26/);
 });
 
@@ -81,7 +81,7 @@ test('a missed date can be skipped, moved, or edited alone without touching the 
   await page.getByRole('radio', { name: /^Only / }).check();
   await page.getByLabel('Name', { exact: true }).fill('Walk with Lee');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await finish(page, 'Walk with Lee').check();
+  await finish(page, 'Walk with Lee').click();
   await go(page, 'upcoming');
   await expect(finish(page, 'Walk for 20 minutes')).toBeVisible();
 });
@@ -139,4 +139,197 @@ test('a reminder arrives, snoozes, and goes away when dismissed', async ({ page 
   await expect(page.getByText('Nothing waiting.')).toBeVisible();
   await page.clock.fastForward('11:00');
   await expect(page.getByRole('button', { name: 'Reminders, 1 waiting' })).toBeVisible();
+});
+
+/** Hold every save up, as another tab in the middle of a write would, until the result is called. */
+async function holdSaves(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => new Promise<void>((held) => {
+    const w = window as unknown as { letGo: boolean };
+    const r = indexedDB.open('questkeep');
+    r.onsuccess = () => {
+      const store = r.result.transaction([...r.result.objectStoreNames], 'readwrite').objectStore('meta');
+      const hold = () => { if (!w.letGo) store.count().onsuccess = hold; else r.result.close(); };
+      store.count().onsuccess = () => { held(); hold(); };
+    };
+  }));
+  return () => page.evaluate(() => { (window as unknown as { letGo: boolean }).letGo = true; });
+}
+
+test('a new task keeps its text until it is stored, and is added once', async ({ page }) => {
+  await own(page);
+  const letGo = await holdSaves(page);
+  await quick(page).fill('Oil the gate');
+  await quick(page).press('Enter');
+  await expect(page.locator('.quick')).toHaveAttribute('aria-busy', 'true');
+  await quick(page).press('Enter');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Add details' }).click();
+  await quick(page).press('Escape');
+  await expect(quick(page)).toHaveValue('Oil the gate');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(finish(page, 'Oil the gate')).toHaveCount(0);
+
+  await letGo();
+  await expect(quick(page)).toHaveValue('');
+  // Empty means stored, so leaving at once loses nothing.
+  await page.reload();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(1);
+});
+
+test('typing goes on through a slow save, and no letter is lost', async ({ page }) => {
+  await own(page);
+  const letGo = await holdSaves(page);
+  await quick(page).fill('Oil the gate');
+  await quick(page).press('Enter');
+  await page.keyboard.type('Sweep the porch');
+  await expect(quick(page)).toHaveValue('Sweep the porch');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Feed');
+  await letGo();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(1);
+  await expect(finish(page, 'Sweep the porch')).toHaveCount(1);
+  await expect(quick(page)).toHaveValue('Feed');
+});
+
+test('typing over a task that is being saved starts the next one, wherever the cursor is', async ({ page, browserName }) => {
+  await own(page);
+  const start = async (letGo?: () => Promise<void>) => { await letGo?.(); await expect(quick(page)).toHaveValue(''); const next = await holdSaves(page); await quick(page).fill('Oil the gate'); return next; };
+  let letGo = await start();
+  await quick(page).evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 3));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Backspace');
+  await expect(quick(page)).toHaveValue('Oil the gate');
+  await page.keyboard.type('Sweep');
+  await expect(quick(page)).toHaveValue('Sweep');
+  await letGo();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(1);
+  await expect(quick(page)).toHaveValue('Sweep');
+  await quick(page).fill('');
+
+  letGo = await start();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Order seeds');
+  await expect(quick(page)).toHaveValue('Order seeds');
+  await letGo();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(2);
+  await quick(page).fill('');
+
+  letGo = await start();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+v');
+  await page.keyboard.type(' again');
+  await expect(quick(page)).toHaveValue('Oil the gate again');
+  await letGo();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(3);
+  await quick(page).fill('');
+
+  // Only Chromium lets a test drive an input method.
+  if (browserName !== 'chromium') return;
+  letGo = await start();
+  await page.keyboard.press('Enter');
+  const cdp = await page.context().newCDPSession(page);
+  for (const text of ['k', 'か', 'かw', 'かわ']) {
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 229, key: 'Process' });
+    await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  }
+  await cdp.send('Input.insertText', { text: '川' });
+  await expect(quick(page)).toHaveValue('川');
+  await letGo();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(4);
+  await expect(quick(page)).toHaveValue('川');
+});
+
+test('a second Enter the instant a task is stored does not add it again', async ({ page }) => {
+  await own(page);
+  await page.evaluate(() => {
+    const real = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...a) {
+      const tx = real.apply(this, a);
+      if (a[1] === 'readwrite') tx.addEventListener('complete', () => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => document.querySelector<HTMLFormElement>('.quick')?.requestSubmit();
+        port2.postMessage(0);
+      });
+      return tx;
+    };
+  });
+  for (const name of ['Oil the gate', 'Sweep the porch', 'Feed the cat']) await add(page, name);
+  for (const name of ['Oil the gate', 'Sweep the porch', 'Feed the cat']) await expect(finish(page, name)).toHaveCount(1);
+});
+
+test('tasks that fail after the next one was started are all offered back', async ({ page }) => {
+  await own(page);
+  await page.evaluate(() => {
+    const real = IDBObjectStore.prototype.add;
+    let left = 2;
+    IDBObjectStore.prototype.add = function (...a) { const r = real.apply(this, a); if (this.name === 'tasks' && left-- > 0) this.transaction.abort(); return r; };
+  });
+  const letGo = await holdSaves(page);
+  await quick(page).fill('Oil the gate');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Sweep the porch');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Feed the cat');
+  await letGo();
+  await toast(page, '“Oil the gate” was not added.');
+  await toast(page, '“Sweep the porch” was not added.');
+  await expect(quick(page)).toHaveValue('Feed the cat');
+  await page.keyboard.press('Enter');
+  await expect(finish(page, 'Feed the cat')).toHaveCount(1);
+  // Long after other messages have gone, the text can still be had.
+  await page.clock.fastForward(60_000);
+  for (const name of ['Oil the gate', 'Sweep the porch']) {
+    await page.locator('.toast', { hasText: name }).getByRole('button', { name: 'Open it' }).click();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await expect(finish(page, name)).toHaveCount(1);
+  }
+});
+
+test('a task that fails to save stays in the box, and trying again adds it once', async ({ page }) => {
+  await own(page);
+  await page.evaluate(() => {
+    const real = IDBObjectStore.prototype.add;
+    let left = 1;
+    // The browser takes the task, then cancels the whole write.
+    IDBObjectStore.prototype.add = function (...a) { const r = real.apply(this, a); if (this.name === 'tasks' && left-- > 0) this.transaction.abort(); return r; };
+  });
+  await quick(page).fill('Oil the gate tomorrow #garden');
+  await quick(page).press('Enter');
+  await toast(page, /did not save/);
+  await expect(quick(page)).toHaveValue('Oil the gate tomorrow #garden');
+  await expect(quick(page)).toBeFocused();
+  await expect(page.locator('.quick')).toHaveAttribute('aria-busy', 'false');
+  await quick(page).press('Enter');
+  await expect(quick(page)).toHaveValue('');
+  await go(page, 'all');
+  await expect(finish(page, 'Oil the gate')).toHaveCount(1);
+});
+
+test('a save that fails after leaving the page offers the text back', async ({ page }) => {
+  await own(page);
+  await page.evaluate(() => {
+    const real = IDBObjectStore.prototype.add;
+    let left = 1;
+    IDBObjectStore.prototype.add = function (...a) {
+      const r = real.apply(this, a);
+      if (this.name === 'tasks' && left-- > 0) { const store = this; const wait = () => { if (document.querySelector('.quick')) store.count().onsuccess = wait; else store.transaction.abort(); }; wait(); }
+      return r;
+    };
+  });
+  await quick(page).fill('Oil the gate');
+  await quick(page).press('Enter');
+  await go(page, 'settings');
+  await toast(page, '“Oil the gate” was not added.');
+  await page.getByRole('button', { name: 'Open it' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Oil the gate');
+  // This form holds the only copy, so closing it asks first.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await page.getByRole('button', { name: 'Add task' }).click();
+  await go(page, 'all');
+  await expect(finish(page, 'Oil the gate')).toHaveCount(1);
 });

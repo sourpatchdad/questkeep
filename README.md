@@ -9,11 +9,11 @@ A task manager with an optional pixel-art character who earns coins, clothes, pe
 You need Node 22.18 or newer.
 
 ```
-npm install
+npm ci
 npm run dev
 ```
 
-Open http://localhost:5180. Choose "Look around the demo" for sample data in three spaces, or "Create my character" to start empty. Settings, under "Your data", resets the demo, starts your own copy, and downloads or restores a backup.
+Open http://localhost:5180. Choose "Look around the demo" for sample data in three spaces, or "Create my character" to start empty. Settings, under "Your data", resets the demo, starts your own copy, and downloads or restores a backup. A restore shows what the file holds before it replaces anything.
 
 To run the production build:
 
@@ -37,11 +37,11 @@ Open http://localhost:5181. Each port keeps its own data.
 | Command | What it covers |
 | --- | --- |
 | `npm run typecheck` | TypeScript over the app, tests, and scripts |
-| `npm test` | Recurrence, quick add, rewards, purchases, permissions, reminders, backup, and art |
+| `npm test` | Recurrence, quick add, rewards, purchases, permissions, reminders, upgrades, backup, random sequences of edits, and art |
 | `npx playwright install chromium` | One-time browser download for the next command |
-| `npm run test:e2e` | The main flows in Chromium at 1440 by 900 and 390 by 844 |
+| `npm run test:e2e` | The main flows in Chromium at 1440 by 900 and 390 by 844. [Contributing](CONTRIBUTING.md) covers Firefox and WebKit |
 
-Results on December 29, 2026: typecheck clean, 112 of 112 unit and integration tests passed, 76 browser tests passed, and 14 were skipped. The skipped ones are width checks that the other browser project covers. No test needs a secret or a network service.
+Results on December 29, 2026: typecheck clean, 333 of 333 unit and integration tests passed, 150 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium, Firefox, and WebKit on Linux, and in Chromium and Firefox on Windows 11. No test needs a secret or a network service.
 
 The browser tests also run axe on every page in both themes, drive the core loop from the keyboard, hold the scene still under reduced motion, and check seven widths from 320 to 1440 pixels at normal and double text size.
 
@@ -51,16 +51,29 @@ The browser tests also run axe on every page in both themes, drive the core loop
 
 - There are no accounts. "View as" switches between demo people on one device. Permission checks run in the service layer, but anyone with the browser can open its storage.
 - Shared spaces live in one browser. Nothing syncs between devices, and you cannot invite anyone.
+- A shared space cannot stop someone with access to the browser from changing its data.
+- Copies set aside before a restore or an upgrade live in the same browser. They do not survive clearing site data, and they use storage until you delete them.
+- With thousands of finished dates, quick repeated changes take about half a second each. [Architecture](docs/ARCHITECTURE.md) has the measurements.
 - Reminders appear only while Questkeep is open in a tab. Browser notifications work the same way.
 - Clearing site data erases everything. Download a backup first.
 - Characters face the viewer in every direction they walk.
 - Quick add reads English phrases only.
-- Tests run in Chromium. Nobody has tested Safari, Firefox, a physical phone, or a screen reader.
+- Browser tests run in Chromium, Firefox, and WebKit, the engine inside Safari. Nobody has tested Safari itself, a physical phone, or a screen reader.
+- A change is saved a moment after you make it, usually within a few hundredths of a second and up to about half a second with thousands of finished dates. Closing or reloading the page before then loses that one change. The box for a new task keeps your text until the task is saved, so an empty box means it is stored.
+
+## License
+
+No license has been chosen. Until the owner picks one, the code and art are not licensed for reuse. Bundled fonts and libraries keep their own licenses, listed in [Art](docs/ART.md) and `package-lock.json`.
 
 ## More
 
 - [Architecture and data model](docs/ARCHITECTURE.md)
+- [What must always be true](docs/INVARIANTS.md)
+- [Who can do what](docs/PERMISSIONS.md)
 - [Recurrence and reminder rules](docs/RECURRENCE.md)
+- [Decisions and why](docs/DECISIONS.md)
 - [Art, provenance, and licenses](docs/ART.md)
 - [What the prototype proves and what to build next](docs/PRODUCT.md)
+- [Plan for the next stage](docs/NEXT-STAGE.md)
+- [Changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md), and [security](SECURITY.md)
 - [Screenshots](docs/screenshots)

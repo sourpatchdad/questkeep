@@ -7,14 +7,9 @@ import { ledgerEntry, write, type ServiceContext } from '../services/context.ts'
 import { peopleService } from '../services/people.ts';
 import { shopService } from '../services/shop.ts';
 import { emptyDraft, taskService } from '../services/tasks.ts';
-import { STORES, type QuestDb } from './db.ts';
+import { SCHEMA_VERSION, type Tx } from './db.ts';
 
 export const DEFAULT_SETTINGS: UserSettings = { theme: 'system', game: true, reduceMotion: false, allDayReminderTime: '09:00', browserNotifications: false };
-
-export async function clearAll(db: QuestDb): Promise<void> {
-  const tx = db.transaction([...STORES], 'readwrite');
-  await Promise.all([...STORES.map((s) => tx.objectStore(s).clear()), tx.done]);
-}
 
 async function addPerson(ctx: ServiceContext, id: Id, name: string, timezone: string): Promise<User> {
   const user: User = { id, name, timezone, settings: { ...DEFAULT_SETTINGS } };
@@ -27,14 +22,13 @@ async function addPerson(ctx: ServiceContext, id: Id, name: string, timezone: st
   return user;
 }
 
-/** An empty app for one real person: a personal space and nothing else. */
+/** An empty app for one real person: a personal space and nothing else. Expects empty stores and `ctx.tx`. */
 export async function seedOwn(ctx: ServiceContext, timezone: string, settings: Partial<UserSettings> = {}): Promise<Id> {
-  await clearAll(ctx.db);
   const id = 'me';
   const user = await addPerson(ctx, id, 'Me', timezone);
   await write(ctx, async (tx) => {
     await tx.objectStore('users').put({ ...user, settings: { ...user.settings, ...settings } });
-    await tx.objectStore('meta').put({ key: 'app', mode: 'own', actorId: id, schema: 1 });
+    await tx.objectStore('meta').put({ key: 'app', mode: 'own', actorId: id, schema: SCHEMA_VERSION });
   });
   return id;
 }
@@ -43,12 +37,13 @@ export async function seedOwn(ctx: ServiceContext, timezone: string, settings: P
  * The demo: three spaces, a few people, and about two weeks of history. It runs
  * through the same services as the app with a clock set in the past, so every
  * coin on screen has a real ledger entry behind it. Same clock in, same data out.
+ * It all happens in one transaction, so a failure part way leaves nothing behind.
  */
-export async function seedDemo(db: QuestDb, nowMs: number, timezone: string): Promise<Id> {
-  await clearAll(db);
+export async function seedDemo(outer: ServiceContext, tx: Tx, timezone: string): Promise<Id> {
   let n = 0;
+  const nowMs = outer.clock.now();
   const clock = new FixedClock(nowMs);
-  const ctx: ServiceContext = { db, clock, newId: () => `demo-${String(++n).padStart(4, '0')}`, changed: () => undefined };
+  const ctx: ServiceContext = { db: outer.db, tx, clock, newId: () => `demo-${String(++n).padStart(4, '0')}`, changed: () => undefined };
   const tasks = taskService(ctx), shop = shopService(ctx), people = peopleService(ctx);
   const today = localParts(nowMs, timezone).date;
   const at = (date: ISODate, time = '08:00') => clock.set(toInstant(date, time, timezone));
@@ -109,7 +104,7 @@ export async function seedDemo(db: QuestDb, nowMs: number, timezone: string): Pr
 
   // Two weeks of ordinary days.
   const finishOpen = async (task: Task, who: Id = robin) => {
-    const open = (await db.getAllFromIndex('occurrences', 'byTask', task.id)).find((o) => o.status === 'open');
+    const open = (await tx.objectStore('occurrences').index('byTask').getAll(task.id)).find((o) => o.status === 'open');
     const now = localParts(clock.now(), timezone).date;
     if (open && open.dueDate! <= now) await tasks.complete(who, open.id);
   };
@@ -129,7 +124,7 @@ export async function seedDemo(db: QuestDb, nowMs: number, timezone: string): Pr
   }
 
   at(day(-1), '18:00');
-  await write(ctx, (tx) => tx.objectStore('ledger').add(ledgerEntry(ctx, { userId: robin, kind: 'demo-grant', coins: 560, xp: 0, key: 'demo-grant:robin' })));
+  await write(ctx, () => tx.objectStore('ledger').add(ledgerEntry(ctx, { userId: robin, kind: 'demo-grant', coins: 560, xp: 0, key: 'demo-grant:robin' })));
   for (const [itemId, use] of [['knit-cap', false], ['walking-staff', true], ['pet-dog', true], ['meadow-tunic', false], ['decor-bench', true], ['decor-lantern-post', true]] as const) await shop.buy(robin, itemId, `seed-${itemId}`, { use });
   await shop.namePet(robin, 'pet-dog', 'Biscuit');
 
@@ -153,6 +148,6 @@ export async function seedDemo(db: QuestDb, nowMs: number, timezone: string): Pr
   await add(priya, office.id, 'Review the safety checklist', { listId: reports.id, assigneeId: priya, dueDate: today });
   await add(jo, office.id, 'Order printer toner', { dueDate: day(1), effort: 'small' });
 
-  await write(ctx, (tx) => tx.objectStore('meta').put({ key: 'app', mode: 'demo', actorId: robin, schema: 1 }));
+  await tx.objectStore('meta').put({ key: 'app', mode: 'demo', actorId: robin, schema: SCHEMA_VERSION });
   return robin;
 }

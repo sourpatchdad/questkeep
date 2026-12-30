@@ -82,3 +82,15 @@ export const CATALOG: readonly CosmeticItem[] = [
 
 const BY_ID = new Map(CATALOG.map((i) => [i.id, i]));
 export const findItem = (id: string): CosmeticItem | undefined => BY_ID.get(id);
+
+/** Why a set of worn items cannot be worn together, or null when it can. */
+export function checkLook(worn: Partial<Record<string, string | null>>): string | null {
+  for (const [slot, id] of Object.entries(worn)) {
+    if (!id) continue;
+    const it = findItem(id);
+    if (!it) return 'That look has something this version does not know.';
+    if (it.slot !== slot) return `The ${it.name} does not go there.`;
+    if (it.alsoUses && worn[it.alsoUses]) return `The ${it.name} takes both hands, so nothing else can be held.`;
+  }
+  return null;
+}

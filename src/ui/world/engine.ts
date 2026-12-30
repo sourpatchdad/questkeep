@@ -166,7 +166,8 @@ export class WorldEngine {
     if (this.raf) return;
     this.last = performance.now();
     const step = (now: number) => {
-      const dt = Math.min(100, now - this.last);
+      // The first frame can be stamped a moment before the loop was started.
+      const dt = Math.max(0, Math.min(100, now - this.last));
       this.last = now;
       this.clock += dt;
       const moving = this.move(dt);

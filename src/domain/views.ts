@@ -1,6 +1,7 @@
 import { addDays, localParts, type ISODate, type ISOTime } from './dates.ts';
+import { holderOf, refusal, type Standing } from './permissions.ts';
 import { calendarDates } from './recurrence.ts';
-import { dueFor, missedSince } from './schedule.ts';
+import { assigneeOf, dueFor, missedSince } from './schedule.ts';
 import type { Id, Membership, Role, Task, TaskList, TaskOccurrence, Workspace } from './types.ts';
 
 export interface Member { userId: Id; name: string; role: Role; membership: Membership }
@@ -29,33 +30,48 @@ export interface TaskRow {
   assigneeId: Id | null;
   subtasks: Task['subtasks'];
   list: TaskList | null;
+  /** The list's name. For settled dates this is the name it had then, even if the list is gone. */
+  listName: string | null;
   due: { date: ISODate; time: ISOTime | null } | null;
   overdue: boolean;
   missed: number;
+  /** Who this person is to this date, for asking `refusal` what they may do. */
+  standing: Standing;
+  /** The same, for changes to the whole task and not only this date. */
+  whole: Standing;
   /** Why this person cannot check it off, or null when they can. */
   locked: string | null;
+  /** For a settled date, why this person cannot reopen it, or null when they can try. */
+  sealed: string | null;
+}
+
+/** The open date of each task, worked out once for each load. */
+const opened = new WeakMap<SpaceSnapshot, Map<Id, TaskOccurrence>>();
+function openDates(s: SpaceSnapshot): Map<Id, TaskOccurrence> {
+  let m = opened.get(s);
+  if (!m) opened.set(s, m = new Map(s.occurrences.filter((o) => o.status === 'open').map((o) => [o.taskId, o])));
+  return m;
 }
 
 export function toRow(s: SpaceSnapshot, task: Task, occ: TaskOccurrence, today: ISODate): TaskRow {
-  const o = occ.override ?? {};
-  const due = dueFor(s.zone, task.timezone, occ.dueDate, occ.dueTime);
-  const assigneeId = o.assigneeId === undefined ? task.assigneeId : o.assigneeId;
   const open = occ.status === 'open';
+  // A settled date shows the task as it was then. An open one shows the task now, with its own changes on top.
+  const o = occ.record ?? { ...task, ...occ.override };
+  const due = dueFor(s.zone, o.timezone, occ.dueDate, occ.dueTime);
+  const assigneeId = occ.record ? occ.record.assigneeId : assigneeOf(task, occ);
+  const standing: Standing = { me: s.me.userId, role: s.me.role, assigneeId, createdBy: task.createdBy, settledBy: occ.settledBy };
+  const held = open ? occ : task.assigneeId ? undefined : openDates(s).get(task.id);
+  const whole: Standing = { ...standing, assigneeId: held ? holderOf(task, assigneeOf(task, held)) : task.assigneeId };
+  const list = s.lists.find((l) => l.id === o.listId) ?? null;
   const overdue = open && !!due && due.date < today;
   return {
     key: occ.id, occ, task,
-    title: (!open && occ.titleWhenSettled) || (o.title ?? task.title),
-    notes: o.notes ?? task.notes,
-    priority: o.priority ?? task.priority,
-    tags: o.tags ?? task.tags,
-    effort: o.effort ?? task.effort,
-    subtasks: o.subtasks ?? task.subtasks,
-    assigneeId,
-    list: s.lists.find((l) => l.id === task.listId) ?? null,
-    due, overdue,
-    missed: overdue ? missedSince(task, occ, today) : 0,
-    locked: assigneeId && assigneeId !== s.me.userId
-      ? `Assigned to ${s.members.find((m) => m.userId === assigneeId)?.name ?? 'someone else'}` : null,
+    title: o.title, notes: o.notes, priority: o.priority, tags: o.tags, effort: o.effort, subtasks: o.subtasks,
+    assigneeId, list, due, overdue, standing, whole,
+    listName: list?.name ?? occ.record?.listName ?? null,
+    sealed: open ? null : refusal('reopen', standing) ?? (occ.revision === 0 ? 'From before schedule changes were recorded.' : occ.revision !== task.revision ? 'From an earlier schedule.' : null),
+    missed: overdue ? missedSince(task, occ, today, s.zone) : 0,
+    locked: refusal('finish', standing) && `Assigned to ${s.members.find((m) => m.userId === assigneeId)?.name ?? 'someone else'}`,
   };
 }
 
@@ -77,10 +93,19 @@ export function historyRows(s: SpaceSnapshot, today: ISODate): TaskRow[] {
 }
 
 export const archivedRows = (s: SpaceSnapshot, today: ISODate): TaskRow[] =>
-  s.tasks.filter((t) => t.archivedAt && !t.deletedAt).flatMap((t) => {
-    const occ = s.occurrences.filter((o) => o.taskId === t.id).sort((a, b) => b.sequence - a.sequence)[0];
-    return occ ? [toRow(s, t, occ, today)] : [];
-  });
+  putAway(s, today, (t) => !!t.archivedAt && !t.deletedAt);
+
+/** Deleted tasks, which can be brought back. */
+export const deletedRows = (s: SpaceSnapshot, today: ISODate): TaskRow[] => putAway(s, today, (t) => !!t.deletedAt);
+
+/** One line per task that is out of the way, using its open date or else the last one settled. */
+function putAway(s: SpaceSnapshot, today: ISODate, which: (t: Task) => boolean): TaskRow[] {
+  const tasks = new Map(s.tasks.filter(which).map((t) => [t.id, t]));
+  const latest = new Map<Id, TaskOccurrence>();
+  const when = (o: TaskOccurrence) => o.settledAt ?? Infinity;
+  for (const o of s.occurrences) if (tasks.has(o.taskId) && !(latest.has(o.taskId) && when(latest.get(o.taskId)!) >= when(o))) latest.set(o.taskId, o);
+  return [...latest.values()].map((o) => toRow(s, tasks.get(o.taskId)!, o, today)).sort((a, b) => b.task.updatedAt - a.task.updatedAt);
+}
 
 export const settledDate = (row: TaskRow, zone: string) => (row.occ.settledAt ? localParts(row.occ.settledAt, zone).date : null);
 
@@ -99,6 +124,8 @@ export interface UpcomingDay { date: ISODate; rows: TaskRow[]; projected: Projec
 
 export function upcomingView(s: SpaceSnapshot, today: ISODate, days = 28): { days: UpcomingDay[]; later: TaskRow[] } {
   const through = addDays(today, days);
+  const settled = new Map<Id, Set<ISODate | null>>();
+  for (const o of s.occurrences) settled.set(o.taskId, (settled.get(o.taskId) ?? new Set()).add(o.scheduledDate));
   const map = new Map<ISODate, UpcomingDay>();
   const day = (date: ISODate) => map.get(date) ?? map.set(date, { date, rows: [], projected: [] }).get(date)!;
   const later: TaskRow[] = [];
@@ -109,11 +136,11 @@ export function upcomingView(s: SpaceSnapshot, today: ISODate, days = 28): { day
     }
     const rule = row.task.recurrence;
     if (rule?.kind === 'calendar' && row.occ.scheduledDate) {
-      const settledDates = new Set(s.occurrences.filter((o) => o.taskId === row.task.id).map((o) => o.scheduledDate));
-      const from = addDays(row.occ.scheduledDate > today ? row.occ.scheduledDate : today, 1);
-      for (const d of calendarDates(rule, 40, from, through)) {
+      // The schedule's calendar and the viewer's can differ by more than a day, so read past both ends and keep what falls inside.
+      const after = addDays(row.occ.scheduledDate, 1), early = addDays(today, -1);
+      for (const d of calendarDates(rule, days + 4, after > early ? after : early, addDays(through, 2))) {
         const shown = dueFor(s.zone, row.task.timezone, d, row.task.dueTime)!;
-        if (!settledDates.has(d) && shown.date <= through) day(shown.date).projected.push({ task: row.task, date: shown.date, time: shown.time, list: row.list });
+        if (!settled.get(row.task.id)?.has(d) && shown.date > today && shown.date <= through) day(shown.date).projected.push({ task: row.task, date: shown.date, time: shown.time, list: row.list });
       }
     }
   }
@@ -133,7 +160,7 @@ export const NO_FILTER: TaskFilter = { text: '', listId: 'all', priority: 0, tag
 export function applyFilter(rows: TaskRow[], f: TaskFilter, me: Id): TaskRow[] {
   const words = f.text.toLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter((r) => {
-    const hay = `${r.title} ${r.notes} ${r.tags.map((t) => `#${t}`).join(' ')} ${r.list?.name ?? ''} ${r.subtasks.map((x) => x.title).join(' ')}`.toLowerCase();
+    const hay = `${r.title} ${r.notes} ${r.tags.map((t) => `#${t}`).join(' ')} ${r.listName ?? ''} ${r.subtasks.map((x) => x.title).join(' ')}`.toLowerCase();
     return words.every((w) => hay.includes(w))
       && (f.listId === 'all' || (f.listId === 'none' ? !r.list : r.list?.id === f.listId))
       && (f.priority === 0 || r.priority === f.priority)
@@ -141,4 +168,11 @@ export function applyFilter(rows: TaskRow[], f: TaskFilter, me: Id): TaskRow[] {
       && (f.who === 'anyone' || (f.who === 'me' ? r.assigneeId === me : r.assigneeId === null))
       && (!f.repeating || r.task.recurrence !== null);
   });
+}
+
+export type TaskSort = 'due' | 'priority' | 'title' | 'newest';
+/** Rows arrive ordered by due date, and ties keep that order. */
+export function sortRows(rows: TaskRow[], by: TaskSort): TaskRow[] {
+  if (by === 'due') return rows;
+  return [...rows].sort((a, b) => (by === 'priority' ? b.priority - a.priority : by === 'title' ? a.title.localeCompare(b.title, 'en-US', { sensitivity: 'base', numeric: true }) : b.task.createdAt - a.task.createdAt));
 }

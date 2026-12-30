@@ -1,5 +1,4 @@
-import type { QuestDb, Tx } from '../data/db.ts';
-import { STORES } from '../data/db.ts';
+import { STORES, type QuestDb, type Tx } from '../data/db.ts';
 import type { Clock } from '../domain/clock.ts';
 import { localParts } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
@@ -11,6 +10,15 @@ export interface ServiceContext {
   newId: () => Id;
   /** Called after every committed write, so open screens and other tabs can refresh. */
   changed: () => void;
+  /** Set while several calls share one transaction. They then commit together or not at all. */
+  tx?: Tx;
+}
+
+/** Run reads that all see the same committed state. */
+export async function read<T>(ctx: ServiceContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  if (ctx.tx) return fn(ctx.tx);
+  // The cast hides that this one cannot write. IndexedDB refuses if anything tries.
+  return fn(ctx.db.transaction([...STORES], 'readonly') as unknown as Tx);
 }
 
 /**
@@ -18,6 +26,7 @@ export interface ServiceContext {
  * tabs queue behind each other and each sees the other's committed result.
  */
 export async function write<T>(ctx: ServiceContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  if (ctx.tx) return fn(ctx.tx);
   const tx = ctx.db.transaction([...STORES], 'readwrite') as Tx;
   let result: T;
   try {
@@ -56,5 +65,5 @@ export async function walletIn(tx: Tx, userId: Id): Promise<Wallet> {
 }
 
 export function ledgerEntry(ctx: ServiceContext, e: Pick<RewardLedgerEntry, 'userId' | 'kind' | 'coins' | 'xp' | 'key'> & Partial<RewardLedgerEntry>): RewardLedgerEntry {
-  return { id: ctx.newId(), occurrenceId: null, itemId: null, requestId: null, createdAt: ctx.clock.now(), ...e };
+  return { id: ctx.newId(), occurrenceId: null, itemId: null, requestId: null, use: null, createdAt: ctx.clock.now(), ...e };
 }

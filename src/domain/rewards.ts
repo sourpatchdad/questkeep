@@ -35,3 +35,9 @@ export function levelFor(xp: number): LevelProgress {
     span: xpForLevel(level + 1) - xpForLevel(level),
   };
 }
+
+/** The level just reached by earning `gained` XP on top of `xp`, or null when it stays the same. */
+export function reached(xp: number, gained: number): ReturnType<typeof levelFor> | null {
+  const now = levelFor(xp + gained);
+  return now.level > levelFor(xp).level ? now : null;
+}

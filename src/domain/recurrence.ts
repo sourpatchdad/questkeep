@@ -1,5 +1,5 @@
 import { RRule } from 'rrule';
-import { addUnits, dayOf, isDate, monthOf, weekdayOf, type ISODate, type Unit } from './dates.ts';
+import { addUnits, dayOf, daysBetween, isDate, monthOf, weekdayOf, type ISODate, type Unit } from './dates.ts';
 
 export type Weekday = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
 export const WEEKDAYS: readonly Weekday[] = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
@@ -79,6 +79,24 @@ export function toRRules(rule: CalendarRule): string[] {
 const iso = (d: Date): ISODate => d.toISOString().slice(0, 10);
 
 /**
+ * A later date to begin expanding from that lands on the same dates. It moves
+ * by whole intervals, so a daily task from ten years ago costs no more than one
+ * from last week. Rules with an end count start at the beginning, because the
+ * count does, and 999 is the most a count can be.
+ */
+function anchorNear(rule: CalendarRule, from: ISODate): ISODate {
+  if (rule.end.type === 'count' || from <= rule.start) return rule.start;
+  const { start, interval, freq } = rule;
+  const months = (Number(from.slice(0, 4)) - Number(start.slice(0, 4))) * 12 + monthOf(from) - monthOf(start);
+  const periods = freq === 'day' ? daysBetween(start, from) : freq === 'week' ? Math.floor(daysBetween(start, from) / 7) - 1 : freq === 'month' ? months - 1 : Math.floor(months / 12) - 1;
+  const steps = Math.floor(periods / interval);
+  if (steps < 1) return start;
+  const at = addUnits(start, steps * interval, freq);
+  // Begin on the first of the period, since the pattern may name an earlier day than the start date.
+  return freq === 'month' ? `${at.slice(0, 7)}-01` : freq === 'year' ? `${at.slice(0, 4)}-01-01` : at;
+}
+
+/**
  * Dates the calendar rule names, on or after `from`. Expansion runs on plain
  * dates pinned to UTC, so no time zone or daylight saving shift can touch it.
  */
@@ -86,8 +104,9 @@ export function calendarDates(rule: CalendarRule, limit: number, from: ISODate =
   const count = rule.end.type === 'count' ? rule.end.count : Infinity;
   const last = rule.end.type === 'until' && (!through || rule.end.date < through) ? rule.end.date : through;
   const found = new Set<ISODate>();
+  const anchor = anchorNear(rule, from);
   for (const line of toRRules(rule)) {
-    const rr = new RRule({ ...RRule.parseString(line), dtstart: new Date(`${rule.start}T00:00:00Z`) });
+    const rr = new RRule({ ...RRule.parseString(line), dtstart: new Date(`${anchor}T00:00:00Z`) });
     let seen = 0, kept = 0;
     rr.all((d) => {
       const date = iso(d);
@@ -108,12 +127,19 @@ export const firstDate = (rule: RecurrenceRule): ISODate | null =>
 export const dateAfter = (rule: CalendarRule, date: ISODate): ISODate | null =>
   calendarDates(rule, 1, addUnits(date, 1, 'day'))[0] ?? null;
 
-/** The next few dates. For after-completion rules this assumes each one is finished on its due date. */
-export function previewDates(rule: RecurrenceRule, n = 5): ISODate[] {
-  if (rule.kind === 'calendar') return calendarDates(rule, n);
+/** True when two rules name the same dates and end the same way, however they were written. */
+export function sameRule(a: RecurrenceRule | null, b: RecurrenceRule | null): boolean {
+  const key = (r: RecurrenceRule | null) => r && JSON.stringify([r.kind, r.interval, r.start, r.end.type, r.end.type === 'until' ? r.end.date : r.end.type === 'count' ? r.end.count : 0,
+    r.kind === 'calendar' ? [r.freq, toRRules(r)] : r.unit]);
+  return key(a) === key(b);
+}
+
+/** The next few dates, from `first` when the series is already under way. For after-completion rules this assumes each one is finished on its due date. */
+export function previewDates(rule: RecurrenceRule, n = 5, first: ISODate = rule.start): ISODate[] {
+  if (rule.kind === 'calendar') return calendarDates(rule, n, first);
   const out: ISODate[] = [];
   const max = rule.end.type === 'count' ? Math.min(n, rule.end.count) : n;
-  for (let d = rule.start; out.length < max; d = addUnits(d, rule.interval, rule.unit)) {
+  for (let d = first; out.length < max; d = addUnits(d, rule.interval, rule.unit)) {
     if (rule.end.type === 'until' && d > rule.end.date) break;
     out.push(d);
   }
@@ -130,10 +156,10 @@ export function previewDates(rule: RecurrenceRule, n = 5): ISODate[] {
  */
 export function followingDate(
   rule: RecurrenceRule,
-  settled: { scheduled: ISODate; on: ISODate; how: 'done' | 'skipped'; settledCount: number },
+  settled: { scheduled: ISODate; on: ISODate; how: 'done' | 'skipped'; position: number },
 ): ISODate | null {
   if (rule.kind === 'after-completion') {
-    if (rule.end.type === 'count' && settled.settledCount >= rule.end.count) return null;
+    if (rule.end.type === 'count' && settled.position >= rule.end.count) return null;
     const next = addUnits(settled.on, rule.interval, rule.unit);
     return rule.end.type === 'until' && next > rule.end.date ? null : next;
   }

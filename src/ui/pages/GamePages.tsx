@@ -4,11 +4,13 @@ import { CATALOG, CATEGORIES, findItem, SLOTS, slotName, type Category, type Cos
 import { levelFor } from '../../domain/rewards.ts';
 import type { EquipSlot, SavedLook } from '../../domain/types.ts';
 import type { Equipped } from '../../services/shop.ts';
+import { Chips } from '../components/Chips.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Dialog, Empty, Field, Toggle } from '../components/kit.tsx';
 import { LevelBar, PageHead, petName, useOutfitText } from '../components/Shell.tsx';
 import { CharacterSprite, Coin, ItemPicture } from '../components/Sprite.tsx';
-import { href } from '../router.ts';
+import { usePeek } from '../peek.ts';
+import { href, useRoute } from '../router.ts';
 import { wornOnly } from '../sprites.ts';
 import { useApp, useMedia } from '../state.tsx';
 import { World } from '../world/World.tsx';
@@ -21,14 +23,22 @@ export function Stage({ equipped, decor, focus = null, label }: { equipped: Equi
   return <World label={label} night={false} still={still} anchor={focus ? 0.7 : phone ? 0.86 : 0.8} zoom={phone ? 3 : 4} focus={focus} decor={decor} actors={[{ id: 'me', look: character.appearance, loadout: wornOnly(equipped), pet: equipped.pet ?? null }]} />;
 }
 
+/** What has to come off for this item to go on. */
+const replacedBy = (equipped: Equipped, item: CosmeticItem): CosmeticItem[] =>
+  !item.slot || equipped[item.slot] === item.id ? [] : (Object.entries(equipped) as [EquipSlot, string][])
+    .filter(([slot, id]) => slot === item.slot || slot === item.alsoUses || findItem(id)?.alsoUses === item.slot).map(([, id]) => findItem(id)!);
+
 /** What the loadout would be with one more item on. */
 function tryOn(equipped: Equipped, item: CosmeticItem | null): Equipped {
   if (!item?.slot) return equipped;
   const next: Equipped = { ...equipped };
-  for (const [slot, id] of Object.entries(equipped) as [EquipSlot, string][]) if (slot === item.alsoUses || findItem(id)?.alsoUses === item.slot) delete next[slot];
+  for (const off of replacedBy(equipped, item)) delete next[off.slot!];
   next[item.slot] = item.id;
   return next;
 }
+
+const listed = (items: CosmeticItem[]) => new Intl.ListFormat('en-US').format(items.map((x) => `the ${x.name}`));
+const slotCategory = (slot: EquipSlot) => CATALOG.find((i) => i.slot === slot)!.category;
 
 const Tabs = ({ here }: { here: 'shop' | 'wardrobe' }) => (
   <nav className="tabs" aria-label="Shop and wardrobe"><a href={href('shop')} aria-current={here === 'shop' ? 'page' : undefined}>Shop</a><a href={href('wardrobe')} aria-current={here === 'wardrobe' ? 'page' : undefined}>Wardrobe</a></nav>
@@ -37,7 +47,9 @@ const Tabs = ({ here }: { here: 'shop' | 'wardrobe' }) => (
 export function ShopPage() {
   const app = useApp();
   const { belongings, character, s, me, attempt, toast } = app;
-  const [category, setCategory] = useState<Category | 'all'>('all');
+  const { id: asked } = useRoute();
+  const [category, setCategory] = useState<Category | 'all'>(() => CATEGORIES.find((c) => c.id === asked)?.id ?? 'all');
+  const peek = usePeek(useMedia('(max-width: 719px)'));
   const [pickedId, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const picked = pickedId ? findItem(pickedId)! : null;
@@ -61,6 +73,7 @@ export function ShopPage() {
     if (!picked) return;
     if (picked.slot) { if (using(picked)) await s.shop.unequip(me, picked.slot); else await s.shop.equip(me, picked.id, picked.slot); } else await s.shop.setPlaced(me, picked.id, !using(picked));
   });
+  const off = picked ? replacedBy(belongings.equipped, picked) : [];
   const short = picked ? picked.price - coins : 0;
   const locked = picked ? level < picked.minLevel : false;
 
@@ -69,13 +82,13 @@ export function ShopPage() {
       <PageHead title="Shop"><Tabs here="shop" /></PageHead>
       {!character ? <NoCharacter /> : (
         <div className="shop">
-          <section className="shop-stage" aria-label="Preview">
+          <section ref={peek.stage} className={`shop-stage ${picked ? 'has-pick' : ''} ${peek.open ? 'is-open' : ''}`} aria-label="Preview">
             <Stage equipped={preview} decor={decor} focus={spot ? { x: spot.x, y: spot.base } : null} label={picked ? `${character.name} trying the ${picked.name}` : `${character.name} in their current outfit`} />
             <div className="shop-detail" aria-live="polite">
               {picked ? (
                 <>
                   <h2>{picked.name}</h2>
-                  <p>{picked.description}{picked.alsoUses && ' Uses both hands.'}</p>
+                  <p>{picked.description}{picked.alsoUses && ' Uses both hands.'}{off.length > 0 && ` Takes the place of ${listed(off)}.`}</p>
                   {owned.has(picked.id) ? (
                     <div className="actions"><span className="owned"><Icon name="check" size={16} />Owned</span><button type="button" className="button primary" onClick={use}>{using(picked) ? (picked.slot ? 'Take off' : 'Put away') : picked.slot === 'pet' ? 'Bring along' : picked.slot ? 'Equip' : 'Place it'}</button></div>
                   ) : locked ? <p className="hint with-icon"><Icon name="lock" size={16} />Unlocks at level {picked.minLevel}. You are level {level}.</p>
@@ -86,13 +99,12 @@ export function ShopPage() {
             </div>
           </section>
           <div className="shop-shelves">
-            <div className="chips" role="group" aria-label="Category">
-              {[{ id: 'all' as const, name: 'All' }, ...CATEGORIES].map((c) => <button key={c.id} type="button" aria-pressed={category === c.id} onClick={() => setCategory(c.id)}>{c.name}</button>)}
-            </div>
+            {coins < 0 && <p className="hint debt">You are {-coins} coins below zero because you reopened a task after spending its coins. The next ones you earn bring this back up.</p>}
+            <Chips<Category | 'all'> label="Category" value={category} options={[{ id: 'all', name: 'All' }, ...CATEGORIES]} onChange={setCategory} />
             <ul className="shelf">
               {CATALOG.filter((i) => category === 'all' || i.category === category).map((i) => (
                 <li key={i.id}>
-                  <button type="button" className="item" aria-pressed={pickedId === i.id} onClick={() => setPicked(pickedId === i.id ? null : i.id)}>
+                  <button type="button" className="item" aria-pressed={pickedId === i.id} onClick={(e) => { setPicked(pickedId === i.id ? null : i.id); if (pickedId !== i.id) peek.show(e.currentTarget); }}>
                     <span className="item-art"><ItemPicture id={i.id} max={80} /></span>
                     <span className="item-name">{i.name}</span>
                     {owned.has(i.id) ? <span className="owned"><Icon name="check" size={16} />{using(i) ? (i.slot ? 'Equipped' : 'Placed') : 'Owned'}</span>
@@ -115,21 +127,23 @@ export function WardrobePage() {
   const { belongings, character, s, me, attempt, toast } = useApp();
   const [naming, setNaming] = useState<'look' | 'pet' | null>(null);
   const [text, setText] = useState('');
+  const [only, setOnly] = useState<EquipSlot | 'all'>('all');
+  const peek = usePeek(useMedia('(max-width: 719px)'));
   const { equipped, inventory } = belongings;
   const wearable = inventory.map((i) => findItem(i.itemId)!).filter((i) => i.slot);
   const swap = (slot: EquipSlot, id: string | null) => void attempt(async () => {
     if (!id) return s.shop.unequip(me, slot);
     const off = (await s.shop.equip(me, id, slot)).map((x) => findItem(x)!).filter((x) => x.slot !== slot);
-    if (off.length) toast(`Put away the ${off.map((x) => x.name).join(' and the ')} to free your hands.`);
+    if (off.length) toast(`Put away ${listed(off)} to free your hands.`);
   });
   const current: SavedLook['items'] = equipped;
-  const empty = SLOTS.filter((x) => !wearable.some((i) => i.slot === x.id)).map((x) => slotName(x.id).toLowerCase());
+  const filled = SLOTS.filter((x) => wearable.some((i) => i.slot === x.id)), empty = SLOTS.filter((x) => !filled.includes(x));
   return (
     <>
       <PageHead title="Wardrobe"><Tabs here="wardrobe" /></PageHead>
       {!character ? <NoCharacter /> : (
         <div className="shop">
-          <section className="shop-stage" aria-label={`${character.name} now`}>
+          <section ref={peek.stage} className={`shop-stage ${peek.open ? 'is-open' : ''}`} aria-label={`${character.name} now`}>
             <Stage equipped={equipped} decor={belongings.placed} label={`${character.name} in their current outfit`} />
             <div className="shop-detail">
               <h2>{character.name}</h2>
@@ -151,7 +165,8 @@ export function WardrobePage() {
                 ))}
               </ul>
             </section>
-            <div className="slots">{SLOTS.filter((slot) => wearable.some((i) => i.slot === slot.id)).map((slot) => {
+            {filled.length > 1 && <Chips<EquipSlot | 'all'> label="Show" value={only} options={[{ id: 'all', name: 'Everything' }, ...filled]} onChange={setOnly} />}
+            <div className="slots">{filled.filter((x) => only === 'all' || x.id === only).map((slot) => {
               const mine = wearable.filter((i) => i.slot === slot.id);
               const on = equipped[slot.id];
               return (
@@ -160,11 +175,11 @@ export function WardrobePage() {
                     {on && <button type="button" className="text-button" onClick={() => swap(slot.id, null)}>{slot.id === 'pet' ? 'Leave at home' : 'Take off'}</button>}
                     {slot.id === 'pet' && on && <button type="button" className="text-button" onClick={() => { setText(inventory.find((i) => i.itemId === on)?.nickname ?? ''); setNaming('pet'); }}>Rename {petName(belongings)}</button>}
                   </div>
-                  <ul className="shelf shelf-small">{mine.map((i) => <li key={i.id}><button type="button" className="item" aria-pressed={on === i.id} onClick={() => swap(slot.id, on === i.id ? null : i.id)}><span className="item-art"><ItemPicture id={i.id} max={56} /></span><span className="item-name">{inventory.find((x) => x.itemId === i.id)?.nickname ?? i.name}</span></button></li>)}</ul>
+                  <ul className="shelf shelf-small">{mine.map((i) => <li key={i.id}><button type="button" className="item" aria-pressed={on === i.id} onClick={(e) => { peek.show(e.currentTarget); swap(slot.id, on === i.id ? null : i.id); }}><span className="item-art"><ItemPicture id={i.id} max={56} /></span><span className="item-name">{inventory.find((x) => x.itemId === i.id)?.nickname ?? i.name}</span>{i.alsoUses && <small className="hint">Both hands</small>}</button></li>)}</ul>
                 </section>
               );
             })}</div>
-            <p className="hint">{empty.length ? `Nothing yet for ${new Intl.ListFormat('en-US', { type: 'disjunction' }).format(empty)}. ` : ''}Find more in the <a href={href('shop')}>shop</a>.</p>
+            {empty.length > 0 && <div className="empty-slots"><h2>Nothing yet for</h2><ul>{empty.map((x) => <li key={x.id}><a className="button small" href={href('shop', slotCategory(x.id))}>{slotName(x.id)}<span className="sr">. Find one in the shop</span></a></li>)}</ul></div>}
           </div>
         </div>
       )}

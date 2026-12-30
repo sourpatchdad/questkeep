@@ -7,8 +7,8 @@ export const notificationPermission = (): Permission => ('Notification' in windo
 /** Shows system notifications while this page is open. Background delivery needs a server. */
 export const browserChannel: DeliveryChannel = {
   id: 'browser',
+  ready: () => notificationPermission() === 'granted',
   async deliver(item) {
-    if (notificationPermission() !== 'granted') return;
     const when = item.dueDate ? `Due ${formatShort(item.dueDate)}${item.dueTime ? ` at ${formatTime(item.dueTime)}` : ''}` : undefined;
     new Notification(item.title, { body: when, tag: item.reminder.id, icon: 'icon.png' });
   },

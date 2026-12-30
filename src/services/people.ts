@@ -1,9 +1,13 @@
 import type { Appearance } from '../art/character/compose.ts';
+import type { Tx } from '../data/db.ts';
+import { knownAppearance } from '../domain/appearance.ts';
+import { checkLook } from '../domain/catalog.ts';
 import { isTime, isZone } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import { levelFor } from '../domain/rewards.ts';
 import type { Character, Id, Membership, Role, SavedLook, SpaceKind, TaskList, User, UserSettings, Workspace } from '../domain/types.ts';
-import { requireMember, requireUser, write, type ServiceContext } from './context.ts';
+import { read, requireMember, requireUser, write, type ServiceContext } from './context.ts';
+import { syncReminder } from './reminders.ts';
 import type { Equipped } from './shop.ts';
 
 export interface SpaceSummary extends Workspace { role: Role }
@@ -13,9 +17,19 @@ const clean = (s: string, max: number) => s.trim().replace(/\s+/g, ' ').slice(0,
 
 export function peopleService(ctx: ServiceContext) {
   const now = () => ctx.clock.now();
+
+  /** Work out the reminders for these dates again after something they depend on changed. */
+  async function refreshReminders(tx: Tx, ids: Id[]): Promise<void> {
+    for (const id of ids) {
+      const occ = await tx.objectStore('occurrences').get(id);
+      const task = occ && await tx.objectStore('tasks').get(occ.taskId);
+      if (occ && task) await syncReminder(ctx, tx, task, occ, { keepRung: true });
+    }
+  }
+
   return {
-    user: (actor: Id): Promise<User | undefined> => ctx.db.get('users', actor),
-    character: (actor: Id): Promise<Character | undefined> => ctx.db.get('characters', actor),
+    user: (actor: Id): Promise<User | undefined> => read(ctx, (tx) => tx.objectStore('users').get(actor)),
+    character: (actor: Id): Promise<Character | undefined> => read(ctx, (tx) => tx.objectStore('characters').get(actor)),
 
     updateSettings(actor: Id, patch: Partial<UserSettings> & { timezone?: string; name?: string }): Promise<void> {
       return write(ctx, async (tx) => {
@@ -26,6 +40,7 @@ export function peopleService(ctx: ServiceContext) {
         await tx.objectStore('users').put({
           ...user, timezone: timezone ?? user.timezone, name: name === undefined ? user.name : clean(name, 40) || user.name, settings: { ...user.settings, ...settings },
         });
+        if (timezone !== undefined || settings.allDayReminderTime !== undefined) await refreshReminders(tx, await tx.objectStore('reminders').index('byUser').getAllKeys(actor));
       });
     },
 
@@ -34,6 +49,7 @@ export function peopleService(ctx: ServiceContext) {
         await requireUser(tx, actor);
         const name = clean(input.name, 24);
         if (!name) throw new DomainError('invalid', 'Give your character a name.');
+        if (!knownAppearance(input.appearance)) throw new DomainError('invalid', 'That look uses an option this version does not have.');
         const had = await tx.objectStore('characters').get(actor);
         const next: Character = { userId: actor, name, pronouns: clean(input.pronouns, 24), appearance: input.appearance, looks: had?.looks ?? [], createdAt: had?.createdAt ?? now() };
         await tx.objectStore('characters').put(next);
@@ -45,8 +61,12 @@ export function peopleService(ctx: ServiceContext) {
       return write(ctx, async (tx) => {
         const c = await tx.objectStore('characters').get(actor);
         if (!c) throw new DomainError('not-found', 'Create a character first.');
+        const worn = Object.fromEntries(Object.entries(items).filter(([, id]) => id));
+        const problem = checkLook(worn);
+        if (problem) throw new DomainError('invalid', problem);
+        for (const itemId of Object.values(worn)) if (!(await tx.objectStore('inventory').get(`${actor}:${itemId}`))) throw new DomainError('not-owned', 'A look can only use things you own.');
         if (c.looks.length >= 8) throw new DomainError('invalid', 'You can keep eight looks. Remove one first.');
-        c.looks.push({ id: ctx.newId(), name: clean(name, 24) || `Look ${c.looks.length + 1}`, items });
+        c.looks.push({ id: ctx.newId(), name: clean(name, 24) || `Look ${c.looks.length + 1}`, items: worn });
         await tx.objectStore('characters').put(c);
       });
     },
@@ -57,11 +77,11 @@ export function peopleService(ctx: ServiceContext) {
       });
     },
 
-    async spaces(actor: Id): Promise<SpaceSummary[]> {
-      const mine = await ctx.db.getAllFromIndex('memberships', 'byUser', actor);
-      const all = await Promise.all(mine.map(async (m) => ({ ...(await ctx.db.get('workspaces', m.workspaceId))!, role: m.role })));
+    spaces: (actor: Id): Promise<SpaceSummary[]> => read(ctx, async (tx) => {
+      const mine = await tx.objectStore('memberships').index('byUser').getAll(actor);
+      const all = await Promise.all(mine.map(async (m) => ({ ...(await tx.objectStore('workspaces').get(m.workspaceId))!, role: m.role })));
       return all.sort((a, b) => Number(b.kind === 'personal') - Number(a.kind === 'personal') || a.createdAt - b.createdAt);
-    },
+    }),
 
     createSpace(actor: Id, input: { name: string; kind: Exclude<SpaceKind, 'personal'>; plain: boolean }): Promise<Workspace> {
       return write(ctx, async (tx) => {
@@ -84,11 +104,11 @@ export function peopleService(ctx: ServiceContext) {
     },
 
     /** People already on this device who could be added. Real invitations need accounts. */
-    async addable(actor: Id, workspaceId: Id): Promise<{ id: Id; name: string }[]> {
-      const members = new Set((await ctx.db.getAllFromIndex('memberships', 'byWorkspace', workspaceId)).map((m) => m.userId));
+    addable: (actor: Id, workspaceId: Id): Promise<{ id: Id; name: string }[]> => read(ctx, async (tx) => {
+      const members = new Set((await tx.objectStore('memberships').index('byWorkspace').getAll(workspaceId)).map((m) => m.userId));
       if (!members.has(actor)) return [];
-      return (await ctx.db.getAll('users')).filter((u) => !members.has(u.id)).map((u) => ({ id: u.id, name: u.name }));
-    },
+      return (await tx.objectStore('users').getAll()).filter((u) => !members.has(u.id)).map((u) => ({ id: u.id, name: u.name }));
+    }),
 
     addMember(actor: Id, workspaceId: Id, userId: Id): Promise<void> {
       return write(ctx, async (tx) => {
@@ -110,7 +130,7 @@ export function peopleService(ctx: ServiceContext) {
       });
     },
 
-    /** Leave a space, or remove someone from it. Their open assignments become unassigned. */
+    /** Leave a space, or remove someone from it. Their open assignments become unassigned, and reminders go to someone still there. */
     removeMember(actor: Id, workspaceId: Id, userId: Id): Promise<void> {
       return write(ctx, async (tx) => {
         if (actor !== userId) await requireMember(tx, actor, workspaceId, 'admin');
@@ -118,12 +138,13 @@ export function peopleService(ctx: ServiceContext) {
         if (m.role === 'owner') throw new DomainError('invalid', 'The owner cannot leave their own space.');
         await tx.objectStore('memberships').delete(m.id);
         for (const t of await tx.objectStore('tasks').index('byWorkspace').getAll(workspaceId)) {
-          if (t.assigneeId === userId) await tx.objectStore('tasks').put({ ...t, assigneeId: null });
+          if (t.assigneeId === userId) await tx.objectStore('tasks').put({ ...t, assigneeId: null, version: t.version + 1 });
         }
         for (const o of await tx.objectStore('occurrences').index('byWorkspace').getAll(workspaceId)) {
-          if (o.status === 'open' && o.override?.assigneeId === userId) await tx.objectStore('occurrences').put({ ...o, override: { ...o.override, assigneeId: null } });
+          if (o.status === 'open' && o.override?.assigneeId === userId) await tx.objectStore('occurrences').put({ ...o, override: { ...o.override, assigneeId: null }, version: o.version + 1 });
         }
-        for (const r of await tx.objectStore('reminders').index('byUser').getAll(userId)) if (r.workspaceId === workspaceId) await tx.objectStore('reminders').delete(r.id);
+        const theirs = await tx.objectStore('reminders').index('byUser').getAll(userId);
+        await refreshReminders(tx, theirs.filter((r) => r.workspaceId === workspaceId).map((r) => r.id));
       });
     },
 
@@ -135,18 +156,18 @@ export function peopleService(ctx: ServiceContext) {
     },
 
     /** Characters other members chose to share. Never coins, inventory, or counts. */
-    async party(actor: Id, workspaceId: Id): Promise<PartyMember[]> {
-      if (!(await ctx.db.get('memberships', `${workspaceId}:${actor}`))) throw new DomainError('forbidden', 'You are not a member of that space.');
+    party: (actor: Id, workspaceId: Id): Promise<PartyMember[]> => read(ctx, async (tx) => {
+      if (!(await tx.objectStore('memberships').get(`${workspaceId}:${actor}`))) throw new DomainError('forbidden', 'You are not a member of that space.');
       const out: PartyMember[] = [];
-      for (const m of await ctx.db.getAllFromIndex('memberships', 'byWorkspace', workspaceId)) {
-        const character = m.userId !== actor && m.shareCharacter ? await ctx.db.get('characters', m.userId) : undefined;
+      for (const m of await tx.objectStore('memberships').index('byWorkspace').getAll(workspaceId)) {
+        const character = m.userId !== actor && m.shareCharacter ? await tx.objectStore('characters').get(m.userId) : undefined;
         if (!character) continue;
-        const worn = await ctx.db.getAllFromIndex('equipment', 'byUser', m.userId);
-        const xp = m.shareProgress ? (await ctx.db.getAllFromIndex('ledger', 'byUser', m.userId)).reduce((n, e) => n + e.xp, 0) : null;
+        const worn = await tx.objectStore('equipment').index('byUser').getAll(m.userId);
+        const xp = m.shareProgress ? (await tx.objectStore('ledger').index('byUser').getAll(m.userId)).reduce((n, e) => n + e.xp, 0) : null;
         out.push({ userId: m.userId, character: { ...character, looks: [] }, equipped: Object.fromEntries(worn.map((e) => [e.slot, e.itemId])), level: xp === null ? null : levelFor(xp).level });
       }
       return out;
-    },
+    }),
 
     saveList(actor: Id, workspaceId: Id, input: Pick<TaskList, 'name' | 'color' | 'icon'> & { id?: Id }): Promise<TaskList> {
       return write(ctx, async (tx) => {
@@ -163,13 +184,13 @@ export function peopleService(ctx: ServiceContext) {
       });
     },
 
-    /** Remove a list. Its tasks move to the inbox. */
+    /** Remove a list, which only an owner or admin may do. Its tasks move to the inbox, and history keeps its name. */
     removeList(actor: Id, listId: Id): Promise<void> {
       return write(ctx, async (tx) => {
         const list = await tx.objectStore('lists').get(listId);
         if (!list) return;
-        await requireMember(tx, actor, list.workspaceId);
-        for (const t of await tx.objectStore('tasks').index('byWorkspace').getAll(list.workspaceId)) if (t.listId === listId) await tx.objectStore('tasks').put({ ...t, listId: null });
+        await requireMember(tx, actor, list.workspaceId, 'admin');
+        for (const t of await tx.objectStore('tasks').index('byWorkspace').getAll(list.workspaceId)) if (t.listId === listId) await tx.objectStore('tasks').put({ ...t, listId: null, version: t.version + 1 });
         await tx.objectStore('lists').delete(listId);
       });
     },
