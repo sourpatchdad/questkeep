@@ -62,14 +62,14 @@ test('turning off repeats shows who will have the task, and saves that', async (
   await page.getByRole('menuitem', { name: 'Hand back' }).click();
   await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveCount(0);
   await open();
-  await page.getByRole('radio', { name: 'Every date' }).check({ force: true });
+  await page.getByRole('radio', { name: 'Every date' }).check();
   await expect(who).toHaveValue('robin');
-  await page.getByRole('radio', { name: 'Never' }).check({ force: true });
+  await page.getByRole('radio', { name: 'Never' }).check();
   await expect(who).toHaveValue('');
-  await page.getByRole('radio', { name: 'After I finish it' }).check({ force: true });
+  await page.getByRole('radio', { name: 'After I finish it' }).check();
   await expect(who).toHaveValue('robin');
   await who.selectOption('robin');
-  await page.getByRole('radio', { name: 'Never' }).check({ force: true });
+  await page.getByRole('radio', { name: 'Never' }).check();
   await expect(who).toHaveValue('robin');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(page, 'Saved.');
@@ -86,7 +86,7 @@ test('turning off repeats over a claim made meanwhile shows it and keeps it', as
   await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveCount(0);
   await page.getByRole('button', { name: /^Pay the electric bill/ }).click();
   const who = page.getByRole('dialog').getByLabel('Assigned to');
-  await page.getByRole('radio', { name: 'Never' }).check({ force: true });
+  await page.getByRole('radio', { name: 'Never' }).check();
   await expect(who).toHaveValue('');
 
   const other = await context.newPage();
