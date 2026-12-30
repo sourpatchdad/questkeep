@@ -56,7 +56,9 @@ def changing(actor: UUID, *, spaces: Iterable[UUID] = (), people: Iterable[UUID]
 
     Locks are always taken in the same order, spaces then people and lowest id
     first, so two writes can wait for each other but never deadlock. Each person
-    must be the actor or belong to one of the spaces.
+    must be the actor or belong to one of the spaces. Taking a reward back from
+    someone who has left is the one exception the design allows. It gets its own
+    function beside the ledger, and must not become an option here.
 
     `no_key` on people matters. Saving a row that points at a person takes a
     light lock on them, and a full lock here would block it. Two writes that each

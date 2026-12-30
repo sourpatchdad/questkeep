@@ -58,6 +58,18 @@ describe('shared tasks', () => {
     expect((await k.s.shop.belongings('robin')).wallet.coins).toBe(before.robin + 5);
     expect((await k.s.shop.belongings('sam')).wallet.coins).toBe(before.sam);
   });
+  it('takes a reward back from someone who has left, and lets them see nothing more', async () => {
+    const soap = await row('robin', home, 'Buy dish soap and sponges'), coins = async (who: string) => (await k.s.shop.belongings(who)).wallet.coins;
+    const before = { robin: await coins('robin'), sam: await coins('sam') };
+    await k.s.tasks.complete('sam', soap.key);
+    await k.s.people.removeMember('robin', home, 'sam');
+    expect(await coins('sam')).toBe(before.sam + 5);
+    await expect(k.s.tasks.reopen('sam', soap.key)).rejects.toMatchObject({ code: 'forbidden' });
+    expect((await k.s.tasks.reopen('robin', soap.key)).returned.coins).toBe(5);
+    expect((await k.s.tasks.reopen('robin', soap.key)).returned.coins).toBe(0);
+    expect({ robin: await coins('robin'), sam: await coins('sam') }).toEqual(before);
+    await expect(k.s.tasks.space('sam', home)).rejects.toMatchObject({ code: 'forbidden' });
+  });
   it('lets only the assignee finish an assigned task', async () => {
     const rail = await row('robin', home, 'Fix the loose stair rail');
     expect(rail.locked).toBe('Assigned to Sam');

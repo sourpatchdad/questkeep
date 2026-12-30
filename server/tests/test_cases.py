@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from rules import dates, draft, recurrence, schedule
 from rules.contracts import FOLDER
@@ -113,6 +113,27 @@ def test_the_server_agrees_with_the_app(group: str) -> None:
 def test_every_kind_of_case_is_run() -> None:
     assert len(GROUPS) == len(SCHEDULE) + len(CLOCK) + len(DRAFTS)
     assert all(cases for cases, _ in GROUPS.values())
+
+
+@pytest.mark.parametrize("group", ["dates", "same rule", "refused rules", "the last day", "drafts"])
+def test_clock_rules_cannot_change_what_is_saved(monkeypatch: pytest.MonkeyPatch, group: str) -> None:
+    """A browser and a server with different clock rules still agree on a schedule, because working one out never reads them."""
+
+    def no_clock_rules(name: str) -> None:
+        raise AssertionError(f"looked up the clock rules of {name}")
+
+    monkeypatch.setattr(dates, "ZoneInfo", no_clock_rules)
+    assert not _wrong(group)
+
+
+def test_a_request_cannot_carry_a_moment() -> None:
+    """Only dates, wall-clock times, and a zone's name. A moment would hold the sender's clock rules inside it."""
+    draft = {**DRAFTS["drafts"][0]["draft"], "recurrence": None, "reminder": None}
+    for field, value in {"dueDate": 1_800_000_000_000, "dueTime": 540, "dueAt": "2027-01-05T15:00:00Z", "offset": -360}.items():
+        with pytest.raises(ValidationError):
+            TaskDraft.model_validate({**draft, field: value})
+    with pytest.raises(ValidationError):
+        TaskDraft.model_validate({**draft, "reminder": {"type": "exact", "date": "2027-01-05", "time": "09:00", "at": 1}})
 
 
 @pytest.mark.parametrize("case", SCHEDULE["dates"][:300])
