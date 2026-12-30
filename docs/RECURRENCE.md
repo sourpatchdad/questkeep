@@ -21,7 +21,7 @@ Dates are plain calendar dates. The `rrule` library expands them under RFC 5545,
 - "Only this date" changes one occurrence.
 - "Every date" changes the series. It clears a one-date change only for the fields you edited. Claims stay.
 - Changing the name, notes, time, or time zone keeps the same schedule. The open date takes the new time.
-- Changing the repeat rule, start, or end begins a new schedule. The new one opens today or later, on a date you have not already settled. One that counts from completion keeps a start date still ahead, or else counts from the last date you settled.
+- Changing the repeat rule, start, or end begins a new schedule. A fixed schedule opens today or later, on a date you have not already settled. One that counts from completion opens on its start date when that is after the last date you settled, even if the start has passed. Otherwise it counts from the day you last settled one. Duplicating a series that is already under way opens the copy today or later.
 - If the new schedule has no dates left, the task closes and Questkeep says so.
 - Finished and skipped dates stay in history as they were, with the name and list they had.
 - A date from an earlier schedule cannot be reopened. Neither can a date whose following one is already settled.

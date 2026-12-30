@@ -21,7 +21,7 @@ Each rule names where the code keeps it. `src/services/backupCheck.ts` checks mo
 ## Reminders
 
 11. A date has at most one reminder, and it goes to one person who is still a member.
-12. A reminder counts as shown only after the browser accepted it. The list inside the app does not depend on notifications.
+12. A reminder counts as shown only after the browser accepted it. Accepting is not proof that the system displayed it. The list inside the app does not depend on notifications.
 13. A snooze, dismissal, or delivery survives any edit that leaves the reminder's moment and person alone.
 
 ## People and spaces
@@ -32,5 +32,6 @@ Each rule names where the code keeps it. `src/services/backupCheck.ts` checks mo
 ## Stored data
 
 16. A failed upgrade or restore leaves the data as it was.
-17. Before own data is replaced or upgraded, a copy is set aside on the device.
+17. Before own data is replaced or upgraded, a copy is set aside on the device, and no copy takes the place of another. The one exception is "Erase and start over", which says it removes the copies too. An account with nothing in it gets no copy.
 18. Data that cannot be opened is never treated as a first visit.
+19. Any backup the app writes can be restored by the same version.

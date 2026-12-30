@@ -39,9 +39,9 @@ Open http://localhost:5181. Each port keeps its own data.
 | `npm run typecheck` | TypeScript over the app, tests, and scripts |
 | `npm test` | Recurrence, quick add, rewards, purchases, permissions, reminders, upgrades, backup, random sequences of edits, and art |
 | `npx playwright install chromium` | One-time browser download for the next command |
-| `npm run test:e2e` | The main flows in Chromium at 1440 by 900 and 390 by 844 |
+| `npm run test:e2e` | The main flows in Chromium at 1440 by 900 and 390 by 844. [Contributing](CONTRIBUTING.md) covers Firefox and WebKit |
 
-Results on December 29, 2026: typecheck clean, 308 of 308 unit and integration tests passed, 123 browser tests passed, and 17 were skipped. Each skipped one checks a width or layout that only the other browser project has. The same commands passed on Windows 11 and in a Linux container. No test needs a secret or a network service.
+Results on December 29, 2026: typecheck clean, 324 of 324 unit and integration tests passed, 136 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium on Windows 11 and in WebKit on Linux. No test needs a secret or a network service.
 
 The browser tests also run axe on every page in both themes, drive the core loop from the keyboard, hold the scene still under reduced motion, and check seven widths from 320 to 1440 pixels at normal and double text size.
 
@@ -52,13 +52,14 @@ The browser tests also run axe on every page in both themes, drive the core loop
 - There are no accounts. "View as" switches between demo people on one device. Permission checks run in the service layer, but anyone with the browser can open its storage.
 - Shared spaces live in one browser. Nothing syncs between devices, and you cannot invite anyone.
 - A shared space cannot stop someone with access to the browser from changing its data.
-- Copies set aside before a restore or an upgrade live in the same browser. They do not survive clearing site data.
+- Copies set aside before a restore or an upgrade live in the same browser. They do not survive clearing site data, and they use storage until you delete them.
 - With thousands of finished dates, quick repeated changes take about half a second each. [Architecture](docs/ARCHITECTURE.md) has the measurements.
 - Reminders appear only while Questkeep is open in a tab. Browser notifications work the same way.
 - Clearing site data erases everything. Download a backup first.
 - Characters face the viewer in every direction they walk.
 - Quick add reads English phrases only.
-- Tests run in Chromium. Nobody has tested Safari, Firefox, a physical phone, or a screen reader.
+- Browser tests run in Chromium, Firefox, and WebKit, the engine inside Safari. Nobody has tested Safari itself, a physical phone, or a screen reader.
+- Reloading or closing the page within a few milliseconds of adding or finishing a task can lose that one change.
 
 ## License
 

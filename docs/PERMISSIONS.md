@@ -18,8 +18,10 @@
 | Change a space's settings, add or remove members | An admin or the owner |
 | Change roles | The owner |
 
+For a repeating task, the assignee of one date may finish, move, or change that date. Changing, archiving, or deleting the whole series goes by who the series is assigned to. If the series is assigned to nobody, it goes by who holds the open date.
+
 Nobody finishes a task on another person's behalf, admins included, because finishing pays the person who does it. An admin who needs to step in reassigns the task first.
 
-When someone leaves a space, their assigned tasks and claims become unassigned.
+When someone leaves a space, their assigned tasks and claims become unassigned. A date they finished is also unassigned if someone reopens it.
 
 These rules hold inside one browser. Anyone who can open the browser's storage can change it. A server has to enforce the same table before separate people can rely on it.

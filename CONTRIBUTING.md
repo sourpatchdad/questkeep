@@ -20,7 +20,7 @@ npm test
 npm run test:e2e
 ```
 
-`npm run test:e2e` builds the app first and uses ports 5181 and 5182. Set `E2E_WORKERS` to run fewer tests at once on a small machine.
+`npm run test:e2e` builds the app first and uses ports 5181 and 5182. Set `E2E_WORKERS` to run fewer tests at once on a small machine. Set `E2E_BROWSER` to `firefox` or `webkit` to test another browser, after `npx playwright install firefox webkit`. WebKit on Windows takes about 15 milliseconds over every storage request, so run it on Linux or macOS.
 
 - Read [What must always be true](docs/INVARIANTS.md) before you touch dates, rewards, or storage.
 - Write the failing test first when you fix a bug.

@@ -24,7 +24,7 @@ The domain imports nothing from the other layers except the types that describe 
 | `characters`, `inventory`, `equipment`, `decorations` | The game side, keyed by person |
 | `ledger` | Every change to coins and XP |
 | `meta` | Demo or own mode, and who is acting |
-| `recovery` | Up to two copies of own data, set aside before an upgrade and before a replacement. Backups leave this store out |
+| `recovery` | Copies of own data, one set aside before an upgrade and one more each time it was replaced. Backups leave this store out |
 
 A task has at most one open occurrence. Its id comes from the task, the schedule revision, and the date, so two tabs that finish the same task create the same next occurrence, and a new schedule can never land on an old one's record. New occurrences are added, never put over an existing key.
 
@@ -71,7 +71,7 @@ Every write broadcasts on a `BroadcastChannel`. Each open tab then reloads what 
 
 An upgrade runs in the browser's own version-change transaction, so an error undoes all of it. Records that version 1 left unclear keep a revision of 0. They stay in history and cannot be reopened.
 
-A failure to open or read the data has its own screen: storage blocked, a newer version, no space, damaged data, another tab holding the old version, or a read error. Each says what happened and offers a retry. Where data is readable, it also offers a copy to download. None of them leads to onboarding.
+A failure to open or read the data has its own screen: storage blocked, a newer version, no space, damaged data, another tab holding the old version, or a read error. Each says what happened. All but the one waiting for another tab offer a retry or a reload. Where data is readable, the screen also offers a copy to download, and where the database opens, a restore and a way to set the data aside. None of them leads to onboarding.
 
 A restore reads and checks the whole file before the database is touched, shows what the file holds, and then replaces everything in one transaction. `src/services/fixtures` keeps two exports from version 1 for the tests.
 

@@ -14,6 +14,10 @@
 
 **One reload shows everything.** The app loads its data in one read, so coins and tasks always agree. It gets slower with history, and the measurements in [Architecture](ARCHITECTURE.md) show where that starts to matter.
 
-**The set-aside copy lives in the same browser.** It covers a mistaken restore or a bad upgrade. It does not cover clearing site data, so the downloaded backup still matters.
+**Set-aside copies never replace each other.** Every time own data is replaced, a new copy joins the ones already there, unless an identical one exists. This uses more storage. The person deletes copies when they choose to.
 
-**Continuous integration uses a fixed Node and Chromium.** Actions are pinned to a commit. The workflow can read the code and nothing else.
+**Set-aside copies live in the same browser.** They cover a mistaken restore or a bad upgrade. They do not cover clearing site data, so the downloaded backup still matters.
+
+**Forms have tighter limits than backups.** A form refuses a step over 500 characters. A backup may hold far longer ones, because the first version allowed them and a person's own backup must always open.
+
+**Continuous integration runs the oldest supported Node and the current one.** Node 22.18.0 is fixed and Node 24 takes its latest release. The browsers are the ones the locked Playwright version names. Actions are pinned to a commit. The workflow can read the code and nothing else.
