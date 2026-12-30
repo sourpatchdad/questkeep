@@ -193,8 +193,8 @@ def state(request: HttpRequest, space: UUID | None = None) -> Any:
 
 
 @router.get("/spaces/{space_id}/history", response=History, by_alias=True, exclude_unset=True)
-def history(request: HttpRequest, space_id: UUID, before: Cursor = None, query: Words = "") -> Any:
-    return reading.history(me_of(request), space_id, before, query)
+def history(request: HttpRequest, space_id: UUID, before: Cursor = None, query: Words = "", list: UUID | None = None) -> Any:
+    return reading.history(me_of(request), space_id, before, query, list)
 
 
 # Spaces and lists

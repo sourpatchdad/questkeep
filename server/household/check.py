@@ -19,7 +19,20 @@ from rules.shapes import CalendarRule, TaskDraft
 
 from . import clock, reminders
 from .belongings import ITEMS, has_coat, known_appearance
-from .models import Character, Decoration, Equipment, InventoryItem, LedgerEntry, Membership, Occurrence, Reminder, SavedLook, Space, Task
+from .models import (
+    Character,
+    Decoration,
+    Equipment,
+    InventoryItem,
+    LedgerEntry,
+    Membership,
+    Occurrence,
+    Reminder,
+    SavedLook,
+    Space,
+    Task,
+    TaskList,
+)
 from .reminders import assignee_of
 from .tasks import FOR_ONE_DATE, RECORDED, draft_of, rule_of
 
@@ -54,6 +67,11 @@ def _spaces() -> Iterator[str]:
             yield f"space {space.pk} needs exactly one owner"
         if space.kind == "personal" and here != [("owner", space.personal_for_id)]:
             yield f"personal space {space.pk} does not belong to its person alone"
+        if _blank(space.name):
+            yield f"space {space.pk} has an empty name"
+    for x in TaskList.objects.all():
+        if _blank(x.name) or x.color not in RULES["listColors"] or x.icon not in RULES["listIcons"]:
+            yield f"list {x.pk} holds something no form could have saved"
 
 
 class Payments:
@@ -233,12 +251,14 @@ def _belongings() -> Iterator[str]:
     for person_id, item_id in sorted(owned ^ bought, key=str):
         yield f"person {person_id} {'owns something never bought' if (person_id, item_id) in owned else 'is missing something they bought'}"
     for e in LedgerEntry.objects.filter(kind=Kind.PURCHASE):
-        if e.key != f"purchase:{e.item_id}":
+        if e.key != f"purchase:{e.item_id}" or e.item_id not in ITEMS or not e.coins or not e.request_id:
             yield f"purchase {e.pk} is not one the shop makes"
     pets = [i for i, item in ITEMS.items() if item["slot"] == "pet"]
     for pk in InventoryItem.objects.exclude(nickname=None).exclude(item_id__in=pets).values_list("pk", flat=True):
         yield f"belonging {pk} has a name and is not a pet"
     for i in InventoryItem.objects.all():
+        if _blank(i.nickname):
+            yield f"belonging {i.pk} has an empty name"
         if i.item_id in ITEMS and not has_coat(ITEMS[i.item_id], i.coat):
             yield f"belonging {i.pk} has a coat it does not come in"
     worn: dict[UUID, dict[str, str]] = defaultdict(dict)
@@ -251,13 +271,21 @@ def _belongings() -> Iterator[str]:
         if ITEMS.get(d.item_id, {"slot": "?"})["slot"]:
             yield f"decoration {d.pk} does not belong in a garden"
     for c in Character.objects.all():
-        if not (isinstance(c.appearance, dict) and known_appearance(c.appearance)):
-            yield f"the character of person {c.pk} has a look nobody could have chosen"
+        if _blank(c.name) or not (isinstance(c.appearance, dict) and known_appearance(c.appearance)):
+            yield f"the character of person {c.pk} has a name or a look nobody could have chosen"
     for look in SavedLook.objects.all():
         items = look.items if isinstance(look.items, dict) else {"?": "?"}
+        if _blank(look.name):
+            yield f"look {look.pk} has an empty name"
         if not _fits(items) or not {(look.character_id, i) for i in items.values()} <= owned:
             yield f"look {look.pk} uses something that does not fit or is not owned"
 
 
+def _blank(name: str | None) -> bool:
+    return name is not None and not name.strip()
+
+
 def _fits(outfit: dict[str, Any]) -> bool:
-    return all(i in ITEMS and ITEMS[i]["slot"] == slot and ITEMS[i]["alsoUses"] not in outfit for slot, i in outfit.items())
+    return all(
+        isinstance(i, str) and i in ITEMS and ITEMS[i]["slot"] == slot and ITEMS[i]["alsoUses"] not in outfit for slot, i in outfit.items()
+    )

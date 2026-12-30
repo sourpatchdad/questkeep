@@ -107,6 +107,8 @@ def _wear(work: Work, item: Item, slot: str) -> list[str]:
 
 
 def equip(actor: UUID, slot: str, item_id: str | None) -> Wire:
+    if slot not in SLOTS:
+        raise Refused("invalid", "Nothing is worn there.")
     with changing(actor, people=[actor]) as work:
         if item_id is None:
             Equipment.objects.filter(person_id=actor, slot=slot).delete()
@@ -158,8 +160,9 @@ def place(actor: UUID, item_id: str, on: bool) -> Wire:
 
 def name_pet(actor: UUID, item_id: str, name: str) -> Wire:
     with changing(actor, people=[actor]):
-        pet = InventoryItem.objects.filter(person_id=actor, item_id=item_id).first()
-        if not pet or _item(item_id)["slot"] != "pet":
+        is_pet = item_id in ITEMS and ITEMS[item_id]["slot"] == "pet"
+        pet = InventoryItem.objects.filter(person_id=actor, item_id=item_id).first() if is_pet else None
+        if not pet:
             raise Refused("not-owned", "You can only name a pet you own.")
         pet.nickname = shorten(name.strip(SPACE), 24) or None
         pet.save(update_fields=["nickname"])

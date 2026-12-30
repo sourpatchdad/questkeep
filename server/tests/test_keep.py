@@ -1,6 +1,7 @@
 """Characters, the shop, the garden, lists, and what a screen reads. The first half is src/services/shop.test.ts and its neighbors."""
 
 import json
+from datetime import timedelta
 from threading import Event
 from typing import Any
 from uuid import uuid4
@@ -8,7 +9,7 @@ from uuid import uuid4
 import pytest
 from django.db import IntegrityError, transaction
 
-from household import belongings, ledger, reading
+from household import belongings, clock, ledger, reading
 from household.check import problems
 from household.models import (
     Character,
@@ -18,6 +19,7 @@ from household.models import (
     LedgerEntry,
     Membership,
     SavedLook,
+    Space,
     TaskList,
 )  # fmt: skip
 from rules.contracts import CATALOG, RULES
@@ -166,6 +168,13 @@ def test_an_undone_reward_can_leave_a_debt_but_never_takes_an_item(app: App) -> 
     )  # fmt: skip
 
 
+def test_exactly_enough_is_enough_and_a_garden_piece_goes_out_at_once(app: App) -> None:  # noqa: F811
+    earn(app, 80)
+    after = app.ok("POST", "/me/purchases", {"itemId": "decor-bench", "use": True}, key="bench")
+    assert (after["wallet"]["coins"], after["placed"], after["equipped"]) == (0, ["decor-bench"], {})
+    assert LedgerEntry.objects.get(kind="purchase").request_id == "bench"
+
+
 def test_levels_grow_by_fifty_a_step() -> None:
     assert [ledger.level(xp) for xp in (-10, 0, 49, 50, 149, 150, 299, 300, 500)] == [1, 1, 1, 2, 2, 3, 3, 4, 5]
 
@@ -202,6 +211,47 @@ def test_things_only_go_where_they_belong(rich: App) -> None:
     assert refuse("head", "decor-bench") == ("wrong-slot", "The Garden bench belongs in the garden.")
     assert rich.no("PUT", "/me/garden/knit-cap", {"placed": True}) == ("wrong-slot", "The Pompom knit cap is worn, not placed.")
     assert rich.no("PUT", "/me/garden/decor-beehive", {"placed": True})[0] == "not-owned"
+
+
+def test_every_change_to_ones_own_things_raises_ones_number(rich: App) -> None:
+    """Another device of theirs asks for this number, and loads again only when it moved. The same step also takes the lock."""
+    rich.ok("PUT", "/me/character", FACE)
+    look = rich.ok("POST", "/me/looks", {"name": "", "items": {}})["looks"][0]["id"]
+    number = lambda: rich.ok("GET", "/changes")["me"]  # noqa: E731
+    for method, path, body in (
+        ("PUT", "/me/character", FACE), ("PUT", "/me/equipment/head", {"itemId": "knit-cap"}),
+        ("PUT", "/me/equipment/head", {"itemId": None}),
+        ("PUT", "/me/equipment", {"items": {"head": "knit-cap"}}), ("PUT", "/me/garden/decor-bench", {"placed": True}),
+        ("PUT", "/me/pets/pet-dog", {"name": "Biscuit"}), ("POST", "/me/looks", {"name": "", "items": {}}),
+        ("DELETE", f"/me/looks/{look}", None),
+    ):  # fmt: skip
+        before = number()
+        rich.ok(method, path, body)
+        assert number() == before + 1, path
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_devices_dress_one_person(rich: App) -> None:
+    rich.ok("PUT", "/me/character", FACE)
+    other = App(rich.me, rich.home)
+    for _ in range(6):
+        rich.ok("POST", "/me/looks", {"name": "", "items": {}})
+    look = {"name": "", "items": {"head": "knit-cap"}}
+    assert sorted(together(*[lambda a=a: a.ask("POST", "/me/looks", look)[0] for a in (rich, other, rich, other)])) == [200, 200, 422, 422]
+    for _ in range(5):
+        rod, lantern = ("mainHand", "fishing-rod"), ("offHand", "storm-lantern")
+        jobs = [lambda a=a, w=w: a.ask("PUT", f"/me/equipment/{w[0]}", {"itemId": w[1]})[0] for a, w in ((rich, rod), (other, lantern))]
+        assert together(*jobs) == [200, 200]
+        assert len(mine(rich)["equipped"]) == 1, "both hands hold the rod, or one the lantern"
+
+
+def test_a_place_nothing_is_worn_and_text_no_item_has(rich: App) -> None:
+    for odd in ("tail", "%00", "a%00b"):
+        for item in (None, "knit-cap"):
+            assert rich.no("PUT", f"/me/equipment/{odd}", {"itemId": item}) == ("invalid", "Nothing is worn there.")
+        assert rich.no("PUT", f"/me/pets/{odd}", {"name": "x"})[0] == "not-owned"
+        assert rich.no("PUT", f"/me/pets/{odd}/coat", {"coat": "cream"})[0] == "not-found"
+        assert rich.no("PUT", f"/me/garden/{odd}", {"placed": True})[0] == "not-found"
 
 
 def test_a_whole_outfit_goes_on_in_one_step_or_not_at_all(rich: App) -> None:
@@ -259,7 +309,9 @@ def test_a_companion_comes_with_every_coat(pet: str, kennel: App) -> None:
     first = buy(kennel, pet, use=True)
     assert (first["equipped"], first["inventory"][0]["coat"]) == ({"pet": pet}, coats[0])
     for coat in (*coats, coats[1], coats[1]):
+        number = kennel.ok("GET", "/changes")["me"]
         now = kennel.ok("PUT", path, {"coat": coat})
+        assert kennel.ok("GET", "/changes")["me"] == number + 1
         assert (now["inventory"][0]["coat"], now["wallet"]) == (coat, first["wallet"]), "free, however often"
     for wrong in ("tabby", "", coats[0].upper()):
         assert kennel.no("PUT", path, {"coat": wrong}) == ("invalid", f"The {COMPANIONS[pet]['name']} does not come in that coat.")
@@ -359,12 +411,58 @@ def test_lists_come_change_and_go(home: tuple[App, App, App]) -> None:  # noqa: 
     assert robin.ok("POST", f"/spaces/{robin.home.pk}/lists", GREEN)["position"] == 2, "after the ones still there"
 
 
+def test_a_first_list_starts_at_the_top_whatever_other_spaces_have(app: App) -> None:  # noqa: F811
+    app.ok("POST", f"/spaces/{app.home.pk}/lists", GREEN)
+    other = space((app.me, "owner"))
+    assert [app.ok("POST", f"/spaces/{other.pk}/lists", {**GREEN, "name": n})["position"] for n in ("B", "A")] == [0, 1]
+    assert [x["name"] for x in app.ok("GET", f"/state?space={other.pk}")["space"]["lists"]] == ["B", "A"]
+
+
+def test_a_new_name_reaches_everyone_who_sees_it(home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, sam, _ = home
+    shared, before = str(robin.home.pk), robin.ok("GET", "/changes")
+    sam.ok("PATCH", "/me", {"name": "Samantha"})
+    after = robin.ok("GET", "/changes")
+    assert (after["spaces"][shared], after["me"]) == (before["spaces"][shared] + 1, before["me"])
+    assert "Samantha" in [m["name"] for m in robin.ok("GET", f"/state?space={shared}")["space"]["members"]]
+    sam.ok("PATCH", "/me", {"settings": {"theme": "dark"}})
+    assert robin.ok("GET", "/changes") == after, "how Sam's own screen looks is nobody else's news"
+
+
+def test_a_deleted_space_is_gone_everywhere(home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, _, _ = home
+    old, listed = str(robin.home.pk), robin.ok("POST", f"/spaces/{robin.home.pk}/lists", GREEN)["id"]
+    robin.finish(robin.add()["open"])
+    Space.objects.filter(pk=old).update(deleted_at=clock.now())
+    found = robin.ok("GET", f"/state?space={old}")
+    assert old not in found["changes"]["spaces"]
+    assert old not in json.dumps([found["spaces"], found["space"]])
+    for ask in (("GET", f"/spaces/{old}/history"), ("PATCH", f"/lists/{listed}", GREEN), ("PATCH", f"/spaces/{old}", {"name": "x"})):
+        assert robin.ask(*ask)[0] == 404, ask
+    assert robin.no("PATCH", f"/lists/{listed}", GREEN) == robin.no("PATCH", f"/lists/{uuid4()}", GREEN)
+
+
+def test_spaces_and_belongings_come_in_order(app: App, hands: Hands) -> None:  # noqa: F811
+    for name, made in (("Newer", 5), ("Older", 900)):
+        s = space((app.me, "owner"))
+        Space.objects.filter(pk=s.pk).update(name=name, created_at=clock.now() - timedelta(days=made))
+    assert [s["name"] for s in app.ok("GET", "/state")["spaces"]][1:] == ["Older", "Newer"]
+    assert app.ok("GET", "/state")["spaces"][0]["id"] == str(app.home.pk)
+    earn(app, 100)
+    for item in ("knit-cap", "straw-hat"):
+        hands.on(minutes=1)
+        buy(app, item)
+    assert [i["itemId"] for i in mine(app)["inventory"]] == ["straw-hat", "knit-cap"], "the newest first"
+
+
 def test_a_space_keeps_a_name(app: App) -> None:  # noqa: F811
     path = f"/spaces/{app.home.pk}"
     assert app.ok("PATCH", path, {"name": "  Our   place "})["name"] == "Our place"
     assert app.ok("PATCH", path, {"name": "  "})["name"] == "Our place"
     answer = app.ok("PATCH", path, {"plain": True})
     assert (answer["name"], answer["plain"]) == ("Our place", True)
+    assert app.ok("PATCH", path, {"name": "Home"})["plain"] is True
+    assert app.ok("PATCH", path, {"plain": False})["plain"] is False
 
 
 # What a screen reads
@@ -399,6 +497,7 @@ def test_counts_what_this_person_could_finish_by_tonight(home: tuple[App, App, A
     ):  # fmt: skip
         robin.add(**change)
     robin.ok("PUT", f"/tasks/{robin.add(dueDate=TODAY)['task']['id']}/state", {"state": "archived"})
+    robin.ok("PUT", f"/tasks/{robin.add(dueDate=TODAY)['task']['id']}/state", {"state": "deleted"})
     count = lambda who: {s["id"]: s["dueToday"] for s in who.ok("GET", "/state")["spaces"]}[str(robin.home.pk)]  # noqa: E731
     assert (count(robin), count(sam)) == (3, 4)
 
@@ -417,6 +516,63 @@ def test_keeps_a_month_of_history_and_what_the_calendar_needs(app: App, hands: H
     assert sorted(o["scheduledDate"] for o in found["occurrences"] if o["taskId"] == early["task"]["id"]) == ["2027-03-06", "2027-05-05"]
 
 
+def test_what_a_screen_keeps_ends_where_it_should(app: App, hands: Hands) -> None:  # noqa: F811
+    recent, early = app.add("Recent"), app.add("Early", recurrence=rule(interval=40, end={"type": "count", "count": 2}))
+    gone = app.add("Deleted", recurrence=rule())
+    app.finish(recent["open"])
+    app.finish(early["open"])
+    app.finish_next(early)  # The one on February 14.
+    for _ in range(2):
+        hands.on(minutes=1)
+        app.finish_next(gone)
+    app.ok("PUT", f"/tasks/{gone['task']['id']}/state", {"state": "deleted"})
+
+    def shown() -> dict[str, list[str]]:
+        found = app.ok("GET", "/state")["space"]
+        names = {t["id"]: t["title"] for t in found["tasks"]}
+        return {n: sorted(o["scheduledDate"] or "" for o in found["occurrences"] if names[o["taskId"]] == n) for n in names.values()}
+
+    hands.on(days=29)
+    assert shown().keys() == {"Recent", "Early", "Deleted"}
+    hands.on(days=2)
+    assert shown() == {"Early": ["2027-02-14"], "Deleted": ["2027-01-06", "2027-01-07"]}, "its last settled date, and the open one"
+    hands.set("2027-02-15T18:00:00Z")
+    assert "Early" in shown(), "yesterday is still on the calendar"
+    hands.set("2027-02-16T18:00:00Z")
+    assert "Early" not in shown()
+
+
+def test_members_and_reminders_say_what_was_chosen(home: tuple[App, App, App], hands: Hands) -> None:  # noqa: F811
+    robin, sam, _ = home
+    Membership.objects.filter(person=sam.me, space=robin.home).update(share_character=True, share_progress=False)
+    saved = robin.add(recurrence=rule(), reminder={"type": "at-due"})
+    robin.change(saved, "one", title="Walk the long way", dueDate=TODAY)
+    found = robin.ok("GET", f"/state?space={robin.home.pk}")
+    shares = {m["name"]: (m["shareCharacter"], m["shareProgress"]) for m in found["space"]["members"]}
+    assert shares["Sam"] == (True, False)
+    assert [r["title"] for r in found["reminders"]] == ["Walk the long way"]
+    assert found["changes"]["due"] == [saved["open"]["id"]]
+
+
+def test_history_holds_what_is_settled_and_finds_it(app: App) -> None:  # noqa: F811
+    shed, barn = (app.ok("POST", f"/spaces/{app.home.pk}/lists", {**GREEN, "name": n})["id"] for n in ("Shed", "Barn"))
+    app.add("Still open")
+    paint = app.add("Paint", listId=shed, notes="Two coats of linseed")
+    app.finish(paint["open"])
+    app.finish(app.add("Sweep", subtasks=[{"id": "s1", "title": "Behind the anvil"}], listId=barn)["open"])
+    app.change(paint, listId=barn)
+
+    def titles(asked: str = "") -> list[str]:
+        page = app.ok("GET", f"/spaces/{app.home.pk}/history?{asked}")
+        names = {t["id"]: t["title"] for t in page["tasks"]}
+        return sorted(names[o["taskId"]] for o in page["occurrences"])
+
+    assert (titles(), titles("query=linseed"), titles("query=anvil")) == (["Paint", "Sweep"], ["Paint"], ["Sweep"])
+    assert (titles(f"list={shed}"), titles(f"list={barn}"), titles(f"list={uuid4()}")) == (["Paint"], ["Sweep"], [])
+    assert titles(f"list={barn}&query=linseed") == []
+    assert app.ask("GET", f"/spaces/{app.home.pk}/history?list=x")[0] == 422
+
+
 def test_history_comes_a_page_at_a_time(app: App, hands: Hands, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     monkeypatch.setattr(reading, "PAGE", 3)
     shed = app.ok("POST", f"/spaces/{app.home.pk}/lists", {**GREEN, "name": "Shed"})
@@ -428,7 +584,7 @@ def test_history_comes_a_page_at_a_time(app: App, hands: Hands, monkeypatch: pyt
     def read(query: str = "") -> list[str]:
         seen, before = [], None
         while True:
-            page = app.ok("GET", f"{path}?query={query}" + (f"&before={before.replace('+', '%2B')}" if before else ""))
+            page = app.ok("GET", f"{path}?query={query}" + (f"&before={before}" if before else ""))
             names = {t["id"]: t["title"] for t in page["tasks"]}
             seen += [names[o["taskId"]] for o in page["occurrences"]]
             if not (before := page["before"]):
@@ -442,7 +598,9 @@ def test_history_comes_a_page_at_a_time(app: App, hands: Hands, monkeypatch: pyt
     assert (read("title"), read("%25"), read("shed%204")) == ([], [], [])
     app.ok("PATCH", f"/lists/{shed['id']}", {**GREEN, "name": "Barn"})
     assert (len(read("barn")), read("shed")) == (4, []), "by the name it has now, which is the one shown"
-    for bad in ("x", "2027-01-01~x", f"2027-01-01T00:00:00~{uuid4()}"):
+    odd = ("0001-01-01T00:00:00%2B23:59", "9" * 17, "9" * 18, "-1", "٣", "1.5", "")
+    assert app.ok("GET", f"{path}?before={'9' * 17}~{uuid4()}")["occurrences"], "a far-off moment, so everything is before it"
+    for bad in ("x", "1~x", f"1~{'-' * 36}", "%00", *(f"{moment}~{uuid4()}" for moment in odd if moment != "9" * 17)):
         assert app.ask("GET", f"{path}?before={bad}")[1]["code"] == "invalid"
 
 
@@ -499,6 +657,7 @@ def test_the_check_reads_belongings(rich: App) -> None:
     rich.ok("POST", "/me/looks", {"name": "", "items": {"head": "knit-cap"}})
     rich.ok("PUT", "/me/equipment", {"items": {"head": "knit-cap", "mainHand": "wooden-sword", "offHand": "storm-lantern"}})
     rich.ok("PUT", "/me/garden/decor-bench", {"placed": True})
+    rich.ok("POST", f"/spaces/{rich.home.pk}/lists", GREEN)
     assert problems() == []
     damage: list[tuple[Any, dict[str, Any], str]] = [
         (InventoryItem.objects.filter(item_id="straw-hat"), {"item_id": "gate-helm"}, "never bought"),
@@ -506,6 +665,16 @@ def test_the_check_reads_belongings(rich: App) -> None:
         (InventoryItem.objects.filter(item_id="straw-hat"), {"nickname": "Hat"}, "not a pet"),
         (InventoryItem.objects.filter(item_id="pet-dog"), {"coat": "golden"}, "a coat it does not come in"),
         (LedgerEntry.objects.filter(item_id="straw-hat"), {"key": "purchase:x"}, "not one the shop makes"),
+        (LedgerEntry.objects.filter(item_id="straw-hat"), {"coins": 0}, "not one the shop makes"),
+        (LedgerEntry.objects.filter(item_id="straw-hat"), {"request_id": None}, "not one the shop makes"),
+        (LedgerEntry.objects.filter(item_id="straw-hat"), {"item_id": "x", "key": "purchase:x"}, "not one the shop makes"),
+        (InventoryItem.objects.filter(item_id="pet-dog"), {"nickname": " "}, "an empty name"),
+        (SavedLook.objects.all(), {"name": ""}, "an empty name"),
+        (Space.objects.all(), {"name": " "}, "an empty name"),
+        (Character.objects.all(), {"name": " "}, "nobody could have chosen"),
+        (TaskList.objects.all(), {"name": ""}, "no form could have saved"),
+        (TaskList.objects.all(), {"color": "mauve"}, "no form could have saved"),
+        (TaskList.objects.all(), {"icon": "skull"}, "no form could have saved"),
         (Equipment.objects.filter(slot="head"), {"slot": "neck"}, "does not go there"),
         (Equipment.objects.filter(slot="mainHand"), {"item_id": "fishing-rod"}, "does not go there"),
         (Decoration.objects.all(), {"item_id": "knit-cap"}, "does not belong in a garden"),
@@ -514,6 +683,7 @@ def test_the_check_reads_belongings(rich: App) -> None:
         (SavedLook.objects.all(), {"items": {"neck": "long-scarf"}}, "not owned"),
         (SavedLook.objects.all(), {"items": {"head": "wooden-sword"}}, "does not fit"),
         (SavedLook.objects.all(), {"items": [1]}, "does not fit"),
+        (SavedLook.objects.all(), {"items": {"head": ["knit-cap"]}}, "does not fit"),
     ]
     for rows, change, expected in damage:
         was = {f: rows.values_list(f, flat=True).get() for f in change}

@@ -1,9 +1,10 @@
 """What a screen needs, read at one moment, and only what this person may see. Nothing here changes anything."""
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -24,6 +25,8 @@ from .writing import NO_SPACE
 type Wire = dict[str, Any]
 Status = Occurrence.Status
 RECENT = timedelta(days=30)
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+MOMENT = timedelta(microseconds=1)
 PAGE = 50
 
 
@@ -150,12 +153,17 @@ def _reminder(r: Any) -> Wire:
     }  # fmt: skip
 
 
-def history(actor: UUID, space_id: UUID, before: str | None, query: str) -> Wire:
-    """Settled dates, newest first, one page at a time. `before` is what the page before said."""
+def history(actor: UUID, space_id: UUID, before: str | None = None, query: str = "", list_id: UUID | None = None) -> Wire:
+    """Settled dates, newest first, one page at a time.
+
+    `before` is what the page before said. `list_id` is the list each was in that day.
+    """
     with _one_moment():
         if not Membership.objects.filter(space_id=space_id, person_id=actor, space__deleted_at=None).exists():
             raise Refused("not-found", NO_SPACE)
         rows = Occurrence.objects.filter(space_id=space_id).exclude(status=Status.OPEN).order_by("-settled_at", "-pk")
+        if list_id:
+            rows = rows.filter(record__listId=str(list_id))
         if before:
             at, last = _place(before)
             rows = rows.filter(Q(settled_at__lt=at) | Q(settled_at=at, pk__lt=last))
@@ -172,18 +180,18 @@ def history(actor: UUID, space_id: UUID, before: str | None, query: str) -> Wire
         page = list(rows.select_related("task")[: PAGE + 1])
         more, page = len(page) > PAGE, page[:PAGE]
         zone = Person.objects.get(pk=actor).timezone
-        return {**_joined(page, zone), "before": f"{page[-1].settled_at.isoformat()}~{page[-1].pk}" if more else None}
+        return {**_joined(page, zone), "before": f"{(page[-1].settled_at - EPOCH) // MOMENT}~{page[-1].pk}" if more else None}
 
 
-def _place(before: str) -> tuple[Any, UUID]:
+def _place(before: str) -> tuple[datetime, UUID]:
+    """Where a page ended: a moment in whole microseconds, and the date settled then."""
+    found = re.fullmatch(r"([0-9]{1,17})~([0-9a-f-]{36})", before)
     try:
-        at, last = before.split("~")
-        moment = datetime.fromisoformat(at)
-        if moment.tzinfo is None:
-            raise ValueError
-        return moment, UUID(last)
+        if found:
+            return EPOCH + int(found[1]) * MOMENT, UUID(found[2])
     except ValueError:
-        raise Refused("invalid", "That request could not be read.") from None
+        pass
+    raise Refused("invalid", "That request could not be read.")
 
 
 def _text(record: Wire, names: dict[str, str]) -> str:

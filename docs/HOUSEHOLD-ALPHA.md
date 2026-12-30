@@ -231,11 +231,11 @@ For people with `is_admin` only.
 | Call | Answer |
 | --- | --- |
 | `GET /api/changes` | `{ epoch, now, today, me: rev, spaces: { id: rev }, due: [reminder ids] }`. `today` is the date where this person is. Small and cheap |
-| `GET /api/state?space={id}` | The `AppData` the app loads today, limited to what this person may see. Open dates, and dates settled in the last 30 days. Also a later date that was finished early, and the last date of each archived or deleted task, because pages show those. It holds the answer of `changes` from the same moment |
-| `GET /api/spaces/{id}/history?before=&query=` | Settled dates, newest first, 50 at a time. `before` is what the last page said, and `query` is words to look for |
+| `GET /api/state?space={id}` | The `AppData` the app loads today, limited to what this person may see. Characters that others share are not in it until the shared village in Phase 4. Open dates, and dates settled in the last 30 days. Also a later date that was finished early, and the last date of each archived or deleted task, because pages show those. It holds the answer of `changes` from the same moment |
+| `GET /api/spaces/{id}/history?before=&query=&list=` | Settled dates, newest first, 50 at a time. `before` is what the last page said, `query` is words to look for, and `list` is the list each was in that day |
 | `GET /api/tasks/{id}` | One task with the dates it has settled, which the editor needs to preview a new schedule |
 
-Today the app loads all history at once. Splitting it off keeps the main load the same size for years. The Completed page and the editor's preview change to use the last two calls.
+Today the app loads all history at once. Splitting it off keeps the main load the same size for years. The Completed page, the finished tasks under a list, and the editor's preview change to use the last two calls.
 
 ### Tasks
 
