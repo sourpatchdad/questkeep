@@ -347,7 +347,7 @@ details[open] > summary > .icon:last-child { rotate: 180deg; }
 .month-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .month-days .last { grid-column: span 4; }
 .month-days span { min-height: 38px; }
-.preview { padding-left: var(--s4); border-left: 4px solid var(--amber); }
+.preview { padding-top: var(--s4); border-top: 1px solid var(--line-strong); }
 .preview ol { margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
 
 /* Shop and wardrobe ------------------------------------------------------- */
@@ -446,7 +446,7 @@ kbd { font: 600 .875rem var(--body); padding: 2px 8px; border: 1.5px solid var(-
 
 /* Messages ---------------------------------------------------------------- */
 .toasts { position: fixed; z-index: 20; left: 50%; bottom: var(--s5); translate: -50% 0; width: min(560px, calc(100vw - 24px)); display: grid; gap: var(--s2); pointer-events: none; }
-.toast { display: flex; align-items: center; gap: var(--s2); padding: 8px 8px 8px 16px; min-height: 52px; background: #2b2b27; color: #f8f3e4; border-left: 6px solid #8d8671; border-radius: var(--r1); box-shadow: var(--shadow); pointer-events: auto; }
+.toast { display: flex; align-items: center; gap: var(--s2); padding: 8px 8px 8px 16px; min-height: 52px; background: #2b2b27; color: #f8f3e4; border: 2px solid #8d8671; border-radius: var(--r1); box-shadow: var(--shadow); pointer-events: auto; }
 :root[data-theme='dark'] .toast { background: #efe9d9; color: #23231f; }
 .toast p { flex: 1; overflow-wrap: anywhere; }
 .toast-reward { border-color: #e2a63a; } .toast-error { border-color: #d9694c; }
