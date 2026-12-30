@@ -40,7 +40,7 @@ describe('buying', () => {
     expect(after.inventory).toHaveLength(1);
   });
   it('holds items back until their level', async () => {
-    await k.db.add('ledger', { id: 'x', userId: k.me, kind: 'demo-grant', coins: 999, xp: 0, key: 'g', occurrenceId: null, itemId: null, requestId: null, createdAt: 0 });
+    await k.db.add('ledger', { id: 'x', userId: k.me, kind: 'demo-grant', coins: 999, xp: 0, key: 'g', occurrenceId: null, itemId: null, requestId: null, use: null, createdAt: 0 });
     await expect(k.s.shop.buy(k.me, 'wizard-hat', 'r1')).rejects.toMatchObject({ code: 'level-too-low' });
   });
   it('keeps the item and lets the balance go negative when a spent reward is undone', async () => {

@@ -50,3 +50,27 @@ describe('quick add', () => {
     expect(parseQuickAdd('Party on Feb 30', TODAY)).toMatchObject({ title: 'Party on Feb 30', dueDate: null });
   });
 });
+
+describe('reading the calendar', () => {
+  it.each([
+    ['Lunch this Tuesday', '2027-01-05'], ['Lunch next Tuesday', '2027-01-12'], ['Lunch on Tuesday', '2027-01-12'], ['Lunch this Friday', '2027-01-08'], ['Lunch next Friday', '2027-01-08'],
+    ['Party on Feb 29', '2028-02-29'], ['Party on Feb 28 2027', '2027-02-28'],
+  ])('"%s" is %s', (input, due) => expect(parseQuickAdd(input, TODAY).dueDate).toBe(due));
+  it('counts quarters from the start date given', () => {
+    expect(previewDates(parseQuickAdd('Taxes every 3 months on the 15th starting on April 15', TODAY).recurrence!, 3)).toEqual(['2027-04-15', '2027-07-15', '2027-10-15']);
+  });
+  it('keeps numbers that are not tags or times', () => {
+    expect(parseQuickAdd('Fix issue #42 in room 9', TODAY)).toMatchObject({ title: 'Fix issue #42 in room 9', tags: [], understood: false });
+  });
+});
+
+describe('words it understands but cannot use', () => {
+  it('says what is wrong and still reads the rest', () => {
+    expect(parseQuickAdd('Call dentist at 13pm tomorrow #health', TODAY)).toMatchObject({
+      title: 'Call dentist at 13pm', dueDate: '2027-01-06', dueTime: null, tags: ['health'], problems: [{ phrase: 'at 13pm', why: 'That is not a time of day.' }],
+    });
+  });
+  it.each(['Call dentist at 13pm', 'Call dentist at 0am', 'Stretch every 0 days', 'Water plants in 0 days', 'Pay rent every month on the 45th', 'Call at 25:10', 'Call at 9:75am', 'Party on Feb 30', 'Party on Feb 29 2027', 'Mop every 2 months on Friday', 'Call 0 days after completion'])('keeps "%s" as typed', (input) => {
+    expect(parseQuickAdd(input, TODAY)).toMatchObject({ title: input, dueDate: null, dueTime: null, recurrence: null });
+  });
+});

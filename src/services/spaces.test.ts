@@ -8,7 +8,7 @@ let home: string;
 let office: string;
 beforeEach(async () => {
   k = await kit();
-  await k.s.session.startDemo(ZONE);
+  await k.s.session.startDemo(ZONE, { replace: true });
   const spaces = await k.s.people.spaces('robin');
   home = spaces.find((x) => x.kind === 'household')!.id;
   office = spaces.find((x) => x.kind === 'team')!.id;
@@ -75,7 +75,7 @@ describe('shared tasks', () => {
 describe('the demo', () => {
   it('is the same every time for the same clock', async () => {
     const first = await k.s.backup.exportAll();
-    await k.s.session.startDemo(ZONE);
+    await k.s.session.startDemo(ZONE, { replace: true });
     expect(await k.s.backup.exportAll()).toBe(first);
   });
   it('leaves room to shop, with something still out of reach', async () => {
@@ -86,7 +86,7 @@ describe('the demo', () => {
   });
   it.each(['2028-02-29T18:00:00Z', '2027-03-14T18:00:00Z', '2027-12-31T23:30:00Z', '2027-06-06T04:59:00Z'])('seeds on %s', async (now) => {
     k.clock.set(now);
-    await k.s.session.startDemo(ZONE);
+    await k.s.session.startDemo(ZONE, { replace: true });
     expect((await k.s.people.spaces('robin'))).toHaveLength(3);
   });
 });
@@ -94,8 +94,8 @@ describe('the demo', () => {
 describe('backup', () => {
   it('survives a round trip', async () => {
     const saved = await k.s.backup.exportAll();
-    await k.s.session.erase();
-    expect(await k.s.session.current()).toBeUndefined();
+    await k.s.session.startOwn(ZONE, { replace: true });
+    expect((await k.s.session.current())!.mode).toBe('own');
     await k.s.backup.importAll(saved);
     expect(await k.s.backup.exportAll()).toBe(saved);
   });

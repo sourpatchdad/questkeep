@@ -33,7 +33,7 @@ describe('completing', () => {
   it('pays by effort and reports a new level', async () => {
     for (let i = 0; i < 2; i++) await k.s.tasks.complete(k.me, await (await k.add(`Big ${i}`, { effort: 'large' })).occ());
     const r = await k.s.tasks.complete(k.me, await (await k.add('Medium')).occ());
-    expect(r).toMatchObject({ reward: { coins: 10, xp: 10 }, leveledTo: 2 });
+    expect(r).toMatchObject({ reward: { coins: 10, xp: 10 } });
   });
   it('opens the next quarterly date', async () => {
     const t = await k.add('Review finances', { recurrence: quarterly });
@@ -111,7 +111,7 @@ describe('editing a series', () => {
   const draft = (d: object) => ({ ...emptyDraft(ZONE), title: 'Walk', recurrence: rule({}), dueDate: TODAY, ...d });
   it('changes one occurrence without touching the next', async () => {
     const t = await k.add('Walk', { recurrence: rule({}) });
-    await k.s.tasks.update(k.me, t.taskId, draft({ title: 'Walk with Sam' }), 'one');
+    await k.s.tasks.update(k.me, t.taskId, draft({ title: 'Walk with Sam' }), { scope: 'one' });
     expect((await open())[0]!.title).toBe('Walk with Sam');
     await k.s.tasks.complete(k.me, await t.occ());
     expect((await open())[0]!.title).toBe('Walk');
@@ -201,7 +201,7 @@ describe('reminders', () => {
     await k.add('Call', { dueDate: TODAY, reminder: { type: 'at-due' } });
     const tab = await k.otherTab();
     const sent: string[] = [];
-    const channel = { id: 'test', deliver: async (i: { title: string }) => { sent.push(i.title); } };
+    const channel = { id: 'test', ready: () => true, deliver: async (i: { title: string }) => { sent.push(i.title); } };
     await Promise.all([k.s.reminders.deliver(k.me, channel), tab.reminders.deliver(k.me, channel)]);
     expect(sent).toEqual(['Call']);
   });

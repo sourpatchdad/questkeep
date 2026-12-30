@@ -1,18 +1,19 @@
 import type { Tx } from '../data/db.ts';
 import { isDate, isTime, isZone, type ISODate, type ISOTime } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
-import { dateAfter, validateRule } from '../domain/recurrence.ts';
-import { levelFor, REWARDS } from '../domain/rewards.ts';
-import { firstOccurrence, makeOccurrence, makeReminder, nextOccurrence } from '../domain/schedule.ts';
-import type { Id, OccurrenceOverride, Task, TaskDraft, TaskOccurrence, User } from '../domain/types.ts';
+import { refusal, type TaskAction } from '../domain/permissions.ts';
+import { sameRule, validateRule } from '../domain/recurrence.ts';
+import { REWARDS } from '../domain/rewards.ts';
+import { assigneeOf, firstOccurrence, makeOccurrence, nextOccurrence, openingDate, settlingDay } from '../domain/schedule.ts';
+import type { Id, OccurrenceOverride, Role, Task, TaskDraft, TaskOccurrence, User } from '../domain/types.ts';
 import type { Member, SpaceSnapshot } from '../domain/views.ts';
-import { ledgerEntry, requireMember, requireUser, todayFor, walletIn, write, type ServiceContext } from './context.ts';
+import { ledgerEntry, read, requireMember, requireUser, write, type ServiceContext } from './context.ts';
+import { syncReminder } from './reminders.ts';
 
 export interface CompletionResult {
   /** False when it was already finished. Nothing was awarded a second time. */
   changed: boolean;
   reward: { coins: number; xp: number };
-  leveledTo: number | null;
   next: TaskOccurrence | null;
 }
 
@@ -53,20 +54,46 @@ export function checkDraft(d: TaskDraft): TaskDraft {
   };
 }
 
+/** What a form was showing when the person pressed save. A mismatch means someone changed it since. */
+export interface Expected {
+  task: number;
+  occurrence?: { id: Id; version: number };
+}
+
+const stale = () => new DomainError('stale', 'This task changed since you opened it.');
+
 export function taskService(ctx: ServiceContext) {
   const now = () => ctx.clock.now();
 
-  async function loadTask(tx: Tx, actor: Id, taskId: Id): Promise<Task> {
+  async function loadTask(tx: Tx, actor: Id, taskId: Id): Promise<{ task: Task; role: Role }> {
     const task = await tx.objectStore('tasks').get(taskId);
     if (!task) throw new DomainError('not-found', 'That task no longer exists.');
-    await requireMember(tx, actor, task.workspaceId);
-    return task;
+    return { task, role: (await requireMember(tx, actor, task.workspaceId)).role };
   }
 
-  async function loadOccurrence(tx: Tx, actor: Id, id: Id): Promise<{ occ: TaskOccurrence; task: Task }> {
+  const openOf = async (tx: Tx, taskId: Id): Promise<TaskOccurrence | undefined> =>
+    (await tx.objectStore('occurrences').index('byTask').getAll(taskId)).find((o) => o.status === 'open');
+
+  function allow(action: TaskAction, actor: Id, role: Role, task: Task, occ: TaskOccurrence | undefined): void {
+    const no = refusal(action, { me: actor, role, assigneeId: occ ? assigneeOf(task, occ) : task.assigneeId, createdBy: task.createdBy, settledBy: occ?.settledBy });
+    if (no) throw new DomainError(action === 'claim' ? 'conflict' : 'forbidden', no);
+  }
+
+  /** Load one date and confirm this person may do this to it. */
+  async function loadOccurrence(tx: Tx, actor: Id, id: Id): Promise<{ occ: TaskOccurrence; task: Task; role: Role }> {
     const occ = await tx.objectStore('occurrences').get(id);
-    if (!occ) throw new DomainError('not-found', 'That task no longer exists.');
-    return { occ, task: await loadTask(tx, actor, occ.taskId) };
+    if (!occ) throw new DomainError('not-found', 'That date is no longer on the schedule.');
+    return { occ, ...(await loadTask(tx, actor, occ.taskId)) };
+  }
+
+  /** Everything that changes an unfinished date goes through here. */
+  async function loadOpen(tx: Tx, actor: Id, id: Id, action: TaskAction, version?: number): Promise<{ occ: TaskOccurrence; task: Task }> {
+    const { occ, task, role } = await loadOccurrence(tx, actor, id);
+    if (occ.status !== 'open') throw new DomainError('conflict', 'That date is already finished.');
+    if (task.deletedAt || task.archivedAt) throw new DomainError('conflict', 'Restore this task first.');
+    if (version !== undefined && version !== occ.version) throw stale();
+    allow(action, actor, role, task, occ);
+    return { occ, task };
   }
 
   /** Lists and assignees must belong to the same space as the task. */
@@ -80,81 +107,99 @@ export function taskService(ctx: ServiceContext) {
     }
   }
 
-  async function syncReminder(tx: Tx, task: Task, occ: TaskOccurrence, fresh = true): Promise<void> {
-    const store = tx.objectStore('reminders');
-    const owner = await requireUser(tx, task.assigneeId ?? task.createdBy);
-    const want = occ.status === 'open' && !task.archivedAt && !task.deletedAt ? makeReminder(task, occ, owner.settings.allDayReminderTime) : null;
-    if (!want) return store.delete(occ.id);
-    const had = await store.get(occ.id);
-    if (!fresh && had?.fireAt === want.fireAt) return;
-    // A reminder whose moment has long passed stays quiet instead of firing late.
-    if (want.fireAt < now() - 24 * 3_600_000) want.status = 'dismissed';
-    await store.put(want);
+  /** Opening a date always adds. If its id were somehow taken, the whole action fails and nothing is overwritten. */
+  async function openDate(tx: Tx, task: Task, occ: TaskOccurrence): Promise<void> {
+    await tx.objectStore('occurrences').add(occ);
+    await syncReminder(ctx, tx, task, occ);
   }
 
-  async function putOccurrence(tx: Tx, task: Task, occ: TaskOccurrence): Promise<void> {
+  async function saveDate(tx: Tx, task: Task, occ: TaskOccurrence): Promise<void> {
+    const steps = new Set((occ.override?.subtasks ?? task.subtasks).map((s) => s.id));
+    occ.doneSubtasks = occ.doneSubtasks.filter((id) => steps.has(id));
+    occ.version += 1;
     await tx.objectStore('occurrences').put(occ);
-    await syncReminder(tx, task, occ);
+    await syncReminder(ctx, tx, task, occ);
   }
 
-  /** Close an occurrence and open the one that follows. */
+  async function saveTask(tx: Tx, task: Task): Promise<void> {
+    task.version += 1;
+    task.updatedAt = now();
+    await tx.objectStore('tasks').put(task);
+  }
+
+  /** Close a date, keep a copy of the task as it was, and open the date that follows. */
   async function settle(tx: Tx, user: User, task: Task, occ: TaskOccurrence, how: 'done' | 'skipped'): Promise<TaskOccurrence | null> {
-    const following = nextOccurrence(task, occ, todayFor(ctx, user), how);
-    const existing = following && (await tx.objectStore('occurrences').get(following.id));
-    if (following && !existing) await putOccurrence(tx, task, following);
+    const earlier = task.revision > 1 && task.recurrence?.kind === 'calendar' ? await tx.objectStore('occurrences').index('byTask').getAll(task.id) : [];
+    const following = nextOccurrence(task, occ, settlingDay(task, user, now()), how, new Set(earlier.map((o) => o.scheduledDate)));
+    if (following) await openDate(tx, task, following);
+    const o = occ.override ?? {};
+    const list = task.listId ? await tx.objectStore('lists').get(task.listId) : undefined;
     Object.assign(occ, {
-      status: how, settledAt: now(), settledBy: user.id, successorId: following?.id ?? null,
-      titleWhenSettled: occ.override?.title ?? task.title,
+      status: how, settledAt: now(), settledBy: user.id, successorId: following?.id ?? null, version: occ.version + 1,
+      record: {
+        title: o.title ?? task.title, notes: o.notes ?? task.notes, priority: o.priority ?? task.priority, tags: o.tags ?? task.tags,
+        effort: o.effort ?? task.effort, subtasks: o.subtasks ?? task.subtasks, assigneeId: assigneeOf(task, occ),
+        listId: task.listId, listName: list?.name ?? null, timezone: task.timezone, settledByName: user.name,
+      },
     } satisfies Partial<TaskOccurrence>);
     await tx.objectStore('occurrences').put(occ);
     await tx.objectStore('reminders').delete(occ.id);
-    return existing ?? following;
+    return following;
   }
 
+  /** The next unused payment number for a date. Counting ledger entries survives a date being closed, removed, and opened again. */
+  const nextPayment = async (tx: Tx, id: Id): Promise<number> =>
+    1 + await tx.objectStore('ledger').index('byKey').count(IDBKeyRange.bound(`reward:${id}:`, `reward:${id}:\uffff`));
+
   return {
-    async space(actor: Id, workspaceId: Id): Promise<SpaceSnapshot> {
-      const { db } = ctx;
-      const mine = await db.get('memberships', `${workspaceId}:${actor}`);
+    space: (actor: Id, workspaceId: Id): Promise<SpaceSnapshot> => read(ctx, async (tx) => {
+      const mine = await tx.objectStore('memberships').get(`${workspaceId}:${actor}`);
       if (!mine) throw new DomainError('forbidden', 'You are not a member of that space.');
       const [space, user, memberships, lists, tasks, occurrences] = await Promise.all([
-        db.get('workspaces', workspaceId), db.get('users', actor), db.getAllFromIndex('memberships', 'byWorkspace', workspaceId),
-        db.getAllFromIndex('lists', 'byWorkspace', workspaceId), db.getAllFromIndex('tasks', 'byWorkspace', workspaceId),
-        db.getAllFromIndex('occurrences', 'byWorkspace', workspaceId),
+        tx.objectStore('workspaces').get(workspaceId), tx.objectStore('users').get(actor), tx.objectStore('memberships').index('byWorkspace').getAll(workspaceId),
+        tx.objectStore('lists').index('byWorkspace').getAll(workspaceId), tx.objectStore('tasks').index('byWorkspace').getAll(workspaceId),
+        tx.objectStore('occurrences').index('byWorkspace').getAll(workspaceId),
       ]);
-      const members: Member[] = [];
-      for (const m of memberships) {
-        const u = await db.get('users', m.userId);
-        if (u) members.push({ userId: u.id, name: u.name, role: m.role, membership: m });
-      }
+      const people = await Promise.all(memberships.map((m) => tx.objectStore('users').get(m.userId)));
+      const members: Member[] = memberships.flatMap((m, i) => (people[i] ? [{ userId: m.userId, name: people[i]!.name, role: m.role, membership: m }] : []));
       return {
         space: space!, zone: user!.timezone, members, tasks, occurrences,
         me: members.find((m) => m.userId === actor)!,
         lists: lists.filter((l) => !l.archivedAt).sort((a, b) => a.position - b.position),
       };
-    },
+    }),
 
-    create(actor: Id, workspaceId: Id, input: TaskDraft): Promise<Task> {
+    /** Add a task. Passing the same `id` again returns the first one, so a repeated save cannot add it twice. */
+    create(actor: Id, workspaceId: Id, input: TaskDraft, id: Id = ctx.newId()): Promise<Task> {
       return write(ctx, async (tx) => {
         await requireMember(tx, actor, workspaceId);
+        const earlier = await tx.objectStore('tasks').get(id);
+        if (earlier) {
+          if (earlier.createdBy === actor && earlier.workspaceId === workspaceId) return earlier;
+          throw new DomainError('conflict', 'That task was already added somewhere else.');
+        }
         const draft = checkDraft(input);
         await checkReferences(tx, workspaceId, draft);
-        const task: Task = { ...draft, id: ctx.newId(), workspaceId, createdBy: actor, createdAt: now(), updatedAt: now(), archivedAt: null, deletedAt: null };
+        const task: Task = { ...draft, id, workspaceId, version: 1, revision: 1, createdBy: actor, createdAt: now(), updatedAt: now(), archivedAt: null, deletedAt: null };
         await tx.objectStore('tasks').add(task);
-        await putOccurrence(tx, task, firstOccurrence(task));
+        await openDate(tx, task, firstOccurrence(task));
         return task;
       });
     },
 
     /**
-     * Save edits. `one` changes only the open occurrence. `series` changes the
-     * template and whatever is still open. Finished occurrences never change.
+     * Save edits. `one` changes only the open date. `series` changes the task
+     * and whatever is still open. Settled dates never change. Returns the date
+     * now open, or null when the schedule has none left.
      */
-    update(actor: Id, taskId: Id, input: TaskDraft, scope: 'one' | 'series' = 'series'): Promise<Task> {
+    update(actor: Id, taskId: Id, input: TaskDraft, { scope = 'series', expect }: { scope?: 'one' | 'series'; expect?: Expected } = {}): Promise<{ task: Task; open: TaskOccurrence | null }> {
       return write(ctx, async (tx) => {
-        const task = await loadTask(tx, actor, taskId);
-        const user = await requireUser(tx, actor);
+        const { task, role } = await loadTask(tx, actor, taskId);
         const occurrences = await tx.objectStore('occurrences').index('byTask').getAll(taskId);
         const open = occurrences.find((o) => o.status === 'open');
+        if (expect && expect.task !== task.version) throw stale();
+        if (expect?.occurrence && (expect.occurrence.id !== open?.id || expect.occurrence.version !== open.version)) throw stale();
+        allow('edit', actor, role, task, open);
 
         if (scope === 'one' && task.recurrence) {
           if (!open) throw new DomainError('conflict', 'That date is already finished.');
@@ -168,96 +213,81 @@ export function taskService(ctx: ServiceContext) {
           open.override = Object.keys(override).length ? override : null;
           open.dueDate = d.dueDate;
           open.dueTime = d.dueTime;
-          await putOccurrence(tx, task, open);
-          return task;
+          await saveDate(tx, task, open);
+          return { task, open };
         }
 
         const draft = checkDraft(input);
         await checkReferences(tx, task.workspaceId, draft);
-        const next: Task = { ...task, ...draft, updatedAt: now() };
-        const scheduleChanged = JSON.stringify(task.recurrence) !== JSON.stringify(draft.recurrence);
-        await tx.objectStore('tasks').put(next);
+        const next: Task = { ...task, ...draft };
 
-        if (!scheduleChanged) {
-          if (open) {
-            open.override = null;
-            if (!next.recurrence) { open.scheduledDate = next.dueDate; open.dueDate = next.dueDate; }
-            open.dueTime = open.dueDate ? next.dueTime : null;
-            await putOccurrence(tx, next, open);
-          }
-          return next;
+        if (sameRule(task.recurrence, draft.recurrence)) {
+          await saveTask(tx, next);
+          if (!open) return { task: next, open: null };
+          // A field edited for every date replaces a one-date change to it. Other one-date changes stay.
+          for (const f of OVERRIDABLE) if (open.override && JSON.stringify(task[f]) !== JSON.stringify(next[f])) delete open.override[f];
+          if (open.override && !Object.keys(open.override).length) open.override = null;
+          if (!next.recurrence) { open.scheduledDate = next.dueDate; open.dueDate = next.dueDate; open.dueTime = next.dueTime; }
+          else if (task.dueTime !== next.dueTime || task.timezone !== next.timezone) open.dueTime = next.dueTime;
+          await saveDate(tx, next, open);
+          return { task: next, open };
         }
 
-        // The schedule itself changed: replace the open occurrence, keep all history.
+        // The schedule itself changed: start a new revision, replace the open date, and leave everything settled as it is.
+        next.revision = task.revision + 1;
+        await saveTask(tx, next);
         if (open) {
           await tx.objectStore('occurrences').delete(open.id);
           await tx.objectStore('reminders').delete(open.id);
         }
+        const user = await requireUser(tx, actor);
         const settled = occurrences.filter((o) => o.status !== 'open');
-        const sequence = Math.max(0, ...settled.map((o) => o.sequence)) + 1;
-        let first: TaskOccurrence | null = { ...firstOccurrence(next), sequence };
-        if (next.recurrence?.kind === 'after-completion') first = makeOccurrence(next, next.recurrence.start, sequence);
-        // Never reopen a date that already has a finished record.
-        const taken = new Set(settled.map((o) => o.id));
-        while (first && taken.has(first.id)) {
-          const date: ISODate | null = next.recurrence?.kind === 'calendar' ? dateAfter(next.recurrence, first.scheduledDate!) : null;
-          first = date ? makeOccurrence(next, date, sequence) : null;
-        }
-        // A repeating task turned back into a one-off starts fresh under its own id.
-        if (!first && !next.recurrence && settled.length) first = { ...makeOccurrence(next, next.dueDate, sequence), id: `${taskId}@once-${sequence}` };
-        // If old dates pass over this one, begin with today or later.
-        if (first?.scheduledDate && next.recurrence?.kind === 'calendar' && settled.length) {
-          const today = todayFor(ctx, user);
-          if (first.scheduledDate < today) {
-            const date = dateAfter(next.recurrence, settled.some((o) => o.scheduledDate === today) ? today : previousDay(today));
-            first = date ? makeOccurrence(next, date, sequence) : null;
-          }
-        }
-        if (first) await putOccurrence(tx, next, first);
-        return next;
+        const date = next.recurrence ? openingDate(next.recurrence, settled, settlingDay(next, user, now()), user.timezone) : next.dueDate;
+        if (next.recurrence && !date) return { task: next, open: null };
+        const first = makeOccurrence(next, date, 1);
+        // Whoever had already taken the open date keeps it, unless this edit names someone.
+        if (open?.override?.assigneeId !== undefined && task.assigneeId === next.assigneeId) first.override = { assigneeId: open.override.assigneeId };
+        await openDate(tx, next, first);
+        return { task: next, open: first };
       });
     },
 
-    /** Finish an occurrence and pay for it once. Repeated or simultaneous calls change nothing further. */
-    complete(actor: Id, occurrenceId: Id): Promise<CompletionResult> {
+    /** Finish a date and pay for it once. Repeated or simultaneous calls change nothing further. */
+    complete(actor: Id, occurrenceId: Id, version?: number): Promise<CompletionResult> {
       return write(ctx, async (tx) => {
-        const { occ, task } = await loadOccurrence(tx, actor, occurrenceId);
-        const none = { changed: false, reward: { coins: 0, xp: 0 }, leveledTo: null, next: null };
-        if (occ.status === 'done') return none;
-        if (occ.status === 'skipped') throw new DomainError('conflict', 'That date was skipped. Reopen it first.');
-        if (task.deletedAt || task.archivedAt) throw new DomainError('conflict', 'Restore this task before finishing it.');
-        const assignee = occ.override?.assigneeId === undefined ? task.assigneeId : occ.override.assigneeId;
-        if (assignee && assignee !== actor) throw new DomainError('forbidden', 'This task is assigned to someone else.');
+        const found = await loadOccurrence(tx, actor, occurrenceId);
+        if (found.occ.status === 'done') return { changed: false, reward: { coins: 0, xp: 0 }, next: null };
+        if (found.occ.status === 'skipped') throw new DomainError('conflict', 'That date was skipped. Reopen it first.');
+        const { occ, task } = await loadOpen(tx, actor, occurrenceId, 'finish', version);
         const user = await requireUser(tx, actor);
-        const before = await walletIn(tx, actor);
+        occ.completions = await nextPayment(tx, occ.id);
         const next = await settle(tx, user, task, occ, 'done');
-        occ.completions += 1;
-        await tx.objectStore('occurrences').put(occ);
-        const reward = REWARDS[occ.override?.effort ?? task.effort];
+        const reward = REWARDS[occ.record!.effort];
         await tx.objectStore('ledger').add(ledgerEntry(ctx, {
           userId: actor, kind: 'task-reward', ...reward, occurrenceId: occ.id, key: `reward:${occ.id}:${occ.completions}`,
         }));
-        const level = levelFor(before.xp + reward.xp).level;
-        return { changed: true, reward: { ...reward }, leveledTo: level > levelFor(before.xp).level ? level : null, next };
+        return { changed: true, reward: { ...reward }, next };
       });
     },
 
     /**
-     * Reopen a finished or skipped occurrence. A finished one gives back exactly
-     * what it paid. Purchases stay, and the coin balance may dip below zero.
+     * Reopen a finished or skipped date. A finished one gives back exactly what
+     * it paid. Purchases stay, and the coin balance may dip below zero. Only
+     * the latest settled date of the current schedule can come back.
      */
     reopen(actor: Id, occurrenceId: Id): Promise<{ returned: { coins: number; xp: number } }> {
       return write(ctx, async (tx) => {
-        const { occ, task } = await loadOccurrence(tx, actor, occurrenceId);
+        const { occ, task, role } = await loadOccurrence(tx, actor, occurrenceId);
         if (occ.status === 'open') return { returned: { coins: 0, xp: 0 } };
-        if (occ.settledBy !== actor) await requireMember(tx, actor, occ.workspaceId, 'admin');
-        const successor = occ.successorId ? await tx.objectStore('occurrences').get(occ.successorId) : undefined;
-        if (successor && successor.status !== 'open') throw new DomainError('conflict', 'A later date is already finished. Reopen that one first.');
-        const others = await tx.objectStore('occurrences').index('byTask').getAll(task.id);
-        if (others.some((o) => o.status === 'open' && o.id !== successor?.id)) throw new DomainError('conflict', 'This task has a new schedule, so older dates stay finished.');
-        if (successor) {
-          await tx.objectStore('occurrences').delete(successor.id);
-          await tx.objectStore('reminders').delete(successor.id);
+        allow('reopen', actor, role, task, occ);
+        if (task.deletedAt || task.archivedAt) throw new DomainError('conflict', 'Restore this task first.');
+        if (occ.revision === 0) throw new DomainError('conflict', 'This was finished before Questkeep kept track of schedule changes, so it stays finished.');
+        if (occ.revision !== task.revision) throw new DomainError('conflict', 'This task has a new schedule, so older dates stay finished.');
+        const open = await openOf(tx, task.id);
+        if (occ.successorId ? open?.id !== occ.successorId : open) throw new DomainError('conflict', 'A later date is already finished. Reopen that one first.');
+        if (open) {
+          await tx.objectStore('occurrences').delete(open.id);
+          await tx.objectStore('reminders').delete(open.id);
         }
         let returned = { coins: 0, xp: 0 };
         if (occ.status === 'done') {
@@ -269,82 +299,89 @@ export function taskService(ctx: ServiceContext) {
             }));
           }
         }
-        Object.assign(occ, { status: 'open', settledAt: null, settledBy: null, successorId: null, titleWhenSettled: null } satisfies Partial<TaskOccurrence>);
-        await putOccurrence(tx, task, occ);
+        // A one-off takes its date from the task, which may have been edited since. So does a time whose zone changed.
+        if (!task.recurrence) Object.assign(occ, { scheduledDate: task.dueDate, dueDate: task.dueDate, dueTime: task.dueTime });
+        else if (occ.record && occ.record.timezone !== task.timezone) occ.dueTime = task.dueTime;
+        Object.assign(occ, { status: 'open', settledAt: null, settledBy: null, successorId: null, record: null, version: occ.version + 1 } satisfies Partial<TaskOccurrence>);
+        await tx.objectStore('occurrences').put(occ);
+        await syncReminder(ctx, tx, task, occ, true);
         return { returned };
       });
     },
 
     /** Pass over one date of a repeating task. No reward, and the series carries on. */
-    skip(actor: Id, occurrenceId: Id): Promise<TaskOccurrence | null> {
+    skip(actor: Id, occurrenceId: Id, version?: number): Promise<TaskOccurrence | null> {
       return write(ctx, async (tx) => {
-        const { occ, task } = await loadOccurrence(tx, actor, occurrenceId);
+        if ((await loadOccurrence(tx, actor, occurrenceId)).occ.status === 'skipped') return null;
+        const { occ, task } = await loadOpen(tx, actor, occurrenceId, 'finish', version);
         if (!task.recurrence) throw new DomainError('invalid', 'Only repeating tasks can be skipped.');
-        if (occ.status !== 'open') return null;
         return settle(tx, await requireUser(tx, actor), task, occ, 'skipped');
       });
     },
 
-    /** Move one occurrence. The series keeps its dates. */
+    /** Move one date. The series keeps its dates. */
     reschedule(actor: Id, occurrenceId: Id, date: ISODate | null, time?: ISOTime | null): Promise<void> {
       return write(ctx, async (tx) => {
-        const { occ, task } = await loadOccurrence(tx, actor, occurrenceId);
-        if (occ.status !== 'open') throw new DomainError('conflict', 'That date is already finished.');
+        const { occ, task } = await loadOpen(tx, actor, occurrenceId, 'edit');
         if (date !== null && !isDate(date)) throw new DomainError('invalid', 'Enter a valid date.');
+        if (time && !isTime(time)) throw new DomainError('invalid', 'Enter a valid time.');
         if (date === null && task.recurrence) throw new DomainError('invalid', 'A repeating task needs a date.');
         occ.dueDate = date;
         occ.dueTime = date ? (time === undefined ? occ.dueTime : time) : null;
         if (!task.recurrence) {
           occ.scheduledDate = date;
-          Object.assign(task, { dueDate: date, dueTime: occ.dueTime, updatedAt: now(), reminder: date || task.reminder?.type === 'exact' ? task.reminder : null });
-          await tx.objectStore('tasks').put(task);
+          Object.assign(task, { dueDate: date, dueTime: occ.dueTime, reminder: date || task.reminder?.type === 'exact' ? task.reminder : null });
+          await saveTask(tx, task);
         }
-        await putOccurrence(tx, task, occ);
+        await saveDate(tx, task, occ);
       });
     },
 
-    /** Take an unassigned shared task, or hand it back. */
+    /** Take an unassigned shared task, or hand one of yours back. For a repeating task this covers one date. */
     claim(actor: Id, occurrenceId: Id, take: boolean): Promise<void> {
       return write(ctx, async (tx) => {
-        const { occ, task } = await loadOccurrence(tx, actor, occurrenceId);
-        const current = occ.override?.assigneeId === undefined ? task.assigneeId : occ.override.assigneeId;
-        if (current && current !== actor) throw new DomainError('conflict', 'Someone else already took this one.');
-        occ.override = { ...occ.override, assigneeId: take ? actor : null };
-        await putOccurrence(tx, task, occ);
+        const { occ, task } = await loadOpen(tx, actor, occurrenceId, take ? 'claim' : 'release');
+        const assigneeId = take ? actor : null;
+        if (task.recurrence) occ.override = { ...occ.override, assigneeId };
+        else { task.assigneeId = assigneeId; await saveTask(tx, task); }
+        await saveDate(tx, task, occ);
       });
     },
 
     toggleSubtask(actor: Id, occurrenceId: Id, subtaskId: Id): Promise<void> {
       return write(ctx, async (tx) => {
-        const { occ } = await loadOccurrence(tx, actor, occurrenceId);
+        const { occ, task } = await loadOpen(tx, actor, occurrenceId, 'finish');
+        if (!(occ.override?.subtasks ?? task.subtasks).some((s) => s.id === subtaskId)) throw new DomainError('not-found', 'That step is no longer on this task.');
         occ.doneSubtasks = occ.doneSubtasks.includes(subtaskId) ? occ.doneSubtasks.filter((x) => x !== subtaskId) : [...occ.doneSubtasks, subtaskId];
+        // Steps are not part of any form, so checking one does not make an open editor out of date.
         await tx.objectStore('occurrences').put(occ);
       });
     },
 
+    /** Copy a task as it is on the open date, starting fresh. */
     duplicate(actor: Id, taskId: Id): Promise<Task> {
       return write(ctx, async (tx) => {
-        const task = await loadTask(tx, actor, taskId);
+        const { task } = await loadTask(tx, actor, taskId);
         const copy: Task = {
-          ...task, id: ctx.newId(), title: `${task.title} (copy)`, createdBy: actor, createdAt: now(), updatedAt: now(), archivedAt: null, deletedAt: null,
+          ...task, id: ctx.newId(), title: `${task.title.slice(0, 290)} (copy)`, version: 1, revision: 1, createdBy: actor, createdAt: now(), updatedAt: now(), archivedAt: null, deletedAt: null,
           subtasks: task.subtasks.map((s) => ({ ...s, id: ctx.newId() })),
         };
         await tx.objectStore('tasks').add(copy);
-        await putOccurrence(tx, copy, firstOccurrence(copy));
+        await openDate(tx, copy, firstOccurrence(copy));
         return copy;
       });
     },
 
-    /** Archive, delete, or bring back a task. Deleting hides it. Its history stays. */
+    /** Archive, delete, or bring back a task. Deleting hides it. Its history stays, and so does any snooze. */
     setState(actor: Id, taskId: Id, state: 'active' | 'archived' | 'deleted'): Promise<void> {
       return write(ctx, async (tx) => {
-        const task = await loadTask(tx, actor, taskId);
-        Object.assign(task, { archivedAt: state === 'archived' ? now() : null, deletedAt: state === 'deleted' ? now() : null, updatedAt: now() });
-        await tx.objectStore('tasks').put(task);
-        for (const occ of await tx.objectStore('occurrences').index('byTask').getAll(taskId)) if (occ.status === 'open') await syncReminder(tx, task, occ);
+        const { task, role } = await loadTask(tx, actor, taskId);
+        const open = await openOf(tx, taskId);
+        allow('edit', actor, role, task, open);
+        Object.assign(task, { archivedAt: state === 'archived' ? now() : null, deletedAt: state === 'deleted' ? now() : null });
+        await saveTask(tx, task);
+        if (open && state === 'active') await syncReminder(ctx, tx, task, open);
       });
     },
   };
 }
-
-const previousDay = (d: ISODate) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);

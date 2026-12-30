@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addUnits, dayOf, localParts, monthOf, toInstant, weekdayOf } from './dates.ts';
-import { calendarDates, describeRule, followingDate, previewDates, toRRules, validateRule, type CalendarRule, type CompletionRule } from './recurrence.ts';
+import { addDays, addUnits, dayOf, localParts, monthOf, toInstant, weekdayOf } from './dates.ts';
+import { calendarDates, describeRule, followingDate, previewDates, sameRule, toRRules, validateRule, WEEKDAYS, type CalendarRule, type CompletionRule } from './recurrence.ts';
 
 const cal = (r: Partial<CalendarRule> & Pick<CalendarRule, 'freq' | 'start'>): CalendarRule => ({ kind: 'calendar', interval: 1, shortMonth: 'last-day', end: { type: 'never' }, ...r });
 
@@ -26,7 +26,7 @@ describe('the schedules the brief asks for', () => {
   });
   it('follows up 14 days after the previous one is done', () => {
     const r: CompletionRule = { kind: 'after-completion', interval: 14, unit: 'day', start: '2027-01-04', end: { type: 'never' } };
-    expect(followingDate(r, { scheduled: '2027-01-04', on: '2027-01-09', how: 'done', settledCount: 1 })).toBe('2027-01-23');
+    expect(followingDate(r, { scheduled: '2027-01-04', on: '2027-01-09', how: 'done', position: 1 })).toBe('2027-01-23');
     expect(previewDates(r, 3)).toEqual(['2027-01-04', '2027-01-18', '2027-02-01']);
   });
 });
@@ -78,15 +78,15 @@ describe('ends', () => {
   it('stops after a count, counted from the start', () => {
     const r = cal({ freq: 'day', interval: 2, start: '2027-01-01', end: { type: 'count', count: 3 } });
     expect(previewDates(r)).toEqual(['2027-01-01', '2027-01-03', '2027-01-05']);
-    expect(followingDate(r, { scheduled: '2027-01-05', on: '2027-01-05', how: 'done', settledCount: 3 })).toBeNull();
+    expect(followingDate(r, { scheduled: '2027-01-05', on: '2027-01-05', how: 'done', position: 3 })).toBeNull();
   });
   it('includes the end date itself', () => {
     expect(previewDates(cal({ freq: 'week', start: '2027-01-04', weekdays: ['MO'], end: { type: 'until', date: '2027-01-18' } }))).toEqual(['2027-01-04', '2027-01-11', '2027-01-18']);
   });
   it('ends an after-completion series on its count', () => {
     const r: CompletionRule = { kind: 'after-completion', interval: 1, unit: 'month', start: '2027-01-31', end: { type: 'count', count: 2 } };
-    expect(followingDate(r, { scheduled: '2027-01-31', on: '2027-01-31', how: 'done', settledCount: 1 })).toBe('2027-02-28');
-    expect(followingDate(r, { scheduled: '2027-02-28', on: '2027-02-28', how: 'done', settledCount: 2 })).toBeNull();
+    expect(followingDate(r, { scheduled: '2027-01-31', on: '2027-01-31', how: 'done', position: 1 })).toBe('2027-02-28');
+    expect(followingDate(r, { scheduled: '2027-02-28', on: '2027-02-28', how: 'done', position: 2 })).toBeNull();
   });
   it('rejects rules that cannot produce a date', () => {
     expect(validateRule(cal({ freq: 'week', start: '2027-01-01', weekdays: [] }))).toMatch(/weekday/);
@@ -98,13 +98,13 @@ describe('ends', () => {
 describe('what comes next', () => {
   const mwf = cal({ freq: 'week', start: '2027-01-04', weekdays: ['MO', 'WE', 'FR'] });
   it('catches up through today when an overdue one is finished', () => {
-    expect(followingDate(mwf, { scheduled: '2027-01-04', on: '2027-01-08', how: 'done', settledCount: 1 })).toBe('2027-01-11');
+    expect(followingDate(mwf, { scheduled: '2027-01-04', on: '2027-01-08', how: 'done', position: 1 })).toBe('2027-01-11');
   });
   it('keeps the following date when finished early', () => {
-    expect(followingDate(mwf, { scheduled: '2027-01-08', on: '2027-01-06', how: 'done', settledCount: 1 })).toBe('2027-01-11');
+    expect(followingDate(mwf, { scheduled: '2027-01-08', on: '2027-01-06', how: 'done', position: 1 })).toBe('2027-01-11');
   });
   it('leaves today standing when an old one is skipped', () => {
-    expect(followingDate(mwf, { scheduled: '2027-01-04', on: '2027-01-08', how: 'skipped', settledCount: 1 })).toBe('2027-01-08');
+    expect(followingDate(mwf, { scheduled: '2027-01-04', on: '2027-01-08', how: 'skipped', position: 1 })).toBe('2027-01-08');
   });
 });
 
@@ -125,5 +125,40 @@ describe('daylight saving time', () => {
   it('gives the same dates in any time zone, because dates have no zone', () => {
     const r = cal({ freq: 'day', start: '2027-03-12' });
     expect(previewDates(r, 4)).toEqual(['2027-03-12', '2027-03-13', '2027-03-14', '2027-03-15']);
+  });
+});
+
+describe('expanding only the dates that are needed', () => {
+  /** Every date from the start, the slow way, to compare against. */
+  const slowly = (r: CalendarRule, from: string, through: string) => calendarDates(r, 5000, r.start, through).filter((d) => d >= from);
+  let seed = 11;
+  const roll = (n: number) => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed % n; };
+  const random = (): CalendarRule => {
+    const freq = (['day', 'week', 'month', 'year'] as const)[roll(4)]!;
+    const days = [1 + roll(31), [28, 29, 30, 31, -1, 5][roll(6)]!];
+    return {
+      kind: 'calendar', freq, interval: 1 + roll(5), shortMonth: roll(2) ? 'last-day' : 'skip', start: addDays('2024-01-31', roll(400)), end: roll(3) ? { type: 'never' } : { type: 'count', count: 1 + roll(40) },
+      ...(freq === 'week' ? { weekdays: WEEKDAYS.filter((_, i) => i === roll(7) || roll(3) === 0).concat('SU').filter((d, i, a) => a.indexOf(d) === i) } : {}),
+      ...(freq === 'month' || freq === 'year' ? { month: roll(2) ? { mode: 'dates' as const, days: [...new Set(days)] } : { mode: 'ordinal' as const, ordinal: ([1, 2, 3, 4, -1] as const)[roll(5)]!, day: (['MO', 'FR', 'weekday', 'weekend'] as const)[roll(4)]! } } : {}),
+    };
+  };
+  it('gives the same dates as expanding everything, for 400 random rules', () => {
+    for (let i = 0; i < 400; i++) {
+      const r = random(), from = addDays(r.start, roll(1500)), through = addDays(from, r.freq === 'day' ? 30 : 1500);
+      if (validateRule(r)) continue;
+      expect(calendarDates(r, 5000, from, through), JSON.stringify({ r, from })).toEqual(slowly(r, from, through));
+    }
+  });
+  it('is quick for a daily task that began long ago', () => {
+    const r: CalendarRule = { kind: 'calendar', freq: 'day', interval: 1, shortMonth: 'last-day', start: '1990-01-01', end: { type: 'never' } };
+    const t = performance.now();
+    for (let i = 0; i < 200; i++) calendarDates(r, 1, '2027-01-05');
+    expect(performance.now() - t).toBeLessThan(400);
+  });
+  it('treats two ways of writing one schedule as the same', () => {
+    const r: CalendarRule = { kind: 'calendar', freq: 'week', interval: 1, weekdays: ['TU', 'MO'], shortMonth: 'last-day', start: '2027-01-05', end: { type: 'never' } };
+    expect(sameRule(r, { ...r, weekdays: ['MO', 'TU'], shortMonth: 'skip', month: { mode: 'dates', days: [3] } })).toBe(true);
+    expect(sameRule(r, { ...r, interval: 2 })).toBe(false);
+    expect(sameRule(r, null)).toBe(false);
   });
 });

@@ -1,9 +1,9 @@
 import type { Tx } from '../data/db.ts';
-import { findItem, slotName, type CosmeticItem } from '../domain/catalog.ts';
+import { checkLook, findItem, slotName, type CosmeticItem } from '../domain/catalog.ts';
 import { DomainError } from '../domain/errors.ts';
 import { levelFor } from '../domain/rewards.ts';
 import type { Decoration, EquipSlot, Id, InventoryItem, Wallet } from '../domain/types.ts';
-import { ledgerEntry, requireUser, walletIn, write, type ServiceContext } from './context.ts';
+import { ledgerEntry, read, requireUser, walletIn, write, type ServiceContext } from './context.ts';
 
 export type Equipped = Partial<Record<EquipSlot, Id>>;
 
@@ -45,23 +45,23 @@ export function shopService(ctx: ServiceContext) {
   }
 
   return {
-    async belongings(actor: Id): Promise<Belongings> {
-      const { db } = ctx;
-      const [ledger, inventory, equipment, decorations] = await Promise.all([
-        db.getAllFromIndex('ledger', 'byUser', actor), db.getAllFromIndex('inventory', 'byUser', actor),
-        db.getAllFromIndex('equipment', 'byUser', actor), db.getAllFromIndex('decorations', 'byUser', actor),
+    belongings: (actor: Id): Promise<Belongings> => read(ctx, async (tx) => {
+      const [wallet, inventory, equipment, decorations] = await Promise.all([
+        walletIn(tx, actor), tx.objectStore('inventory').index('byUser').getAll(actor),
+        tx.objectStore('equipment').index('byUser').getAll(actor), tx.objectStore('decorations').index('byUser').getAll(actor),
       ]);
       return {
-        wallet: ledger.reduce((w, e) => ({ coins: w.coins + e.coins, xp: w.xp + e.xp }), { coins: 0, xp: 0 }),
+        wallet,
         inventory: inventory.sort((a, b) => b.acquiredAt - a.acquiredAt),
         equipped: Object.fromEntries(equipment.map((e) => [e.slot, e.itemId])),
         placed: decorations.map((d) => d.itemId),
       };
-    },
+    }),
 
     /**
      * Buy an item. The debit and the inventory record commit together or not at
-     * all. Sending the same request twice returns the first result.
+     * all. Sending the same request twice returns the first result. The same
+     * request id with a different choice is refused, not quietly answered.
      */
     buy(actor: Id, itemId: Id, requestId: Id, opts: { use?: boolean } = {}): Promise<{ replayed: boolean; wallet: Wallet }> {
       return write(ctx, async (tx) => {
@@ -70,13 +70,15 @@ export function shopService(ctx: ServiceContext) {
         const key = `purchase:${actor}:${itemId}`;
         const wallet = await walletIn(tx, actor);
         const earlier = await tx.objectStore('ledger').index('byKey').get(key);
-        if (earlier?.requestId === requestId) return { replayed: true, wallet };
+        const use = opts.use ?? false;
+        if (earlier?.requestId === requestId && (earlier.use ?? use) === use) return { replayed: true, wallet };
+        if (earlier?.requestId === requestId) throw new DomainError('conflict', `You already bought the ${item.name}. Change how you use it in your wardrobe.`);
         if (earlier || (await tx.objectStore('inventory').get(`${actor}:${itemId}`))) throw new DomainError('already-owned', `You already own the ${item.name}.`);
         if (levelFor(wallet.xp).level < item.minLevel) throw new DomainError('level-too-low', `The ${item.name} unlocks at level ${item.minLevel}.`);
         if (wallet.coins < item.price) throw new DomainError('insufficient-coins', `You need ${item.price - wallet.coins} more coins for the ${item.name}.`);
-        await tx.objectStore('ledger').add(ledgerEntry(ctx, { userId: actor, kind: 'purchase', coins: -item.price, xp: 0, itemId, requestId, key }));
+        await tx.objectStore('ledger').add(ledgerEntry(ctx, { userId: actor, kind: 'purchase', coins: -item.price, xp: 0, itemId, requestId, use, key }));
         await tx.objectStore('inventory').add({ id: `${actor}:${itemId}`, userId: actor, itemId, acquiredAt: ctx.clock.now(), nickname: null });
-        if (opts.use) {
+        if (use) {
           if (item.slot) await wear(tx, actor, itemId, item.slot);
           else await place(tx, actor, itemId);
         }
@@ -90,6 +92,8 @@ export function shopService(ctx: ServiceContext) {
     /** Swap the whole outfit in one step. */
     wearLook(actor: Id, items: Partial<Record<EquipSlot, Id | null>>): Promise<void> {
       return write(ctx, async (tx) => {
+        const problem = checkLook(Object.fromEntries(Object.entries(items).filter(([, id]) => id)));
+        if (problem) throw new DomainError('invalid', problem);
         const store = tx.objectStore('equipment');
         for (const e of await store.index('byUser').getAll(actor)) await store.delete(e.id);
         for (const [slot, itemId] of Object.entries(items)) if (itemId) await wear(tx, actor, itemId, slot as EquipSlot);
