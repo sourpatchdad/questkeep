@@ -1,0 +1,47 @@
+{
+  "components": {
+    "schemas": {
+      "Version": {
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "Version",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "",
+    "title": "Questkeep",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/version": {
+      "get": {
+        "operationId": "questkeep_api_version",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Version"
+      }
+    }
+  },
+  "servers": []
+}
