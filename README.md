@@ -74,6 +74,6 @@ Questkeep's own code and art are under the [MIT License](LICENSE). The fonts and
 - [Decisions and why](docs/DECISIONS.md)
 - [Art, provenance, and licenses](docs/ART.md)
 - [What the prototype proves and what to build next](docs/PRODUCT.md)
-- [Plan for the next stage](docs/NEXT-STAGE.md)
+- [Household alpha: the design for accounts and a server, not built yet](docs/HOUSEHOLD-ALPHA.md)
 - [Changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md), and [security](SECURITY.md)
 - [Screenshots](docs/screenshots)
