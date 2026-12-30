@@ -41,7 +41,7 @@ Open http://localhost:5181. Each port keeps its own data.
 | `npx playwright install chromium` | One-time browser download for the next command |
 | `npm run test:e2e` | The main flows in Chromium at 1440 by 900 and 390 by 844. [Contributing](CONTRIBUTING.md) covers Firefox and WebKit |
 
-Results on December 30, 2026: typecheck clean, 346 of 346 unit and integration tests passed, 160 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium and Firefox on Windows 11, and in WebKit on Linux. No test needs a secret or a network service.
+Results on December 30, 2026: typecheck clean, 352 of 352 unit and integration tests passed, 160 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium and Firefox on Windows 11, and in WebKit on Linux. No test needs a secret or a network service.
 
 The browser tests also run axe on every page in both themes, drive the core loop from the keyboard, hold the scene still under reduced motion, and check seven widths from 320 to 1440 pixels at normal and double text size.
 
