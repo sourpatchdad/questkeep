@@ -383,7 +383,10 @@ A reminder's `fire at` is worked out when a task changes, exactly as now. The wo
 
 1. Find reminders whose time has come, checking again that the task is open and the person is still a member. Add one `push_send` row per device.
 2. Take a few waiting rows with `FOR UPDATE SKIP LOCKED`, and lease them for a minute.
-3. Send, then record the result.
+3. Just before each send, first try or later one, check again. The task is still open, the reminder has not been dismissed or moved, and the device still belongs to a signed-in member whom the reminder is for. A row that fails is canceled and never sent.
+4. Send, then record the result.
+
+Finishing, skipping, deleting, or reassigning a task cancels its waiting rows in the same transaction. So does dismissing or snoozing the reminder, leaving the space, or signing out on that device. The check in step 3 is there for anything that path misses. A task that changes in the instant between the check and the send can still notify once.
 
 A failure is tried again after 1, 2, 4, then 8 minutes. A device the push service reports as gone is removed. A reminder more than 24 hours late, after an outage for example, appears in the app without a push. The list inside the app never depends on push.
 
@@ -606,6 +609,7 @@ The first install for real use comes after this phase, if approved, with backups
 - With the app closed, a reminder reaches an iPhone and an Android phone within a minute of its time, in 19 of 20 tries over two days.
 - By default, neither the lock screen nor the payload holds a task name, space, or person.
 - A reminder goes to whoever holds the task now. Finishing it first means no notification.
+- A notification waiting for another try is canceled when its task is finished or handed over, or its reminder dismissed. The former holder's device receives nothing.
 - Stopping the worker for an hour and starting it again sends each missed reminder once.
 - Signing out stops notifications on that device.
 - Someone who has not done it before can install and turn on notifications from the written steps alone.
