@@ -4,7 +4,9 @@ import { upgradeFrom1 } from '../data/upgrade.ts';
 import type { Stores } from '../data/db.ts';
 import { parseQuickAdd } from '../domain/quickAdd.ts';
 import type { CalendarRule } from '../domain/recurrence.ts';
+import { refusal } from '../domain/permissions.ts';
 import type { Reminder, TaskDraft } from '../domain/types.ts';
+import { historyRows } from '../domain/views.ts';
 import { checkStores } from './backupCheck.ts';
 import { emptyDraft } from './tasks.ts';
 import { kit, ZONE, type Kit } from './testKit.ts';
@@ -120,6 +122,15 @@ describe('people coming and going', () => {
     const t = await k.s.tasks.create('robin', home, draft({ recurrence: daily(), dueDate: '2027-01-05' }));
     await k.s.tasks.claim('sam', (await openOf(t.id)).id, true);
     await expect(k.s.tasks.setState('jo', t.id, 'deleted')).rejects.toMatchObject({ code: 'forbidden' });
+  });
+  it('says the same on a finished date as the service does', async () => {
+    const t = await k.s.tasks.create('robin', home, draft({ recurrence: daily(), dueDate: '2027-01-05' }));
+    await k.s.tasks.complete('jo', (await openOf(t.id)).id);
+    const whole = async (who: string) => refusal('edit', historyRows(await k.s.tasks.space(who, home), '2027-01-05').find((r) => r.task.id === t.id)!.whole);
+    expect(await whole('jo')).toBeNull();
+    await k.s.tasks.claim('sam', (await openOf(t.id)).id, true);
+    expect(await whole('jo')).not.toBeNull();
+    expect(await whole('sam')).toBeNull();
   });
 });
 

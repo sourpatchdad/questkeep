@@ -74,7 +74,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
   const cannot = start.task?.archivedAt ? 'Restore this task to change it.' : single ? refusal('edit', start.row!.standing) : whole;
   const d = single ? one : series;
   const set = (patch: Partial<TaskDraft>) => { setError(null); (single ? setOne : setSeries)({ ...d, ...patch } as TaskDraft); };
-  const dirty = JSON.stringify([series, one, tags]) !== JSON.stringify([start.series, start.one, { series: start.series.tags.join(', '), one: (start.one?.tags ?? []).join(', ') }]) || !!step.trim();
+  const dirty = JSON.stringify([series, one, tags]) !== JSON.stringify([start.series, start.one, { series: start.series.tags.join(', '), one: (start.one?.tags ?? []).join(', ') }]) || !!step.trim() || (target.kind === 'new' && !!target.only);
   // Only the Discard button discards, so pressing Escape twice loses nothing.
   const close = () => (dirty ? setLeaving(true) : onClose());
   const other = single ? JSON.stringify([series, tags.series]) !== JSON.stringify([start.series, start.series.tags.join(', ')]) : JSON.stringify([one, tags.one]) !== JSON.stringify([start.one, (start.one?.tags ?? []).join(', ')]);

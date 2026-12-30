@@ -33,7 +33,7 @@ interface AppValue extends AppData {
 }
 
 /** What the editor should open. A draft handed over from quick add says when it was saved, so its text can stay put until then. */
-export type EditTarget = ({ kind: 'row'; key: Id } | { kind: 'task'; taskId: Id } | { kind: 'new'; draft?: Partial<TaskDraft>; onSaved?: () => void }) & { spaceId?: Id };
+export type EditTarget = ({ kind: 'row'; key: Id } | { kind: 'task'; taskId: Id } | { kind: 'new'; draft?: Partial<TaskDraft>; onSaved?: () => void; /** The draft is the only copy of what someone typed, so closing asks first. */ only?: boolean }) & { spaceId?: Id };
 
 const Ctx = createContext<AppValue | null>(null);
 export const useApp = (): AppValue => {

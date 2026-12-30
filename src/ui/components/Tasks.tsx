@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { addDays, daysBetween, formatShort, formatTime, formatWithYear, relativeDay, weekdayOf } from '../../domain/dates.ts';
 import { refusal } from '../../domain/permissions.ts';
 import { parseQuickAdd } from '../../domain/quickAdd.ts';
@@ -163,8 +164,8 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
   const [text, setText] = useState('');
   const [literal, setLiteral] = useState(false);
   const [saving, setSaving] = useState(false);
-  // What the box shows while it is being saved. Typing starts the next task and lets go of it.
-  const sent = useRef<{ text: string } | null>(null);
+  // Set while the box shows a task that is being saved. Typing starts the next task and lets go of it.
+  const sent = useRef<object | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const hintId = useId();
   const read = useMemo(() => parseQuickAdd(text, today), [text, today]);
@@ -186,33 +187,40 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
     return () => removeEventListener('keydown', key);
   }, []);
 
-  const clear = () => { setText(''); setLiteral(false); };
-  const type = (value: string) => {
-    const held = sent.current;
-    if (held) {
-      if (held.text.startsWith(value)) return;
-      sent.current = null;
-      setSaving(false);
-      setLiteral(false);
-      if (value.startsWith(held.text)) value = value.slice(held.text.length);
-    }
-    setText(value);
-  };
+  const clear = useCallback(() => { setText(''); setLiteral(false); }, []);
+  const letGo = useCallback(() => {
+    if (!sent.current) return;
+    sent.current = null;
+    flushSync(() => { setSaving(false); clear(); });
+  }, [clear]);
+  useEffect(() => {
+    const box = input.current!;
+    // This runs before the browser changes the box, so what is typed or pasted lands in an empty one wherever the cursor was.
+    const before = (e: InputEvent) => {
+      if (!sent.current || e.inputType === 'insertLineBreak') return;
+      if (e.inputType.startsWith('insert')) letGo(); else e.preventDefault();
+    };
+    // An input method must find the box empty before it starts to compose. 229 is the key code it sends.
+    const compose = (e: KeyboardEvent) => { if (e.keyCode === 229) letGo(); };
+    box.addEventListener('beforeinput', before);
+    box.addEventListener('keydown', compose);
+    return () => { box.removeEventListener('beforeinput', before); box.removeEventListener('keydown', compose); };
+  }, [letGo]);
   const submit = async () => {
     if (!text.trim() || sent.current) return;
     // The text stays until the task is stored. A failed save leaves it ready to try again.
-    const mine = { text };
+    const mine = {};
     sent.current = mine;
     setSaving(true);
     const saved = await attempt(() => s.tasks.create(me, space.space.id, draft));
     const here = sent.current === mine && !!input.current;
-    if (here) { sent.current = null; setSaving(false); }
+    // The box empties before the next key can reach it. Otherwise a fast second Enter would add the task again.
+    if (here) { flushSync(() => { setSaving(false); if (saved) clear(); }); sent.current = null; }
     if (!saved) {
       // The box is gone or holds the next task, so hand the text back another way.
-      if (!here) toast(`“${draft.title}” was not added.`, { tone: 'error', stay: true, action: { label: 'Open it', run: () => { setSpace(space.space.id); edit({ kind: 'new', draft, spaceId: space.space.id }); } } });
+      if (!here) toast(`“${draft.title}” was not added.`, { tone: 'error', stay: true, action: { label: 'Open it', run: () => { setSpace(space.space.id); edit({ kind: 'new', draft, only: true, spaceId: space.space.id }); } } });
       return;
     }
-    if (here) clear();
     const date = draft.recurrence ? previewDates(draft.recurrence, 1)[0] : draft.dueDate;
     if ((date ?? null) !== (defaults.dueDate ?? null)) toast(date ? `Added for ${relativeDay(date, today) === 'Today' ? 'today' : formatShort(date, today)}.` : 'Added to your inbox.');
   };
@@ -221,7 +229,7 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
     <form className="quick" aria-busy={saving} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <div className="quick-line">
         <Icon name="plus" />
-        <input ref={input} value={text} onChange={(e) => type(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && !sent.current) { clear(); input.current?.blur(); } }} placeholder={`Add a task ${where}`} aria-label={`Add a task ${where}`} aria-describedby={text ? hintId : undefined} maxLength={400} enterKeyHint="done" autoComplete="off" />
+        <input ref={input} value={text} onChange={(e) => { sent.current = null; setSaving(false); setText(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Escape' && !sent.current) { clear(); input.current?.blur(); } }} placeholder={`Add a task ${where}`} aria-label={`Add a task ${where}`} aria-describedby={text ? hintId : undefined} maxLength={400} enterKeyHint="done" autoComplete="off" />
         {text.trim() && <><button type="button" className="button quiet quick-details" aria-label="Add details" onClick={() => { if (!sent.current) edit({ kind: 'new', draft, onSaved: clear }); }}><Icon name="settings" size={18} /><span>Details</span></button><button type="submit" className="button primary">Add</button></>}
       </div>
       {text.trim() && (
