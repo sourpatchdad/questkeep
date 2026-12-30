@@ -1,10 +1,10 @@
 import type { Tx } from '../data/db.ts';
 import { isDate, isTime, isZone, type ISODate, type ISOTime } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
-import { refusal, type TaskAction } from '../domain/permissions.ts';
+import { holderOf, refusal, type TaskAction } from '../domain/permissions.ts';
 import { sameRule, validateRule } from '../domain/recurrence.ts';
 import { REWARDS } from '../domain/rewards.ts';
-import { assigneeOf, firstOccurrence, makeOccurrence, nextOccurrence, openingDate, settlingDay } from '../domain/schedule.ts';
+import { assigneeOf, copyOccurrence, firstOccurrence, makeOccurrence, nextOccurrence, openingDate, settlingDay } from '../domain/schedule.ts';
 import type { Id, OccurrenceOverride, Role, Task, TaskDraft, TaskOccurrence, User } from '../domain/types.ts';
 import type { Member, SpaceSnapshot } from '../domain/views.ts';
 import { ledgerEntry, read, requireMember, requireUser, write, type ServiceContext } from './context.ts';
@@ -24,13 +24,22 @@ export const emptyDraft = (timezone: string): TaskDraft => ({
 
 const OVERRIDABLE = ['title', 'notes', 'priority', 'tags', 'effort', 'assigneeId', 'subtasks'] as const;
 
+/** The most a form may save. What a backup may hold is set far higher, so anything saved can always be restored. */
+export const DRAFT = { title: 300, notes: 10_000, steps: 200, step: 500, tags: 12, tag: 60 };
+
 /** Clean up and check a draft. Throws with a message a person can act on. */
 export function checkDraft(d: TaskDraft): TaskDraft {
   const bad = (message: string): never => { throw new DomainError('invalid', message); };
   const title = d.title.trim().replace(/\s+/g, ' ');
   if (!title) bad('Give the task a name.');
-  if (title.length > 300) bad('Keep the task name under 300 characters.');
-  if (d.notes.length > 10_000) bad('Keep notes under 10,000 characters.');
+  if (title.length > DRAFT.title) bad('Keep the task name to 300 characters.');
+  if (d.notes.length > DRAFT.notes) bad('Keep notes to 10,000 characters.');
+  const subtasks = d.subtasks.map((s) => ({ id: s.id, title: s.title.trim() })).filter((s) => s.title);
+  if (subtasks.length > DRAFT.steps) bad('Keep a task to 200 steps.');
+  if (subtasks.some((s) => s.title.length > DRAFT.step)) bad('Keep each step to 500 characters.');
+  const tags = [...new Set(d.tags.map((t) => t.trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-')).filter(Boolean))];
+  if (tags.length > DRAFT.tags) bad('Keep a task to 12 tags.');
+  if (tags.some((t) => t.length > DRAFT.tag)) bad('Keep each tag to 60 characters.');
   if (!isZone(d.timezone)) bad('Choose a valid time zone.');
   if (d.dueDate && !isDate(d.dueDate)) bad('Enter a valid date.');
   if (d.dueTime && !isTime(d.dueTime)) bad('Enter a valid time.');
@@ -48,9 +57,7 @@ export function checkDraft(d: TaskDraft): TaskDraft {
   if (r?.type === 'before' && (!Number.isInteger(r.minutes) || r.minutes < 1 || r.minutes > 60 * 24 * 60)) bad('Set the reminder between 1 minute and 60 days before.');
   return {
     title, notes: d.notes.trim(), listId: d.listId, dueDate: dated, dueTime: dated ? d.dueTime : null, timezone: d.timezone,
-    reminder: r, priority: d.priority, effort: d.effort, assigneeId: d.assigneeId, recurrence: d.recurrence,
-    tags: [...new Set(d.tags.map((t) => t.trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-')).filter(Boolean))].slice(0, 12),
-    subtasks: d.subtasks.map((s) => ({ id: s.id, title: s.title.trim() })).filter((s) => s.title),
+    reminder: r, priority: d.priority, effort: d.effort, assigneeId: d.assigneeId, recurrence: d.recurrence, tags, subtasks,
   };
 }
 
@@ -74,8 +81,9 @@ export function taskService(ctx: ServiceContext) {
   const openOf = async (tx: Tx, taskId: Id): Promise<TaskOccurrence | undefined> =>
     (await tx.objectStore('occurrences').index('byTask').getAll(taskId)).find((o) => o.status === 'open');
 
-  function allow(action: TaskAction, actor: Id, role: Role, task: Task, occ: TaskOccurrence | undefined): void {
-    const no = refusal(action, { me: actor, role, assigneeId: occ ? assigneeOf(task, occ) : task.assigneeId, createdBy: task.createdBy, settledBy: occ?.settledBy });
+  function allow(action: TaskAction, actor: Id, role: Role, task: Task, occ: TaskOccurrence | undefined, whole = false): void {
+    const held = occ ? assigneeOf(task, occ) : task.assigneeId;
+    const no = refusal(action, { me: actor, role, assigneeId: whole ? holderOf(task, held) : held, createdBy: task.createdBy, settledBy: occ?.settledBy });
     if (no) throw new DomainError(action === 'claim' ? 'conflict' : 'forbidden', no);
   }
 
@@ -199,9 +207,10 @@ export function taskService(ctx: ServiceContext) {
         const open = occurrences.find((o) => o.status === 'open');
         if (expect && expect.task !== task.version) throw stale();
         if (expect?.occurrence && (expect.occurrence.id !== open?.id || expect.occurrence.version !== open.version)) throw stale();
-        allow('edit', actor, role, task, open);
+        const justOne = scope === 'one' && !!task.recurrence;
+        allow('edit', actor, role, task, open, !justOne);
 
-        if (scope === 'one' && task.recurrence) {
+        if (justOne) {
           if (!open) throw new DomainError('conflict', 'That date is already finished.');
           const d = checkDraft({ ...input, recurrence: null, reminder: null });
           if (!d.dueDate) throw new DomainError('invalid', 'A repeating task needs a date.');
@@ -302,9 +311,17 @@ export function taskService(ctx: ServiceContext) {
         // A one-off takes its date from the task, which may have been edited since. So does a time whose zone changed.
         if (!task.recurrence) Object.assign(occ, { scheduledDate: task.dueDate, dueDate: task.dueDate, dueTime: task.dueTime });
         else if (occ.record && occ.record.timezone !== task.timezone) occ.dueTime = task.dueTime;
+        // The assignee may have left the space since, and a one-off keeps its assignee on the task.
+        const who = assigneeOf(task, occ), claim = occ.override?.assigneeId;
+        const free = !who || !(await tx.objectStore('memberships').get(`${task.workspaceId}:${who}`));
+        if (claim !== undefined && (free || !task.recurrence)) {
+          const { assigneeId: _, ...rest } = occ.override!;
+          occ.override = task.recurrence ? { ...rest, assigneeId: null } : Object.keys(rest).length ? rest : null;
+          if (!task.recurrence) { task.assigneeId = free ? null : who; await saveTask(tx, task); }
+        }
         Object.assign(occ, { status: 'open', settledAt: null, settledBy: null, successorId: null, record: null, version: occ.version + 1 } satisfies Partial<TaskOccurrence>);
         await tx.objectStore('occurrences').put(occ);
-        await syncReminder(ctx, tx, task, occ, true);
+        await syncReminder(ctx, tx, task, occ, { reopened: true });
         return { returned };
       });
     },
@@ -358,16 +375,17 @@ export function taskService(ctx: ServiceContext) {
       });
     },
 
-    /** Copy a task as it is on the open date, starting fresh. */
+    /** Copy a task, starting fresh. */
     duplicate(actor: Id, taskId: Id): Promise<Task> {
       return write(ctx, async (tx) => {
         const { task } = await loadTask(tx, actor, taskId);
+        const user = await requireUser(tx, actor);
         const copy: Task = {
           ...task, id: ctx.newId(), title: `${task.title.slice(0, 290)} (copy)`, version: 1, revision: 1, createdBy: actor, createdAt: now(), updatedAt: now(), archivedAt: null, deletedAt: null,
           subtasks: task.subtasks.map((s) => ({ ...s, id: ctx.newId() })),
         };
         await tx.objectStore('tasks').add(copy);
-        await openDate(tx, copy, firstOccurrence(copy));
+        await openDate(tx, copy, copyOccurrence(copy, settlingDay(copy, user, now())));
         return copy;
       });
     },
@@ -377,7 +395,7 @@ export function taskService(ctx: ServiceContext) {
       return write(ctx, async (tx) => {
         const { task, role } = await loadTask(tx, actor, taskId);
         const open = await openOf(tx, taskId);
-        allow('edit', actor, role, task, open);
+        allow('edit', actor, role, task, open, true);
         Object.assign(task, { archivedAt: state === 'archived' ? now() : null, deletedAt: state === 'deleted' ? now() : null });
         await saveTask(tx, task);
         if (open && state === 'active') await syncReminder(ctx, tx, task, open);

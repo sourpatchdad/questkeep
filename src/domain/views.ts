@@ -1,5 +1,5 @@
 import { addDays, localParts, type ISODate, type ISOTime } from './dates.ts';
-import { refusal, type Standing } from './permissions.ts';
+import { holderOf, refusal, type Standing } from './permissions.ts';
 import { calendarDates } from './recurrence.ts';
 import { assigneeOf, dueFor, missedSince } from './schedule.ts';
 import type { Id, Membership, Role, Task, TaskList, TaskOccurrence, Workspace } from './types.ts';
@@ -37,6 +37,8 @@ export interface TaskRow {
   missed: number;
   /** Who this person is to this date, for asking `refusal` what they may do. */
   standing: Standing;
+  /** The same, for changes to the whole task and not only this date. */
+  whole: Standing;
   /** Why this person cannot check it off, or null when they can. */
   locked: string | null;
   /** For a settled date, why this person cannot reopen it, or null when they can try. */
@@ -50,12 +52,13 @@ export function toRow(s: SpaceSnapshot, task: Task, occ: TaskOccurrence, today: 
   const due = dueFor(s.zone, o.timezone, occ.dueDate, occ.dueTime);
   const assigneeId = occ.record ? occ.record.assigneeId : assigneeOf(task, occ);
   const standing: Standing = { me: s.me.userId, role: s.me.role, assigneeId, createdBy: task.createdBy, settledBy: occ.settledBy };
+  const whole: Standing = { ...standing, assigneeId: open ? holderOf(task, assigneeId) : task.assigneeId };
   const list = s.lists.find((l) => l.id === o.listId) ?? null;
   const overdue = open && !!due && due.date < today;
   return {
     key: occ.id, occ, task,
     title: o.title, notes: o.notes, priority: o.priority, tags: o.tags, effort: o.effort, subtasks: o.subtasks,
-    assigneeId, list, due, overdue, standing,
+    assigneeId, list, due, overdue, standing, whole,
     listName: list?.name ?? occ.record?.listName ?? null,
     sealed: open ? null : refusal('reopen', standing) ?? (occ.revision === 0 ? 'From before schedule changes were recorded.' : occ.revision !== task.revision ? 'From an earlier schedule.' : null),
     missed: overdue ? missedSince(task, occ, today, s.zone) : 0,

@@ -34,9 +34,10 @@ async function recipient(tx: Tx, task: Task, occ: TaskOccurrence): Promise<User 
 /**
  * Bring one date's reminder in line with its task. When it would still go to
  * the same person at the same moment, the stored one stays as it is, with its
- * snooze, dismissal, and delivery intact.
+ * snooze, dismissal, and delivery intact. With `keepRung`, so does one that
+ * already rang, whatever its new moment would have been.
  */
-export async function syncReminder(ctx: ServiceContext, tx: Tx, task: Task, occ: TaskOccurrence, reopened = false): Promise<void> {
+export async function syncReminder(ctx: ServiceContext, tx: Tx, task: Task, occ: TaskOccurrence, { reopened = false, keepRung = false } = {}): Promise<void> {
   const store = tx.objectStore('reminders');
   const who = occ.status === 'open' && task.reminder ? await recipient(tx, task, occ) : null;
   const want = who && makeReminder(task, occ, who);
@@ -44,6 +45,7 @@ export async function syncReminder(ctx: ServiceContext, tx: Tx, task: Task, occ:
   const had = await store.get(occ.id);
   if (had && had.dueAt === want.dueAt && had.userId === want.userId) return;
   const now = ctx.clock.now();
+  if (keepRung && had && had.userId === want.userId && had.dueAt <= now) { await store.put({ ...had, dueAt: want.dueAt }); return; }
   // One whose moment has long passed stays quiet instead of firing late.
   if (want.dueAt < now - 24 * 60 * MINUTE) want.status = 'dismissed';
   // Undoing a finished task brings its reminder back to the list without a second pop-up.

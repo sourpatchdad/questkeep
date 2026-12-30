@@ -23,7 +23,7 @@ type Reminder1 = Omit<Reminder, 'dueAt' | 'attempts' | 'holdUntil'>;
 export function upgradeFrom1(from: Stores): Stores {
   const users = new Map((from.users as User[]).map((u) => [u.id, u]));
   const lists = new Map((from.lists as TaskList[]).map((l) => [l.id, l]));
-  const members = from.memberships as Membership[];
+  const members = from.memberships as Membership[], inSpace = new Set(members.map((m) => `${m.workspaceId}:${m.userId}`));
   const byTask = new Map<Id, Occurrence1[]>();
   for (const o of from.occurrences as Occurrence1[]) if (!byTask.get(o.taskId)?.push(o)) byTask.set(o.taskId, [o]);
   const tasks: Task[] = [];
@@ -35,18 +35,23 @@ export function upgradeFrom1(from: Stores): Stores {
     const open = mine.find((o) => o.status === 'open');
     const current = currentChain(old, mine, open, users);
     const known = new Set(current);
+    const still = (who: Id | null) => (who && inSpace.has(`${old.workspaceId}:${who}`) ? who : null);
     const task: Task = { ...old, version: 1, revision: mine.every((o) => o.status === 'open' || known.has(o)) ? 1 : 2 };
     // Taking on a one-off used to be stored as a one-date change. It now sets the task's assignee.
     const claimed = !task.recurrence && open?.override?.assigneeId !== undefined;
-    if (claimed) task.assigneeId = open!.override!.assigneeId!;
+    task.assigneeId = still(claimed ? open!.override!.assigneeId! : old.assigneeId);
+    // The first version counted "after 10 times" by this number, so an unbroken line of dates keeps its count.
+    const last = open && unbroken(mine, open) ? open.sequence : current.length + 1;
     tasks.push(task);
     for (const o of mine) {
       const { sequence, titleWhenSettled, ...keep } = o;
       const at = o.status === 'open' ? current.length : current.indexOf(o);
+      const place = open ? last - current.length + at : at + 1;
       const v = { ...o.override };
       if (claimed && o === open) delete v.assigneeId;
+      else if (o === open && v.assigneeId) v.assigneeId = still(v.assigneeId);
       occurrences.push({
-        ...keep, version: 1, revision: at < 0 ? 0 : task.revision, position: at < 0 ? sequence : at + 1,
+        ...keep, version: 1, revision: at < 0 ? 0 : task.revision, position: at < 0 ? sequence : place,
         override: Object.keys(v).length ? v : null,
         record: o.status === 'open' ? null : {
           title: titleWhenSettled ?? v.title ?? old.title, notes: v.notes ?? old.notes, priority: v.priority ?? old.priority, tags: v.tags ?? old.tags, effort: v.effort ?? old.effort,
@@ -65,9 +70,9 @@ export function upgradeFrom1(from: Stores): Stores {
     const who = task && occ && users.get(recipientOf(task, occ, members.filter((m) => m.workspaceId === task.workspaceId)) ?? '');
     const want = who && makeReminder(task, occ, who);
     if (!want) return [];
-    // A stored time later than the task calls for is a snooze. An earlier one was out of date.
-    if (r.userId !== want.userId || r.fireAt < want.dueAt) return [want];
-    return [{ ...want, fireAt: r.fireAt, status: r.status, deliveredAt: r.deliveredAt }];
+    if (r.userId !== want.userId) return [want];
+    // A stored time later than the task calls for is a snooze. An earlier one was out of date, but one already seen stays seen.
+    return [{ ...want, fireAt: Math.max(r.fireAt, want.dueAt), status: r.status, deliveredAt: r.deliveredAt }];
   });
 
   return {
@@ -75,6 +80,12 @@ export function upgradeFrom1(from: Stores): Stores {
     ledger: (from.ledger as RewardLedgerEntry[]).map((e) => ({ ...e, use: null })),
     meta: (from.meta as Meta[]).map((m) => ({ ...m, schema: 2 })),
   };
+}
+
+/** True when every date is linked to the next, from the first one to the open one. */
+function unbroken(all: Occurrence1[], open: Occurrence1): boolean {
+  const line = [...all].sort((a, b) => a.sequence - b.sequence);
+  return line.at(-1) === open && line.every((o, i) => o.sequence === i + 1 && (o === open || o.successorId === line[i + 1]!.id));
 }
 
 /** Settled dates that provably belong to the task's present schedule, oldest first. */

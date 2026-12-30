@@ -23,6 +23,8 @@ const text = (max: number, min = 0): Check => (v) => (typeof v === 'string' && v
 const id = text(200, 1);
 const whole = (min: number, max: number): Check => (v) => (Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max ? null : `needs a whole number from ${min} to ${max}`);
 const moment = whole(0, 8_640_000_000_000_000);
+/** When a reminder rings. A year typed as 0027 is a real date, long before the first moment above. */
+const ringing = whole(-8_640_000_000_000_000, 8_640_000_000_000_000);
 const flag: Check = (v) => (typeof v === 'boolean' ? null : 'needs true or false');
 const one = (...allowed: readonly unknown[]): Check => (v) => (allowed.includes(v) ? null : 'has a value this version does not know');
 const like = (ok: (v: string) => boolean, what: string): Check => (v) => (typeof v === 'string' && ok(v) ? null : `needs ${what}`);
@@ -54,8 +56,9 @@ const rule = also(either('kind', {
   'after-completion': shape({ interval: whole(1, 999), unit, start: date, end }),
 }), (v) => (validateRule(v as RecurrenceRule) ? 'names no usable schedule' : null));
 const reminderSpec = either('type', { 'at-due': shape({}), before: shape({ minutes: whole(1, 86_400) }), exact: shape({ date, time }) });
-const steps = list(shape({ id, title: text(1000, 1) }), 500);
-const content = { title: text(300, 1), notes: text(10_000), priority: one(0, 1, 2, 3), tags: list(text(400, 1), 12), effort: one(...Object.keys(REWARDS)), assigneeId: maybe(id), subtasks: steps };
+// Wider than any form allows, because the first version set no limit on some of these.
+const steps = list(shape({ id, title: text(100_000, 1) }), 10_000);
+const content = { title: text(1000, 1), notes: text(10_000), priority: one(0, 1, 2, 3), tags: list(text(100_000, 1), 12), effort: one(...Object.keys(REWARDS)), assigneeId: maybe(id), subtasks: steps };
 const wornItems = shape({}, Object.fromEntries(SLOTS.map((s) => [s.id, maybe(id)])));
 
 const ROWS: Record<StoreName, Check> = {
@@ -70,10 +73,10 @@ const ROWS: Record<StoreName, Check> = {
   }),
   occurrences: shape({
     id, taskId: id, workspaceId: id, revision: whole(0, 1e9), position: whole(1, 1e9), version: whole(1, 1e9), scheduledDate: maybe(date), dueDate: maybe(date), dueTime: maybe(time),
-    status: one('open', 'done', 'skipped'), override: maybe(shape({}, content)), doneSubtasks: list(id, 500), settledAt: maybe(moment), settledBy: maybe(id), completions: whole(0, 1e9), successorId: maybe(id),
+    status: one('open', 'done', 'skipped'), override: maybe(shape({}, content)), doneSubtasks: list(id, 10_000), settledAt: maybe(moment), settledBy: maybe(id), completions: whole(0, 1e9), successorId: maybe(id),
     record: maybe(shape({ ...content, listId: maybe(id), listName: maybe(text(40)), timezone: zone, settledByName: text(40) }, { approximate: one(true) })),
   }),
-  reminders: shape({ id, taskId: id, workspaceId: id, userId: id, dueAt: moment, fireAt: moment, status: one('scheduled', 'dismissed'), deliveredAt: maybe(moment), attempts: whole(0, 1000), holdUntil: maybe(moment) }),
+  reminders: shape({ id, taskId: id, workspaceId: id, userId: id, dueAt: ringing, fireAt: ringing, status: one('scheduled', 'dismissed'), deliveredAt: maybe(moment), attempts: whole(0, 1000), holdUntil: maybe(moment) }),
   characters: shape({ userId: id, name: text(24, 1), pronouns: text(24), appearance: (v) => (knownAppearance(v) ? null : 'uses an option this version does not have'), looks: list(shape({ id, name: text(24, 1), items: wornItems }), 8), createdAt: moment }),
   inventory: shape({ id, userId: id, itemId: id, acquiredAt: moment, nickname: maybe(text(24, 1)) }),
   equipment: shape({ id, userId: id, slot: one(...SLOTS.map((s) => s.id)), itemId: id }),

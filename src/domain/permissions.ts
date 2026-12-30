@@ -16,6 +16,13 @@ export interface Standing {
   settledBy?: Id | null;
 }
 
+/**
+ * Whose permission counts for changing a whole task. Holding one date of
+ * someone else's series does not hand over the series. A series assigned to
+ * nobody goes by who holds its open date.
+ */
+export const holderOf = (task: { assigneeId: Id | null }, openAssigneeId: Id | null): Id | null => task.assigneeId ?? openAssigneeId;
+
 /** Null when allowed, otherwise the reason in words a person can act on. */
 export function refusal(action: TaskAction, w: Standing): string | null {
   const manages = w.role !== 'member';

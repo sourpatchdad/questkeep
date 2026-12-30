@@ -11,7 +11,7 @@ export const SCHEMA_VERSION = 2;
 export interface Meta { key: 'app'; mode: 'demo' | 'own'; actorId: string; schema: number }
 
 /** A copy of someone's own data, set aside just before something replaced it. */
-export interface RecoveryCopy { id: 'upgrade' | 'replaced'; savedAt: number; schema: number; text: string }
+export interface RecoveryCopy { /** `upgrade`, or `replaced-` and something unique. One copy never takes the place of another. */ id: string; savedAt: number; schema: number; text: string }
 
 export interface QuestSchema extends DBSchema {
   /** Outside `STORES`, so backups never contain it and a restore never clears it. */
@@ -55,8 +55,10 @@ export class StorageError extends Error {
 export interface DbEvents {
   /** Another tab still has an older version open. Opening carries on by itself once that tab closes. */
   waiting?: () => void;
-  /** This tab let go, because a newer version is opening elsewhere or the browser closed the database. */
+  /** This tab let go, because a newer version is opening elsewhere. */
   lost?: () => void;
+  /** The browser closed the database by itself. */
+  closed?: () => void;
   /** Skip rewriting old data that cannot be upgraded. Move it into the set-aside copy and open empty. */
   setAside?: boolean;
 }
@@ -70,11 +72,12 @@ export async function openQuestDb(name = DB_NAME, on: DbEvents = {}, now = Date.
         if (from < 2) db.createObjectStore('recovery', { keyPath: 'id' });
         // Any error undoes the whole upgrade, version number included, so the old data stays as it was.
         if (from === 1) upgradeStored(tx, now, on.setAside ?? false).catch((e: unknown) => { failure = e; try { tx.abort(); } catch { /* the browser already undid it */ } });
-        tx.done.catch(() => undefined);
+        // Running out of room can show up only as the upgrade is being saved, after every step went through.
+        tx.done.catch((e: unknown) => { if ((e as { name?: string } | null)?.name === 'QuotaExceededError') failure ??= e; });
       },
       blocked: () => on.waiting?.(),
       blocking: (_from, _to, event) => { (event.target as IDBDatabase).close(); on.lost?.(); },
-      terminated: () => on.lost?.(),
+      terminated: () => on.closed?.(),
     });
   } catch (error) {
     const kind = (failure ?? error) as { name?: string };

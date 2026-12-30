@@ -64,7 +64,7 @@ export function parseQuickAdd(input: string, today: ISODate): QuickAddResult {
   };
 
   // A tag has a letter in it. "#42" is more likely a ticket or a house number.
-  const TAG = '#(\\d*[A-Za-z][A-Za-z\\d_-]*)';
+  const TAG = '#([\\d_-]*[A-Za-z][A-Za-z\\d_-]*)';
   for (let m = take(TAG); m; m = take(TAG)) out.tags.push(m[1]!.toLowerCase());
   const pri = take('!(high|medium|low)');
   if (pri) out.priority = ({ high: 3, medium: 2, low: 1 } as const)[pri[1]!.toLowerCase() as 'high'];

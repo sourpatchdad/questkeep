@@ -143,7 +143,7 @@ describe('a backup that does not add up', () => {
     ['no people', (f) => { f.stores.users = []; }], ['two app records', (f) => { f.stores.meta!.push(f.stores.meta![0]); }], ['an unknown owner', (f) => { f.stores.meta![0].actorId = 'nobody'; }],
     ['a row that is not a record', (f) => { f.stores.tasks!.push(null); }], ['a repeated id', (f) => { f.stores.tasks!.push(f.stores.tasks![0]); }],
     ['a date that does not exist', (f) => { f.stores.tasks![0].dueDate = '2027-02-30'; }], ['a bad time', (f) => { f.stores.occurrences![0].dueTime = '24:01'; }], ['a bad time zone', (f) => { f.stores.users![0].timezone = 'Mars/Base'; }],
-    ['a title past the limit', (f) => { f.stores.tasks![0].title = 'x'.repeat(301); }], ['a fraction of a coin', (f) => { reward(f).coins = 9.5; }], ['a reward no task pays', (f) => { reward(f).coins = 5000; }],
+    ['a title past the limit', (f) => { f.stores.tasks![0].title = 'x'.repeat(1001); }], ['a fraction of a coin', (f) => { reward(f).coins = 9.5; }], ['a reward no task pays', (f) => { reward(f).coins = 5000; }],
     ['an interval of zero', (f) => { repeating(f).recurrence!.interval = 0; }], ['an endless count', (f) => { repeating(f).recurrence!.end = { type: 'count', count: 1e9 }; }], ['a schedule with no days', (f) => { Object.assign(repeating(f).recurrence!, { freq: 'week', weekdays: [] }); }],
     ['a task in no space', (f) => { f.stores.tasks![0].workspaceId = 'gone'; }], ['a task in another space\'s list', (f) => { const t = f.stores.tasks!.find((x) => x.listId); t.listId = f.stores.lists!.find((l) => l.workspaceId !== t.workspaceId).id; }],
     ['an assignee outside the space', (f) => { f.stores.tasks!.find((t) => t.workspaceId === 'space-robin').assigneeId = 'jo'; }], ['a space with no owner', (f) => { f.stores.memberships!.find((m) => m.role === 'owner').role = 'member'; }],
@@ -184,8 +184,9 @@ describe('replacing what is here', () => {
     const mine = await k.s.backup.exportAll();
     await k.s.session.startDemo(ZONE, { replace: true });
     await k.s.session.startDemo(ZONE, { replace: true }); // resetting the demo must not push the copy out
-    expect(await k.s.backup.copies()).toMatchObject([{ id: 'replaced' }]);
-    await k.s.backup.importAll(await k.s.backup.copyText('replaced'));
+    const [copy, ...rest] = await k.s.backup.copies();
+    expect(rest).toEqual([]);
+    await k.s.backup.importAll(await k.s.backup.copyText(copy!.id));
     expect(await k.s.backup.exportAll()).toBe(mine);
   });
   it('erases for real when asked to', async () => {
@@ -236,7 +237,7 @@ describe('setting data aside when it cannot be opened', () => {
     await expect(k.s.session.startOwn(ZONE)).rejects.toMatchObject({ code: 'conflict' });
     await k.s.session.setAside();
     expect((await k.s.session.load(null)).state).toBe('empty');
-    expect((JSON.parse(await k.s.backup.copyText('replaced')) as { stores: { tasks: unknown[] } }).stores.tasks).toHaveLength(tasks);
+    expect((JSON.parse(await k.s.backup.copyText((await k.s.backup.copies())[0]!.id)) as { stores: { tasks: unknown[] } }).stores.tasks).toHaveLength(tasks);
     await k.s.session.startOwn(ZONE);
     expect(await k.s.backup.copies()).toHaveLength(1);
   });

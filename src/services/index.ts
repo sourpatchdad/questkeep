@@ -32,10 +32,10 @@ export function createServices(db: QuestDb, clock: Clock = systemClock, changed:
       load: (space: Id | null) => load(ctx, space),
       /** Fill the app with the demo. A person's own data is set aside first and can be put back. */
       startDemo: (timezone: string, { replace = false } = {}): Promise<void> => begin(replace, (tx) => seedDemo(ctx, tx, timezone), false),
-      /** Start an empty app. Replacing your own data this way is how you erase it, so no copy is kept. */
+      /** Start an empty app. Replacing your own data this way is how you erase it, so no copy is kept. Leaving the demo keeps every copy. */
       startOwn: (timezone: string, { replace = false, settings }: { replace?: boolean; settings?: Partial<UserSettings> } = {}): Promise<void> => begin(replace, (tx) => seedOwn({ ...ctx, tx }, timezone, settings), true),
       /** Move what is stored into the set-aside copy and leave the app empty. For data that cannot be opened. */
-      setAside: (): Promise<void> => replaceAll(ctx, async () => undefined),
+      setAside: (): Promise<void> => replaceAll(ctx, async () => undefined, { copy: 'any' }),
       /** Demo only: look at the app as someone else. Stands in for signing in. */
       async actAs(userId: Id): Promise<void> {
         await write(ctx, async (tx) => {

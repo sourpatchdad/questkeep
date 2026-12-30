@@ -38,6 +38,14 @@ export function makeOccurrence(task: Task, date: ISODate | null, position: numbe
 export const firstOccurrence = (task: Task): TaskOccurrence =>
   makeOccurrence(task, task.recurrence ? firstDate(task.recurrence) : task.dueDate, 1);
 
+/** Where a copy of a task opens. A series already under way carries on from today, not from its first date. */
+export function copyOccurrence(task: Task, today: ISODate): TaskOccurrence {
+  const rule = task.recurrence;
+  if (!rule || rule.start >= today) return firstOccurrence(task);
+  const date = rule.kind === 'calendar' ? calendarDates(rule, 1, today)[0] : rule.end.type === 'until' && rule.end.date < today ? null : today;
+  return date ? makeOccurrence(task, date, 1) : firstOccurrence(task);
+}
+
 /** Who a date is assigned to, with a one-date change taking priority. */
 export const assigneeOf = (task: Pick<Task, 'assigneeId'>, occ: Pick<TaskOccurrence, 'override'>): Id | null =>
   occ.override?.assigneeId === undefined ? task.assigneeId : occ.override.assigneeId;

@@ -14,8 +14,11 @@ export function isDate(v: string): boolean {
   try { plain(v); return true; } catch { return false; }
 }
 export const isTime = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+const zones = new Set<string>();
 export function isZone(v: string): boolean {
-  try { new Intl.DateTimeFormat('en-US', { timeZone: v }); return true; } catch { return false; }
+  if (zones.has(v)) return true;
+  // Asking the browser is slow, and a backup asks about every record.
+  try { new Intl.DateTimeFormat('en-US', { timeZone: v }); zones.add(v); return true; } catch { return false; }
 }
 
 /** The local calendar date and wall time at an instant in a zone. */

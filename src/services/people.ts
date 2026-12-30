@@ -23,7 +23,7 @@ export function peopleService(ctx: ServiceContext) {
     for (const id of ids) {
       const occ = await tx.objectStore('occurrences').get(id);
       const task = occ && await tx.objectStore('tasks').get(occ.taskId);
-      if (occ && task) await syncReminder(ctx, tx, task, occ);
+      if (occ && task) await syncReminder(ctx, tx, task, occ, { keepRung: true });
     }
   }
 

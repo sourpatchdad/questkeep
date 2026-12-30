@@ -1,4 +1,4 @@
-import { packBackup, SCHEMA_VERSION, STORES, type Meta, type RecoveryCopy, type Stores, type Tx } from '../data/db.ts';
+import { packBackup, SCHEMA_VERSION, STORES, type Meta, type RecoveryCopy, type StoreName, type Stores, type Tx } from '../data/db.ts';
 import { upgradeFrom1 } from '../data/upgrade.ts';
 import { DomainError } from '../domain/errors.ts';
 import type { Task, TaskOccurrence, User } from '../domain/types.ts';
@@ -60,26 +60,35 @@ function openBackup(text: string): { stores: Stores; preview: BackupPreview } {
 
 /**
  * Empty every store and fill it again, in one transaction that either finishes
- * or leaves everything as it was. A copy of what is there now is set aside
- * first in the same transaction, unless it is a demo in good order.
+ * or leaves everything as it was. A copy of someone's own data is set aside
+ * first in the same transaction, next to any copies already there. `copy: 'any'`
+ * keeps a demo too, for when the person was told a copy would be made.
  */
-export async function replaceAll(ctx: ServiceContext, fill: (tx: Tx) => Promise<unknown>, { forget = false, onlyIfEmpty = false } = {}): Promise<void> {
+export async function replaceAll(ctx: ServiceContext, fill: (tx: Tx) => Promise<unknown>, { forget = false, onlyIfEmpty = false, copy = 'own' }: { forget?: boolean; onlyIfEmpty?: boolean; copy?: 'own' | 'any' } = {}): Promise<void> {
   const whole = ctx.db.transaction([...STORES, 'recovery' as const], 'readwrite');
   const tx = whole as unknown as Tx;
   try {
     const before = await readAll(tx), any = STORES.some((s) => before[s].length > 0);
-    const keep = any && ((before.meta[0] as Meta | undefined)?.mode !== 'demo' || checkStores(before).problems.length > 0);
+    const mode = (before.meta[0] as Meta | undefined)?.mode;
+    // An account nobody has put anything into is not worth a copy.
+    const unused = mode === 'own' && !['tasks', 'characters', 'lists', 'ledger'].some((s) => before[s as StoreName].length);
+    const keep = any && (copy === 'any' || (mode !== 'demo' && !unused));
     if (onlyIfEmpty && any) throw new DomainError('conflict', 'There is already something saved here. Nothing was changed.');
     const copies = whole.objectStore('recovery');
-    if (keep && forget) await copies.clear();
-    else if (keep) await copies.put({ id: 'replaced', savedAt: ctx.clock.now(), schema: SCHEMA_VERSION, text: packBackup(before, SCHEMA_VERSION, ctx.clock.now()) });
+    if (forget && mode === 'own') await copies.clear();
+    else if (keep) {
+      const text = packBackup(before, SCHEMA_VERSION, ctx.clock.now()), what = (t: string) => t.slice(t.indexOf('"stores":'));
+      // Going back and forth with nothing changed in between needs only one copy.
+      const same = (await copies.getAll()).find((c) => c.schema === SCHEMA_VERSION && what(c.text) === what(text));
+      await copies.put({ id: same?.id ?? `replaced-${ctx.newId()}`, savedAt: ctx.clock.now(), schema: SCHEMA_VERSION, text });
+    }
     for (const name of STORES) await tx.objectStore(name).clear();
     await fill(tx);
     await whole.done;
   } catch (error) {
     try { whole.abort(); } catch { /* already finished */ }
     await whole.done.catch(() => undefined);
-    if ((error as { name?: string }).name === 'QuotaExceededError' || whole.error?.name === 'QuotaExceededError') throw new DomainError('invalid', 'There is not enough storage left for that. Nothing was changed.');
+    if ((error as { name?: string }).name === 'QuotaExceededError' || whole.error?.name === 'QuotaExceededError') throw new DomainError('invalid', 'There is not enough storage left for that. Nothing was changed. Deleting a copy set aside in Settings makes room.');
     throw error;
   }
   ctx.changed();
@@ -93,14 +102,14 @@ export function backupService(ctx: ServiceContext) {
     inspect: (text: string): BackupPreview => openBackup(text).preview,
 
     /** Replace everything on this device with a backup. A file that fails any check changes nothing. */
-    async importAll(text: string): Promise<BackupPreview> {
+    async importAll(text: string, { copy = 'own' }: { copy?: 'own' | 'any' } = {}): Promise<BackupPreview> {
       const { stores, preview } = openBackup(text);
       await replaceAll(ctx, async (tx) => {
         for (const name of STORES) for (const row of stores[name]) await tx.objectStore(name).add(row as never);
         // Read back what was stored before letting it stand.
         const written = await readAll(tx);
         if (STORES.some((s) => written[s].length !== stores[s].length) || checkStores(written).problems.length) throw new DomainError('invalid', 'That backup did not store correctly. Nothing was changed.');
-      });
+      }, { copy });
       return preview;
     },
 
