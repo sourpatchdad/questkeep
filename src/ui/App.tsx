@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { STARTER_LOOK } from '../art/character/starter.ts';
+import { StorageError } from '../data/db.ts';
+import { DomainError } from '../domain/errors.ts';
 import { openServices, type Services } from '../services/index.ts';
 import { Editor } from './components/Editor.tsx';
+import { BackupPicker, RestoreDialog } from './components/Restore.tsx';
 import { APP_NAME, Shell, Toasts } from './components/Shell.tsx';
 import { Mark } from './components/Sprite.tsx';
 import { CharacterForm, CharacterPage } from './pages/CharacterPage.tsx';
 import { AdventurePage, ShopPage, WardrobePage } from './pages/GamePages.tsx';
-import { Missing, MorePage, SettingsPage, SpacesPage } from './pages/SettingsPages.tsx';
+import { GameOff, Missing, MorePage, SettingsPage, SpacesPage } from './pages/SettingsPages.tsx';
 import { AllPage, CompletedPage, InboxPage, ListPage, ListsPage, TodayPage, UpcomingPage } from './pages/TaskPages.tsx';
+import { Guard, Trouble, type Problem } from './pages/Trouble.tsx';
 import { go, useRoute } from './router.ts';
-import { AppProvider, useApp, useAppData, useMedia, type EditTarget } from './state.tsx';
+import { AppProvider, useApp, useAppData, useMedia, useToasts, type EditTarget } from './state.tsx';
 import { World } from './world/World.tsx';
 
 const PAGES: Record<string, () => React.JSX.Element> = {
@@ -23,19 +27,34 @@ const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function App() {
   const [services, setServices] = useState<Services | null>(null);
   const [version, setVersion] = useState(0);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => { openServices(() => setVersion((v) => v + 1)).then(setServices, () => setFailed(true)); }, []);
-  if (failed) return <div className="cover"><h1>Questkeep cannot store data here</h1><p>This browser is blocking local storage, often because of a private window. Open Questkeep in a normal window to use it.</p></div>;
-  return services ? <Loaded s={services} version={version} /> : <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
+  const [trouble, setTrouble] = useState<Problem | null>(null);
+  const { page } = useRoute();
+  const start = useCallback(async (setAside = false) => {
+    setTrouble(null);
+    try {
+      setServices(await openServices(() => setVersion((v) => v + 1), { setAside, waiting: () => setTrouble('waiting'), lost: () => setTrouble('lost') }));
+      setTrouble(null);
+    } catch (e) {
+      console.error(e);
+      setTrouble(e instanceof StorageError ? e.trouble : 'unavailable');
+    }
+  }, []);
+  useEffect(() => { void start(); }, [start]);
+  if (trouble) return <Trouble problem={trouble} retry={trouble === 'lost' || trouble === 'newer' ? undefined : () => void start()} setAside={trouble === 'damaged' ? () => start(true) : undefined} />;
+  return services ? <Guard place={page}><Opened s={services} version={version} /></Guard> : <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
 }
 
-function Loaded({ s, version }: { s: Services; version: number }) {
-  const { data, setSpace } = useAppData(s, version);
-  const [target, setTarget] = useState<{ what: EditTarget; n: number } | null>(null);
-  const edit = useCallback((what: EditTarget | null) => setTarget(what && { what, n: Date.now() }), []);
+function Opened({ s, version }: { s: Services; version: number }) {
+  const { loaded, setSpace, retry } = useAppData(s, version);
+  const data = loaded.state === 'ready' ? loaded.data : null;
+  const [target, setTarget] = useState<{ what: EditTarget; n: number; me: string; spaceId: string } | null>(null);
+  const at = useRef<{ me: string; spaceId: string } | null>(null);
+  at.current = data && { me: data.session.actorId, spaceId: data.space.space.id };
+  const edit = useCallback((what: EditTarget | null) => setTarget(what && at.current && { what, n: Date.now(), me: at.current.me, spaceId: what.spaceId ?? at.current.spaceId }), []);
   const { page } = useRoute();
+  const toasts = useToasts();
 
-  useEffect(() => { document.title = data && data !== 'loading' ? `${TITLES[page] ?? 'Not found'} | ${APP_NAME}` : APP_NAME; window.scrollTo(0, 0); }, [page, !data]);
+  useEffect(() => { document.title = data ? `${TITLES[page] ?? 'Not found'} | ${APP_NAME}` : APP_NAME; window.scrollTo(0, 0); }, [page, !data]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]') || (document.activeElement as HTMLElement | null)?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select')) return;
@@ -47,31 +66,41 @@ function Loaded({ s, version }: { s: Services; version: number }) {
     return () => removeEventListener('keydown', key);
   }, []);
 
-  if (data === 'loading') return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
+  if (loaded.state === 'loading') return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
+  if (loaded.state === 'failed') return <Trouble problem="unread" retry={retry} />;
+  if (loaded.state === 'damaged') return <Trouble problem="inconsistent" detail={loaded.reason} retry={retry} s={s} setAside={s.session.setAside} />;
   if (!data) return <Welcome s={s} />;
   if (page === 'welcome' && !data.character) return <FirstCharacter s={s} me={data.session.actorId} />;
   return (
-    <AppProvider key={data.session.actorId} s={s} data={data} setSpace={setSpace} edit={edit}>
-      {(toasts) => <><Shell><Page name={page} /></Shell>{target && <Editor key={target.n} target={target.what} onClose={() => setTarget(null)} />}<Toasts {...toasts} /></>}
+    <AppProvider key={data.session.actorId} s={s} data={data} setSpace={setSpace} edit={edit} toast={toasts.toast}>
+      <Shell><Page name={page} /></Shell>{target && target.me === data.session.actorId && target.spaceId === data.space.space.id && <Editor key={target.n} target={target.what} onClose={() => setTarget(null)} />}<Toasts list={toasts.list} drop={toasts.drop} />
     </AppProvider>
   );
 }
 
 function Page({ name }: { name: string }) {
-  const { game } = useApp();
-  const Found = name === 'welcome' ? TodayPage : GAME_PAGES.has(name) && !game ? SettingsPage : PAGES[name] ?? Missing;
+  const { gameHere } = useApp();
+  const Found = name === 'welcome' ? TodayPage : !Object.hasOwn(PAGES, name) ? Missing : GAME_PAGES.has(name) && !gameHere ? GameOff : PAGES[name]!;
   return <Found />;
 }
 
 function Welcome({ s }: { s: Services }) {
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [backup, setBackup] = useState<string | null>(null);
   const still = useMedia('(prefers-reduced-motion: reduce)');
   const night = useMedia('(prefers-color-scheme: dark)');
   useEffect(() => { document.documentElement.dataset.theme = night ? 'dark' : 'light'; }, [night]);
   const actors = useMemo(() => [{ id: 'guide', look: STARTER_LOOK, loadout: { mainHand: 'walking-staff' }, pet: 'pet-dog' }], []);
   const begin = async (demo: boolean) => {
     setBusy(true);
-    if (demo) { await s.session.startDemo(zone()); go('today'); } else { await s.session.startOwn(zone()); go('welcome'); }
+    setProblem('');
+    try {
+      if (demo) { await s.session.startDemo(zone()); go('today'); } else { await s.session.startOwn(zone()); go('welcome'); }
+    } catch (e) {
+      console.error(e);
+      setProblem(e instanceof DomainError ? e.message : 'That did not work, and nothing was saved. Try again.');
+    }
     setBusy(false);
   };
   return (
@@ -84,7 +113,10 @@ function Welcome({ s }: { s: Services }) {
           <button type="button" className="button primary large" disabled={busy} onClick={() => void begin(false)}>Create my character</button>
           <button type="button" className="button large" disabled={busy} onClick={() => void begin(true)}>Look around the demo</button>
         </div>
+        {problem && <p className="problem" role="alert">{problem}</p>}
         <p className="hint">No account needed. Everything stays in this browser.</p>
+        <BackupPicker label="I have a backup file" className="text-button" onPick={setBackup} />
+        {backup !== null && <RestoreDialog s={s} text={backup} replacing="nothing" onClose={() => setBackup(null)} onDone={() => { setBackup(null); go('today'); }} />}
       </div>
       <World className="welcome-world" label="A pixel-art cottage in a clearing, with a traveler and a dog outside." actors={actors} decor={['decor-bench', 'decor-planter', 'decor-lantern-post']} night={night} still={still} anchor={0.66} />
     </main>

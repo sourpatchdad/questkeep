@@ -1,5 +1,5 @@
 import { dayOf, daysInMonthOf, formatWithYear, monthOf, weekdayOf, type ISODate, type Unit } from '../../domain/dates.ts';
-import { calendarDates, describeRule, ORDINAL_NAMES, previewDates, validateRule, WEEKDAY_NAMES, WEEKDAYS, type CalendarRule, type MonthPattern, type Ordinal, type RecurrenceRule, type Weekday } from '../../domain/recurrence.ts';
+import { describeRule, ORDINAL_NAMES, previewDates, validateRule, WEEKDAY_NAMES, WEEKDAYS, type CalendarRule, type MonthPattern, type Ordinal, type RecurrenceRule, type Weekday } from '../../domain/recurrence.ts';
 import { Choice, NumberBox } from './kit.tsx';
 
 type Mode = 'none' | 'calendar' | 'after-completion';
@@ -20,13 +20,15 @@ export function starterRule(mode: Exclude<Mode, 'none'>, start: ISODate): Recurr
     : { kind: 'after-completion', interval: 14, unit: 'day', start, end: { type: 'never' } };
 }
 
-export function RecurrenceFields({ value, today, base, previewFrom, onChange }: {
+export function RecurrenceFields({ value, today, base, first, restarts, onChange }: {
   value: RecurrenceRule | null;
   today: ISODate;
   /** Date to begin from when repeating is first switched on. */
   base: ISODate;
-  /** First date to preview, for a series already under way. */
-  previewFrom?: ISODate;
+  /** The date the series would have open once saved, or null when it has none left. */
+  first: ISODate | null;
+  /** True when saving would start a new schedule over an old one. */
+  restarts: boolean;
   onChange: (r: RecurrenceRule | null) => void;
 }) {
   const mode: Mode = value?.kind ?? 'none';
@@ -42,8 +44,7 @@ export function RecurrenceFields({ value, today, base, previewFrom, onChange }: 
     onChange(next);
   };
   const problem = value ? validateRule(value) : null;
-  const from = value && previewFrom && previewFrom > value.start ? previewFrom : undefined;
-  const dates = value && !problem ? (value.kind === 'calendar' && from ? calendarDates(value, 5, from) : previewDates(value, 5)) : [];
+  const dates = value && !problem && first ? previewDates(value, 5, first) : [];
   const clamps = rule && (rule.freq === 'month' || rule.freq === 'year') && month.mode === 'dates' && month.days.some((d) => d > 28);
 
   return (
@@ -123,10 +124,11 @@ export function RecurrenceFields({ value, today, base, previewFrom, onChange }: 
             {problem ? <p className="problem">{problem}</p> : (
               <>
                 <p><b>{describeRule(value)}</b></p>
-                <ol aria-label="Next dates">{dates.map((d) => <li key={d}>{formatWithYear(d)}</li>)}</ol>
+                {dates.length ? <ol aria-label="Next dates">{dates.map((d) => <li key={d}>{formatWithYear(d)}</li>)}</ol> : <p>No dates are left on this schedule. Saving it closes the task and keeps its history.</p>}
                 <p className="hint">{rule
                   ? 'These dates are fixed. Finishing one late does not move the rest, and missed dates never stack up.'
-                  : 'Each new date is counted from the day you finish. These assume you finish on time.'}</p>
+                  : 'Each new date is counted from the day you finish. These assume you finish on time.'}{value.end.type === 'count' && (rule ? ` The ${value.end.count} times include every date since the start, finished or not.` : ` The ${value.end.count} times are counted from this schedule, not earlier ones.`)}</p>
+                {restarts && <p className="hint">This starts a new schedule. Dates you already finished stay in your history as they were and can no longer be reopened.</p>}
               </>
             )}
           </div>

@@ -14,11 +14,7 @@ import { CharacterSprite, Coin, Mark, Pixels } from './Sprite.tsx';
 
 export const APP_NAME = 'Questkeep';
 
-/** Game parts show only when the person wants them and the space is not a plain one. */
-export function useGameHere(): boolean {
-  const { game, space } = useApp();
-  return game && !space.space.plain;
-}
+export const useGameHere = (): boolean => useApp().gameHere;
 
 const NAV: { page: string; name: string; icon: IconName }[] = [
   { page: 'today', name: 'Today', icon: 'today' }, { page: 'upcoming', name: 'Upcoming', icon: 'upcoming' }, { page: 'inbox', name: 'Inbox', icon: 'inbox' },
@@ -47,7 +43,7 @@ function NavLink({ page, name, icon, here, count }: { page: string; name: string
 const grove = () => paintTree({ w: 66, h: 76, seed: 21, ramp: FOLIAGE.oak, trunk: { x: 33, top: 46, half: 4 }, blobs: [[19, 34, 15], [47, 34, 15], [33, 19, 17], [33, 38, 15]] });
 
 function Sidebar() {
-  const { space, today, session, game } = useApp();
+  const { space, today, session, gameHere: game } = useApp();
   const { page, id } = useRoute();
   const rows = openRows(space, today);
   const inbox = rows.filter((r) => !r.list).length;
@@ -75,7 +71,7 @@ function Sidebar() {
 }
 
 function BottomNav() {
-  const { game } = useApp();
+  const { gameHere: game } = useApp();
   const { page } = useRoute();
   const items: typeof NAV = game
     ? [NAV[0]!, { page: 'lists', name: 'Lists', icon: 'lists' }, GAME_NAV[0]!, GAME_NAV[1]!, { page: 'more', name: 'More', icon: 'more' }]
@@ -85,7 +81,7 @@ function BottomNav() {
 }
 
 function ReminderBell() {
-  const { reminders, s, me, attempt, today, edit } = useApp();
+  const { reminders, s, me, attempt, today, edit, space, setSpace } = useApp();
   const [open, setOpen] = useState(false);
   const n = reminders.length;
   return (
@@ -98,7 +94,7 @@ function ReminderBell() {
           <ul>
             {reminders.map((r) => (
               <li key={r.reminder.id}>
-                <button type="button" className="link-title" onClick={() => { setOpen(false); edit({ kind: 'row', key: r.reminder.id }); }}>{r.title}</button>
+                <button type="button" className="link-title" onClick={() => { setOpen(false); if (r.reminder.workspaceId !== space.space.id) setSpace(r.reminder.workspaceId); edit({ kind: 'row', key: r.reminder.id, spaceId: r.reminder.workspaceId }); }}>{r.title}</button>
                 <p className="hint">{r.dueDate ? `Due ${r.dueDate === today ? 'today' : formatShort(r.dueDate, today)}${r.dueTime ? ` at ${formatTime(r.dueTime)}` : ''}` : 'No due date'} in {r.workspaceName}</p>
                 <div className="bell-actions">
                   <Menu className="button small" label={`Snooze ${r.title}`} items={[

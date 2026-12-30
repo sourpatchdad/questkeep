@@ -4,9 +4,12 @@ import { useSyncExternalStore } from 'react';
 const read = () => location.hash.replace(/^#\/?/, '') || 'today';
 const subscribe = (fn: () => void) => { addEventListener('hashchange', fn); return () => removeEventListener('hashchange', fn); };
 
+/** An address typed or pasted with a stray % is read as it stands, and ends up at "not found" instead of breaking the app. */
+const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
+
 export function useRoute(): { page: string; id: string | null } {
   const [page, id] = useSyncExternalStore(subscribe, read).split('/');
-  return { page: page!, id: id ? decodeURIComponent(id) : null };
+  return { page: decode(page!), id: id ? decode(id) : null };
 }
 export const href = (page: string, id?: string) => `#/${page}${id ? `/${encodeURIComponent(id)}` : ''}`;
 export const go = (page: string, id?: string) => { location.hash = href(page, id); };

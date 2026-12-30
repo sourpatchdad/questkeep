@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { RecoveryCopy } from '../../data/db.ts';
 import type { Role, SpaceKind } from '../../domain/types.ts';
 import { Icon } from '../components/Icon.tsx';
 import { Choice, Dialog, Empty, Field, Menu, Toggle } from '../components/kit.tsx';
+import { BackupPicker, RestoreDialog } from '../components/Restore.tsx';
 import { PageHead } from '../components/Shell.tsx';
+import { saveFile } from '../files.ts';
 import { notificationPermission, type Permission } from '../notify.ts';
 import { go, href, useRoute } from '../router.ts';
 import { useApp } from '../state.tsx';
@@ -15,12 +18,15 @@ const PERMISSION: Record<Permission, string> = {
 };
 
 export function SettingsPage() {
-  const { user, s, me, attempt, toast, session } = useApp();
+  const app = useApp();
+  const { user, s, me, attempt, toast, session } = app;
   const { id } = useRoute();
   const [permission, setPermission] = useState(notificationPermission);
   const [confirm, setConfirm] = useState<'demo' | 'own' | null>(null);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
-  const file = useRef<HTMLInputElement>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [copies, setCopies] = useState<Omit<RecoveryCopy, 'text'>[]>([]);
+  useEffect(() => { s.backup.copies().then(setCopies, () => setCopies([])); }, [s, app]);
   const set = (p: Parameters<typeof s.people.updateSettings>[1]) => void attempt(() => s.people.updateSettings(me, p));
   const st = user.settings;
   useEffect(() => { if (session.mode === 'demo') void s.session.demoPeople().then(setPeople); }, [s, session]);
@@ -31,13 +37,7 @@ export function SettingsPage() {
     setPermission(notificationPermission());
     set({ browserNotifications: on && notificationPermission() === 'granted' });
   };
-  const download = () => void attempt(async () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([await s.backup.exportAll()], { type: 'application/json' }));
-    a.download = `questkeep-backup-${new Date(s.clock.now()).toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  });
+  const download = () => void attempt(async () => saveFile(await s.backup.exportAll(), 'backup', s.clock.now()));
 
   return (
     <>
@@ -75,9 +75,22 @@ export function SettingsPage() {
           <p className="hint">Everything is stored in this browser on this device. Clearing site data erases it, so keep a backup if it matters.</p>
           <div className="actions">
             <button type="button" className="button" onClick={download}>Download backup</button>
-            <button type="button" className="button" onClick={() => file.current?.click()}>Restore from backup</button>
-            <input ref={file} type="file" accept="application/json,.json" hidden aria-label="Backup file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attempt(async () => { await s.backup.importAll(await f.text()); toast('Backup restored.'); }); }} />
+            <BackupPicker label="Restore from backup" onPick={setRestoring} />
           </div>
+          {copies.length > 0 && (
+            <ul className="copies">
+              {copies.map((c) => (
+                <li key={c.id}>
+                  <span>Your data from {new Date(c.savedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: user.timezone })}<small className="hint">{c.id === 'upgrade' ? 'Set aside before an update.' : 'Set aside before it was replaced.'}</small></span>
+                  <Menu className="button small" label={`Copy ${c.id === 'upgrade' ? 'from before the update' : 'from before it was replaced'}`} items={[
+                    { label: 'Put this back', onSelect: () => void attempt(async () => setRestoring(await s.backup.copyText(c.id))) },
+                    { label: 'Download', onSelect: () => void attempt(async () => saveFile(await s.backup.copyText(c.id), 'copy', c.savedAt)) },
+                    { label: 'Delete this copy', danger: true, onSelect: () => void attempt(async () => { await s.backup.dropCopy(c.id); toast('Copy deleted.'); }) },
+                  ]}>Options</Menu>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="actions">
             <button type="button" className="button" onClick={() => setConfirm('demo')}>{session.mode === 'demo' ? 'Reset the demo' : 'Load the demo'}</button>
             <button type="button" className="button danger" onClick={() => setConfirm('own')}>{session.mode === 'demo' ? 'Start your own' : 'Erase and start over'}</button>
@@ -88,12 +101,15 @@ export function SettingsPage() {
           <dl className="keys"><div><dt><kbd>N</kbd></dt><dd>Add a task</dd></div><div><dt><kbd>/</kbd></dt><dd>Search all tasks</dd></div><div><dt><kbd>Space</kbd></dt><dd>Finish the focused task</dd></div><div><dt><kbd>Enter</kbd></dt><dd>Open the focused task</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close a dialog or menu</dd></div><div><dt>Arrow keys</dt><dd>Walk in Adventure</dd></div></dl>
         </section>
       </div>
+      {restoring !== null && <RestoreDialog s={s} text={restoring} replacing={session.mode} onClose={() => setRestoring(null)} onDone={() => { setRestoring(null); toast('Backup restored.', { fresh: true }); }} />}
       {confirm && (
         <Dialog title={confirm === 'demo' ? (session.mode === 'demo' ? 'Reset the demo?' : 'Load the demo?') : 'Start over?'} onClose={() => setConfirm(null)}>
           <div className="stack">
-            <p>{confirm === 'demo' ? 'This replaces everything in this browser with a fresh demo.' : 'This erases every task, coin, and item in this browser, then takes you to character creation.'} {session.mode === 'own' && 'Download a backup first if you want to keep anything.'}</p>
+            <p>{confirm === 'demo'
+              ? session.mode === 'own' ? 'This opens the demo in place of your data. Your data is set aside here, and you can put it back from Your data.' : 'This puts the demo back to how it began.'
+              : session.mode === 'own' ? 'This erases every task, coin, and item in this browser, along with any copies set aside here. Download a backup first if you want to keep anything.' : 'This clears the demo and takes you to character creation.'}</p>
             <div className="actions"><button type="button" className="button" onClick={() => setConfirm(null)}>Cancel</button>
-              <button type="button" className="button danger" onClick={() => void attempt(async () => { if (confirm === 'demo') { await s.session.startDemo(deviceZone()); toast('The demo is reset.'); go('today'); } else { await s.session.startOwn(deviceZone()); go('welcome'); } setConfirm(null); })}>{confirm === 'demo' ? 'Replace with the demo' : 'Erase and start'}</button></div>
+              <button type="button" className="button danger" onClick={() => void attempt(async () => { if (confirm === 'demo') { await s.session.startDemo(deviceZone(), { replace: true }); toast('The demo is reset.', { fresh: true }); go('today'); } else { await s.session.startOwn(deviceZone(), { replace: true }); toast('This is a fresh start.', { fresh: true }); go('welcome'); } setConfirm(null); })}>{confirm === 'demo' ? 'Replace with the demo' : 'Erase and start'}</button></div>
           </div>
         </Dialog>
       )}
@@ -105,7 +121,7 @@ const ROLE: Record<Role, string> = { owner: 'Owner', admin: 'Admin', member: 'Me
 const KINDS: { id: Exclude<SpaceKind, 'personal'>; name: string }[] = [{ id: 'household', name: 'Household' }, { id: 'team', name: 'Team or workplace' }, { id: 'group', name: 'Other group' }];
 
 export function SpacesPage() {
-  const { space, spaces, setSpace, s, me, attempt, toast, game } = useApp();
+  const { space, spaces, setSpace, s, me, attempt, toast, gameHere } = useApp();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Exclude<SpaceKind, 'personal'>>('household');
@@ -146,7 +162,7 @@ export function SpacesPage() {
               <h2>What this space shows</h2>
               {manages && <Toggle label="Tasks only" hint="Hides characters, coins, and the scene here for everyone. A good fit for work." checked={x.plain} onChange={(plain) => void attempt(() => s.people.updateSpace(me, x.id, { plain }))} />}
               {!manages && x.plain && <p className="hint">This space shows tasks only.</p>}
-              {!x.plain && game && (
+              {gameHere && (
                 <>
                   <Toggle label="Let members see my character" hint="They see your character and pet standing on the shared green. Never your coins, items, or personal tasks." checked={mine.membership.shareCharacter} onChange={(shareCharacter) => void attempt(() => s.people.updateSharing(me, x.id, { shareCharacter }))} />
                   <Toggle label="Include my level" checked={mine.membership.shareProgress} onChange={(shareProgress) => void attempt(() => s.people.updateSharing(me, x.id, { shareProgress }))} />
@@ -171,7 +187,7 @@ export function SpacesPage() {
 }
 
 export function MorePage() {
-  const { game, session } = useApp();
+  const { gameHere: game, session } = useApp();
   return (
     <>
       <PageHead title="More" />
@@ -181,6 +197,14 @@ export function MorePage() {
       {session.mode === 'demo' && <p className="hint">You are looking at demo data. <a href={href('settings', 'data')}>Start your own</a></p>}
     </>
   );
+}
+
+/** Shown at the shop, wardrobe, and other character pages when the person or the space keeps to tasks. */
+export function GameOff() {
+  const { game, space, spaces, setSpace } = useApp();
+  const personal = spaces.find((x) => !x.plain);
+  if (!game) return <><PageHead title="Character and rewards are off" /><Empty title="You are keeping to tasks." action={<a className="button" href={href('settings')}>Open Settings</a>}>Your character, coins, and items are saved. Turn them back on in Settings whenever you like.</Empty></>;
+  return <><PageHead title={`${space.space.name} shows tasks only`} /><Empty title="Your character stays out of this space." action={personal && <button type="button" className="button" onClick={() => setSpace(personal.id)}>Switch to {personal.name}</button>}>The shop, wardrobe, and Adventure are in your other spaces.</Empty></>;
 }
 
 export const Missing = () => <><PageHead title="Page not found" /><Empty title="There is nothing at this address." action={<a className="button" href={href('today')}>Go to Today</a>} /></>;

@@ -1,28 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Meta } from '../data/db.ts';
-import { localParts, type ISODate } from '../domain/dates.ts';
+import { formatShort, localParts, type ISODate } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
-import { levelFor } from '../domain/rewards.ts';
-import type { Character, Id, User } from '../domain/types.ts';
-import { openRows, type SpaceSnapshot, type TaskRow } from '../domain/views.ts';
+import { reached } from '../domain/rewards.ts';
+import type { Id, TaskDraft } from '../domain/types.ts';
+import type { TaskRow } from '../domain/views.ts';
 import type { Services } from '../services/index.ts';
-import type { PartyMember, SpaceSummary } from '../services/people.ts';
+import type { AppData, Loaded } from '../services/load.ts';
 import type { DueReminder } from '../services/reminders.ts';
-import type { Belongings } from '../services/shop.ts';
-import { formatShort } from '../domain/dates.ts';
 import { browserChannel } from './notify.ts';
 import { celebrate } from './events.ts';
-
-export interface AppData {
-  session: Meta;
-  user: User;
-  character: Character | null;
-  belongings: Belongings;
-  spaces: (SpaceSummary & { dueToday: number })[];
-  space: SpaceSnapshot;
-  party: PartyMember[];
-  reminders: DueReminder[];
-}
 
 export interface Toast { id: number; text: string; tone: 'plain' | 'reward' | 'error'; action?: { label: string; run: () => void } }
 
@@ -32,18 +18,22 @@ interface AppValue extends AppData {
   today: ISODate;
   now: number;
   game: boolean;
+  /** Whether characters, coins, and the scene belong on screen: the person wants them and this space is not tasks only. */
+  gameHere: boolean;
   still: boolean;
   dark: boolean;
   setSpace: (id: Id) => void;
-  toast: (text: string, opts?: Partial<Omit<Toast, 'id' | 'text'>>) => void;
+  toast: (text: string, opts?: Partial<Omit<Toast, 'id' | 'text'>> & { /** Clear older messages, whose Undo belongs to data that is gone. */ fresh?: boolean }) => void;
   /** Run an action and turn a broken rule into a message. Returns undefined when it failed. */
   attempt: <T>(work: () => Promise<T>) => Promise<T | undefined>;
-  complete: (row: TaskRow) => Promise<void>;
+  /** False when it could not be saved. */
+  complete: (row: TaskRow) => Promise<boolean>;
   reopen: (row: TaskRow) => Promise<void>;
   edit: (what: EditTarget | null) => void;
 }
 
-export type EditTarget = { kind: 'row'; key: Id } | { kind: 'task'; taskId: Id } | { kind: 'new'; draft?: Partial<import('../domain/types.ts').TaskDraft> };
+/** What the editor should open. A draft handed over from quick add says when it was saved, so its text can stay put until then. */
+export type EditTarget = ({ kind: 'row'; key: Id } | { kind: 'task'; taskId: Id } | { kind: 'new'; draft?: Partial<TaskDraft>; onSaved?: () => void }) & { spaceId?: Id };
 
 const Ctx = createContext<AppValue | null>(null);
 export const useApp = (): AppValue => {
@@ -67,43 +57,60 @@ export { useMedia };
 
 const SPACE_KEY = 'questkeep.space';
 
-export async function loadApp(s: Services, wanted: Id | null): Promise<AppData | null> {
-  const session = await s.session.current();
-  if (!session) return null;
-  const me = session.actorId;
-  const [user, character, belongings, summaries] = await Promise.all([s.people.user(me), s.people.character(me), s.shop.belongings(me), s.people.spaces(me)]);
-  if (!user || !summaries.length) return null;
-  const today = localParts(s.clock.now(), user.timezone).date;
-  const snapshots = await Promise.all(summaries.map((x) => s.tasks.space(me, x.id)));
-  const spaces = summaries.map((x, i) => ({ ...x, dueToday: openRows(snapshots[i]!, today).filter((r) => r.due && r.due.date <= today && !r.locked).length }));
-  const at = Math.max(0, summaries.findIndex((x) => x.id === wanted));
-  const space = snapshots[at]!;
-  const [party, reminders] = await Promise.all([
-    space.space.kind === 'personal' || space.space.plain ? [] : s.people.party(me, space.space.id), s.reminders.due(me),
-  ]);
-  return { session, user, character: character ?? null, belongings, spaces, space, party, reminders };
-}
+/** While a row plays its strike-through, what was saved is not drawn yet. Saving itself never waits. */
+let drawFrom = 0;
+export const holdScreen = (ms: number) => { drawFrom = performance.now() + ms; };
 
-/** Load once, then again after every change here or in another tab. */
+/** Load once, then again after every change here or in another tab. A failure is reported as one, never as an empty app. */
 export function useAppData(s: Services, version: number) {
   const [spaceId, setSpaceId] = useState<Id | null>(() => localStorage.getItem(SPACE_KEY));
-  const [data, setData] = useState<AppData | null | 'loading'>('loading');
+  const [again, setAgain] = useState(0);
+  const [loaded, setLoaded] = useState<Loaded | { state: 'loading' } | { state: 'failed' }>({ state: 'loading' });
+  const run = useRef({ wanted: spaceId, busy: false, stale: false, gone: false });
+  // Changes that arrive during a load share the one after it, so quick work never waits behind a line of reloads.
   useEffect(() => {
-    let live = true;
-    loadApp(s, spaceId).then((d) => { if (live) setData(d); }, (e) => { console.error(e); if (live) setData(null); });
-    return () => { live = false; };
-  }, [s, spaceId, version]);
+    const now = run.current;
+    now.wanted = spaceId;
+    now.stale = true;
+    if (now.busy) return;
+    now.busy = true;
+    void (async () => {
+      while (now.stale && !now.gone) {
+        now.stale = false;
+        const wanted = now.wanted;
+        let next: Parameters<typeof setLoaded>[0];
+        try { next = await s.session.load(wanted); } catch (e) { console.error(e); next = { state: 'failed' }; }
+        const wait = drawFrom - performance.now();
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        if (!now.gone && wanted === now.wanted) setLoaded(next);
+      }
+      now.busy = false;
+    })();
+  }, [s, spaceId, version, again]);
+  useEffect(() => { const now = run.current; now.gone = false; return () => { now.gone = true; }; }, []);
   const setSpace = useCallback((id: Id) => { localStorage.setItem(SPACE_KEY, id); setSpaceId(id); }, []);
-  return { data, setSpace };
+  const retry = useCallback(() => setAgain((n) => n + 1), []);
+  return { loaded, setSpace, retry };
 }
 
-export function AppProvider({ s, data, setSpace, edit, children }: { s: Services; data: AppData; setSpace: (id: Id) => void; edit: AppValue['edit']; children: (toasts: { list: Toast[]; drop: (id: number) => void }) => ReactNode }) {
+/** Messages live above the signed-in person, so one can outlast a restore that changes who that is. */
+export function useToasts() {
+  const [list, setList] = useState<Toast[]>([]);
+  const nextId = useRef(1);
+  const drop = useCallback((id: number) => setList((l) => l.filter((t) => t.id !== id)), []);
+  const toast = useCallback<AppValue['toast']>((text, { fresh, ...opts } = {}) => {
+    const id = nextId.current++;
+    setList((l) => [...(fresh ? [] : l.slice(-1)), { id, text, tone: 'plain', ...opts }]);
+    setTimeout(() => drop(id), opts.action ? 9000 : 5000);
+  }, [drop]);
+  return { list, drop, toast };
+}
+
+export function AppProvider({ s, data, setSpace, edit, toast, children }: { s: Services; data: AppData; setSpace: (id: Id) => void; edit: AppValue['edit']; toast: AppValue['toast']; children: ReactNode }) {
   const me = data.session.actorId;
   const [now, setNow] = useState(() => s.clock.now());
   const [reminders, setReminders] = useState(data.reminders);
   useEffect(() => setReminders(data.reminders), [data.reminders]);
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const nextId = useRef(1);
   const { settings, timezone } = data.user;
   const systemDark = useMedia('(prefers-color-scheme: dark)');
   const systemStill = useMedia('(prefers-reduced-motion: reduce)');
@@ -118,13 +125,6 @@ export function AppProvider({ s, data, setSpace, edit, children }: { s: Services
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#171d1a' : '#f6f2e6');
   }, [dark, still]);
 
-  const drop = useCallback((id: number) => setToasts((l) => l.filter((t) => t.id !== id)), []);
-  const toast = useCallback<AppValue['toast']>((text, opts = {}) => {
-    const id = nextId.current++;
-    setToasts((l) => [...l.slice(-1), { id, text, tone: 'plain', ...opts }]);
-    setTimeout(() => drop(id), opts.action ? 9000 : 5000);
-  }, [drop]);
-
   const attempt = useCallback<AppValue['attempt']>(async (work) => {
     try { return await work(); } catch (e) {
       if (!(e instanceof DomainError)) console.error(e);
@@ -138,8 +138,9 @@ export function AppProvider({ s, data, setSpace, edit, children }: { s: Services
     const tick = () => {
       setNow(s.clock.now());
       const same = (a: DueReminder[], b: DueReminder[]) => a.map((r) => r.reminder.id).join() === b.map((r) => r.reminder.id).join();
-      void s.reminders.due(me).then((due) => setReminders((old) => (same(old, due) ? old : due)));
-      if (settings.browserNotifications) void s.reminders.deliver(me, browserChannel);
+      // A failed check leaves the list as it was. The next one is seconds away.
+      s.reminders.due(me).then((due) => setReminders((old) => (same(old, due) ? old : due))).catch(() => undefined);
+      if (settings.browserNotifications) s.reminders.deliver(me, browserChannel).catch(() => undefined);
     };
     tick();
     const t = setInterval(tick, 15_000);
@@ -148,25 +149,27 @@ export function AppProvider({ s, data, setSpace, edit, children }: { s: Services
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', seen); };
   }, [s, me, settings.browserNotifications]);
 
-  const game = settings.game;
+  const game = settings.game, gameHere = game && !data.space.space.plain;
   const reopen = useCallback(async (row: TaskRow) => {
     const r = await attempt(() => s.tasks.reopen(me, row.key));
-    if (r) toast(game && !data.space.space.plain && r.returned.coins ? `Reopened. ${r.returned.coins} coins and ${r.returned.xp} XP returned.` : 'Reopened.');
-  }, [attempt, s, me, toast, game, data.space.space.plain]);
+    if (r) toast(gameHere && r.returned.coins ? `Reopened. ${r.returned.coins} coins and ${r.returned.xp} XP returned.` : 'Reopened.');
+  }, [attempt, s, me, toast, gameHere]);
 
   const complete = useCallback(async (row: TaskRow) => {
-    const r = await attempt(() => s.tasks.complete(me, row.key));
-    if (!r?.changed) return;
+    const r = await attempt(() => s.tasks.complete(me, row.key, row.occ.version));
+    if (!r?.changed) return !!r;
     const parts = [`Finished “${row.title.length > 48 ? `${row.title.slice(0, 46)}…` : row.title}”.`];
-    if (game && !data.space.space.plain) parts.push(`+${r.reward.coins} coins, +${r.reward.xp} XP.`);
-    if (game && !data.space.space.plain && r.leveledTo) parts.push(`You reached level ${r.leveledTo}, ${levelFor(data.belongings.wallet.xp + r.reward.xp).title}.`);
+    if (gameHere) parts.push(`+${r.reward.coins} coins, +${r.reward.xp} XP.`);
+    const up = gameHere && reached(data.belongings.wallet.xp, r.reward.xp);
+    if (up) parts.push(`You reached level ${up.level}, ${up.title}.`);
     if (r.next?.dueDate) parts.push(`Next: ${formatShort(r.next.dueDate, today)}.`);
     toast(parts.join(' '), { tone: 'reward', action: { label: 'Undo', run: () => void reopen(row) } });
-    if (game) celebrate(r.reward.coins);
-  }, [attempt, s, me, game, toast, reopen, today, data]);
+    if (gameHere) celebrate(r.reward.coins);
+    return true;
+  }, [attempt, s, me, gameHere, toast, reopen, today, data]);
 
   const value = useMemo<AppValue>(() => ({
-    ...data, reminders, s, me, today, now, game, still, dark, setSpace, toast, attempt, complete, reopen, edit,
-  }), [data, reminders, s, me, today, now, game, still, dark, setSpace, toast, attempt, complete, reopen, edit]);
-  return <Ctx.Provider value={value}>{children({ list: toasts, drop })}</Ctx.Provider>;
+    ...data, reminders, s, me, today, now, game, gameHere, still, dark, setSpace, toast, attempt, complete, reopen, edit,
+  }), [data, reminders, s, me, today, now, game, gameHere, still, dark, setSpace, toast, attempt, complete, reopen, edit]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

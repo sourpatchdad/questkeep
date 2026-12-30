@@ -1,11 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { addDays, formatShort, formatTime, formatWithYear, relativeDay, weekdayOf } from '../../domain/dates.ts';
+import { addDays, daysBetween, formatShort, formatTime, formatWithYear, relativeDay, weekdayOf } from '../../domain/dates.ts';
+import { refusal } from '../../domain/permissions.ts';
 import { parseQuickAdd } from '../../domain/quickAdd.ts';
 import { describeRule, previewDates } from '../../domain/recurrence.ts';
+import { MISSED_LIMIT } from '../../domain/schedule.ts';
 import type { TaskDraft } from '../../domain/types.ts';
 import type { ProjectedDate, TaskRow as Row } from '../../domain/views.ts';
 import { emptyDraft } from '../../services/tasks.ts';
-import { useApp } from '../state.tsx';
+import { holdScreen, useApp } from '../state.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { Menu, type MenuItem } from './kit.tsx';
 
@@ -14,28 +16,34 @@ export const nextMonday = (today: string) => addDays(today, 8 - weekdayOf(today)
 
 function rowMenu(row: Row, app: ReturnType<typeof useApp>): (MenuItem | 'line')[] {
   const { s, me, today, attempt, toast, edit, space } = app;
-  const open = row.occ.status === 'open';
+  const open = row.occ.status === 'open', may = (what: Parameters<typeof refusal>[0]) => !refusal(what, row.standing);
   const move = (date: string) => void attempt(async () => { await s.tasks.reschedule(me, row.key, date); toast(`Moved to ${relativeDay(date, today).toLowerCase() === 'tomorrow' ? 'tomorrow' : formatShort(date, today)}.`); });
   const state = (to: 'archived' | 'deleted', word: string) => void attempt(async () => {
     await s.tasks.setState(me, row.task.id, to);
     toast(`${word} “${row.title}”.`, { action: { label: 'Undo', run: () => void attempt(() => s.tasks.setState(me, row.task.id, 'active')) } });
   });
   const items: (MenuItem | 'line')[] = [];
-  if (row.task.archivedAt) items.push({ label: 'Restore', icon: 'inbox', onSelect: () => void attempt(() => s.tasks.setState(me, row.task.id, 'active')) });
-  else if (open) {
-    items.push({ label: 'Edit', icon: 'settings', onSelect: () => edit({ kind: 'row', key: row.key }) });
-    if (row.due?.date !== today) items.push({ label: 'Move to today', icon: 'today', onSelect: () => move(today) });
-    items.push({ label: 'Move to tomorrow', icon: 'chevron', onSelect: () => move(addDays(today, 1)) }, { label: 'Move to next Monday', icon: 'upcoming', onSelect: () => move(nextMonday(today)) });
-    if (row.task.recurrence) items.push({ label: 'Skip this date', icon: 'repeat', onSelect: () => void attempt(async () => {
-      const next = await s.tasks.skip(me, row.key);
+  if (row.task.archivedAt || row.task.deletedAt) {
+    if (may('edit')) items.push({ label: 'Restore', icon: 'inbox', onSelect: () => void attempt(async () => { await s.tasks.setState(me, row.task.id, 'active'); toast(`Restored “${row.title}”.`); }) });
+    if (row.task.archivedAt && !row.task.deletedAt && may('edit')) items.push({ label: 'Delete', icon: 'close', danger: true, onSelect: () => state('deleted', 'Deleted') });
+    return items;
+  }
+  if (open) {
+    items.push({ label: may('edit') ? 'Edit' : 'View details', icon: 'settings', onSelect: () => edit({ kind: 'row', key: row.key }) });
+    if (may('edit') && row.due?.date !== today) items.push({ label: 'Move to today', icon: 'today', onSelect: () => move(today) });
+    if (may('edit')) items.push({ label: 'Move to tomorrow', icon: 'chevron', onSelect: () => move(addDays(today, 1)) }, { label: 'Move to next Monday', icon: 'upcoming', onSelect: () => move(nextMonday(today)) });
+    if (row.task.recurrence && may('finish')) items.push({ label: 'Skip this date', icon: 'repeat', onSelect: () => void attempt(async () => {
+      const next = await s.tasks.skip(me, row.key, row.occ.version);
       toast(next?.dueDate ? `Skipped. Next: ${formatShort(next.dueDate, today)}.` : 'Skipped. That was the last date.', { action: { label: 'Undo', run: () => void app.reopen(row) } });
     }) });
     if (space.members.length > 1 && !row.locked) items.push(row.assigneeId === me
       ? { label: 'Hand back', icon: 'people', onSelect: () => void attempt(() => s.tasks.claim(me, row.key, false)) }
       : { label: 'Take this on', icon: 'people', onSelect: () => void attempt(() => s.tasks.claim(me, row.key, true)) });
-  } else items.push({ label: 'Reopen', icon: 'repeat', onSelect: () => void app.reopen(row) });
-  items.push('line', { label: 'Duplicate', icon: 'plus', onSelect: () => void attempt(async () => { await s.tasks.duplicate(me, row.task.id); toast(`Duplicated “${row.title}”.`); }) });
-  if (!row.task.archivedAt) items.push({ label: 'Archive', icon: 'inbox', onSelect: () => state('archived', 'Archived') });
+  } else if (!row.sealed) items.push({ label: 'Reopen', icon: 'repeat', onSelect: () => void app.reopen(row) });
+  if (items.length) items.push('line');
+  items.push({ label: 'Duplicate', icon: 'plus', onSelect: () => void attempt(async () => { await s.tasks.duplicate(me, row.task.id); toast(`Duplicated “${row.title}”.`); }) });
+  if (!may('edit')) return items;
+  items.push({ label: 'Archive', icon: 'inbox', onSelect: () => state('archived', 'Archived') });
   items.push({ label: row.task.recurrence ? 'Delete series' : 'Delete', icon: 'close', danger: true, onSelect: () => state('deleted', 'Deleted') });
   return items;
 }
@@ -47,6 +55,9 @@ export function When({ row }: { row: Row }) {
   const text = row.overdue ? `Due ${relativeDay(date, today).toLowerCase() === 'yesterday' ? 'yesterday' : formatShort(date, today)}` : date === today && time ? formatTime(time) : `${relativeDay(date, today)}${time ? ` ${formatTime(time)}` : ''}`;
   return <span className={row.overdue ? 'late' : ''}>{text}</span>;
 }
+
+/** A named day with its date, so "Friday" is never a guess about which one. */
+const exactDay = (d: string, today: string) => (daysBetween(today, d) > 1 && daysBetween(today, d) < 7 ? `${relativeDay(d, today)}, ${formatShort(d, today).replace(/^\w+, /, '')}` : relativeDay(d, today));
 
 /** A finished row leaves its place, so pass keyboard focus to its neighbor instead of losing it. */
 function keepPlace(box: HTMLInputElement): void {
@@ -66,44 +77,49 @@ function keepPlace(box: HTMLInputElement): void {
 export function TaskRow({ row, showList = false, showDate = true, history = false }: { row: Row; showList?: boolean; showDate?: boolean; history?: boolean }) {
   const app = useApp();
   const { space, me, s, attempt, edit, still, now } = app;
-  const [finishing, setFinishing] = useState(false);
+  // Which version of this row is being checked off. Any reload with a newer one ends it.
+  const [finishingAt, setFinishing] = useState<number | null>(null);
+  const finishing = finishingAt === row.occ.version && row.occ.status === 'open';
   const [steps, setSteps] = useState(false);
   const settled = row.occ.status !== 'open';
   const who = settled ? row.occ.settledBy : row.assigneeId;
-  const person = who && space.members.length > 1 ? space.members.find((m) => m.userId === who) : null;
+  const shared = space.space.kind !== 'personal';
+  const name = who && (space.members.find((m) => m.userId === who)?.name ?? row.occ.record?.settledByName);
+  const away = !!(row.task.archivedAt || row.task.deletedAt);
   const stepsDone = row.subtasks.filter((x) => row.occ.doneSubtasks.includes(x.id)).length;
 
   const check = async (box: HTMLInputElement) => {
     if (finishing) return;
     keepPlace(box);
     if (settled) return app.reopen(row);
-    setFinishing(true);
-    if (!still) await new Promise((r) => setTimeout(r, 220));
-    await app.complete(row);
-    setFinishing(false);
+    setFinishing(row.occ.version);
+    if (!still) holdScreen(220);
+    if (!(await app.complete(row))) setFinishing(null);
   };
 
   return (
     <li className={`task ${settled ? 'task-done' : ''} ${finishing ? 'task-finishing' : ''}`}>
       <div className="task-line">
-        {row.locked && !settled
+        {away ? <span className="check check-locked" title={row.task.deletedAt ? 'Deleted' : 'Archived'}><Icon name="inbox" size={16} /><span className="sr">{row.task.deletedAt ? 'Deleted' : 'Archived'}</span></span>
+          : row.locked && !settled
           ? <span className="check check-locked" title={row.locked}><Icon name="lock" size={16} /><span className="sr">{row.locked}</span></span>
           : row.occ.status === 'skipped' ? <span className="check check-locked" title="Skipped"><Icon name="repeat" size={16} /><span className="sr">Skipped</span></span>
+            : settled && row.sealed ? <span className="check check-sealed" title={row.sealed}><Icon name="check" size={16} /><span className="sr">Finished. {row.sealed}</span></span>
             : <label className="check"><input type="checkbox" checked={settled || finishing} onChange={(e) => void check(e.currentTarget)} aria-label={settled ? `Reopen ${row.title}` : `Finish ${row.title}`} /><span><Icon name="check" size={16} /></span></label>}
-        <button type="button" className="task-main" onClick={() => edit(settled ? { kind: 'task', taskId: row.task.id } : { kind: 'row', key: row.key })} disabled={!!row.task.deletedAt}>
+        <button type="button" className="task-main" onClick={() => edit(settled ? { kind: 'task', taskId: row.task.id } : { kind: 'row', key: row.key })} disabled={away || !!row.task.deletedAt}>
           <span className="task-title">{row.priority > 0 && <span className={`flag flag-${row.priority}`} title={PRIORITY[row.priority]}><Icon name="flag" size={15} /><span className="sr">{PRIORITY[row.priority]}. </span></span>}{row.title}</span>
           <span className="task-meta">
             {showDate && !history && <When row={row} />}
-            {row.missed > 0 && <span>{row.missed} more {row.missed === 1 ? 'date' : 'dates'} since</span>}
+            {row.missed > 0 && <span>{row.missed >= MISSED_LIMIT ? `${MISSED_LIMIT}+` : row.missed} more {row.missed === 1 ? 'date' : 'dates'} since</span>}
             {row.task.recurrence && !history && <span className="with-icon"><Icon name="repeat" size={14} />{describeRule(row.task.recurrence, { short: true })}</span>}
             {history && <span>{row.occ.status === 'skipped' ? 'Skipped' : 'Finished'} {new Date(row.occ.settledAt ?? now).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: space.zone })}</span>}
-            {showList && row.list && <span className={`with-icon tone-${row.list.color}`}><Icon name={row.list.icon} size={14} />{row.list.name}</span>}
+            {showList && row.list ? <span className={`with-icon tone-${row.list.color}`}><Icon name={row.list.icon} size={14} />{row.list.name}</span> : showList && row.listName && <span>{row.listName}</span>}
             {row.tags.map((t) => <span key={t}>#{t}</span>)}
           </span>
         </button>
         {row.subtasks.length > 0 && !settled && <button type="button" className="steps-button" aria-expanded={steps} onClick={() => setSteps(!steps)}><Icon name="steps" size={16} />{stepsDone}/{row.subtasks.length}<span className="sr"> steps done. {steps ? 'Hide' : 'Show'} steps</span></button>}
-        {person && <span className={`person ${person.userId === me ? 'person-me' : ''}`} title={settled ? `Finished by ${person.name}` : `Assigned to ${person.name}`}>{person.name.slice(0, 2)}<span className="sr">, {settled ? 'finished by' : 'assigned to'} {person.name}</span></span>}
-        {!row.task.deletedAt && <Menu label={`Actions for ${row.title}`} items={rowMenu(row, app)}><Icon name="more" /></Menu>}
+        {shared && name && <span className={`person ${who === me ? 'person-me' : ''}`} title={settled ? `Finished by ${name}` : `Assigned to ${name}`}>{name.slice(0, 2)}<span className="sr">, {settled ? 'finished by' : 'assigned to'} {name}</span></span>}
+        {(!row.task.deletedAt || !refusal('edit', row.standing)) && <Menu label={`Actions for ${row.title}`} items={rowMenu(row, app)}><Icon name="more" /></Menu>}
       </div>
       {steps && !settled && (
         <ul className="steps">
@@ -183,18 +199,19 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
       <div className="quick-line">
         <Icon name="plus" />
         <input ref={input} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { clear(); input.current?.blur(); } }} placeholder={`Add a task ${where}`} aria-label={`Add a task ${where}`} aria-describedby={text ? hintId : undefined} maxLength={400} enterKeyHint="done" autoComplete="off" />
-        {text.trim() && <><button type="button" className="button quiet quick-details" aria-label="Add details" onClick={() => { edit({ kind: 'new', draft }); clear(); }}><Icon name="settings" size={18} /><span>Details</span></button><button type="submit" className="button primary">Add</button></>}
+        {text.trim() && <><button type="button" className="button quiet quick-details" aria-label="Add details" onClick={() => edit({ kind: 'new', draft, onSaved: clear })}><Icon name="settings" size={18} /><span>Details</span></button><button type="submit" className="button primary">Add</button></>}
       </div>
       {text.trim() && (
         <div className="quick-read" id={hintId}>
           {smart && <span className="quick-title">{draft.title || 'Add a name for this task'}</span>}
           {draft.recurrence
             ? <span className="with-icon"><Icon name="repeat" size={15} />{describeRule(draft.recurrence)}</span>
-            : <span className="with-icon"><Icon name="today" size={15} />{draft.dueDate ? relativeDay(draft.dueDate, today) : 'No date'}</span>}
+            : <span className="with-icon"><Icon name="today" size={15} />{draft.dueDate ? exactDay(draft.dueDate, today) : 'No date'}</span>}
           {draft.dueTime && <span className="with-icon"><Icon name="clock" size={15} />{formatTime(draft.dueTime)}</span>}
           {draft.priority > 0 && <span>{PRIORITY[draft.priority]}</span>}
           {draft.tags.map((t) => <span key={t}>#{t}</span>)}
           {draft.recurrence && <span className="quick-dates">Next: {previewDates(draft.recurrence, 3).map((d) => formatWithYear(d).replace(/^\w+, /, '')).join('; ')}</span>}
+          {!literal && read.problems.map((p) => <span key={p.phrase} className="quick-problem">“{p.phrase}” stays in the name. {p.why}</span>)}
           {read.understood && <button type="button" className="text-button" onClick={() => setLiteral(!literal)}>{literal ? 'Read dates from the text' : 'Keep the text as typed'}</button>}
         </div>
       )}

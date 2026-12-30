@@ -1,9 +1,9 @@
 import { useMemo, useRef, useEffect, useState, type ReactNode } from 'react';
 import { addDays, formatLong, relativeDay } from '../../domain/dates.ts';
 import { LIST_COLORS, LIST_ICONS, type TaskList } from '../../domain/types.ts';
-import { applyFilter, archivedRows, historyRows, NO_FILTER, openRows, settledDate, todayView, upcomingView, type TaskFilter, type TaskRow as Row } from '../../domain/views.ts';
+import { applyFilter, archivedRows, deletedRows, historyRows, NO_FILTER, openRows, settledDate, sortRows, todayView, upcomingView, type TaskFilter, type TaskSort, type TaskRow as Row } from '../../domain/views.ts';
 import { Icon } from '../components/Icon.tsx';
-import { Dialog, Empty, Field, Menu } from '../components/kit.tsx';
+import { Choice, Dialog, Empty, Field, Menu } from '../components/kit.tsx';
 import { PageHead } from '../components/Shell.tsx';
 import { ProjectedRow, QuickAdd, Section, TaskRow } from '../components/Tasks.tsx';
 import { go, href, useRoute } from '../router.ts';
@@ -12,8 +12,13 @@ import { useApp } from '../state.tsx';
 const NONE = {};
 
 export function TodayPage() {
-  const { space, today } = useApp();
-  const view = useMemo(() => todayView(space, today), [space, today]);
+  const { space, today, me } = useApp();
+  const shared = space.members.length > 1;
+  const [who, setWho] = useState<'all' | 'mine'>(() => (localStorage.getItem('questkeep.who') === 'mine' ? 'mine' : 'all'));
+  const all = useMemo(() => todayView(space, today), [space, today]);
+  // "Mine" keeps what is assigned to me and what nobody has taken, so shared chores do not go unseen.
+  const mine = (rows: Row[]) => (shared && who === 'mine' ? rows.filter((r) => !r.assigneeId || r.assigneeId === me) : rows);
+  const view = { overdue: mine(all.overdue), due: mine(all.due), done: shared && who === 'mine' ? all.done.filter((r) => r.occ.settledBy === me) : all.done };
   const defaults = useMemo(() => ({ dueDate: today }), [today]);
   const groups = [...space.lists.map((l) => ({ list: l as TaskList | null, rows: view.due.filter((r) => r.list?.id === l.id) })), { list: null, rows: view.due.filter((r) => !r.list) }].filter((g) => g.rows.length);
   const clear = !view.overdue.length && !view.due.length;
@@ -21,6 +26,7 @@ export function TodayPage() {
     <>
       <PageHead title="Today" sub={formatLong(today)} figure />
       <QuickAdd where="for today" defaults={defaults} />
+      {shared && <div className="whose"><Choice label="Show" hideLabel value={who} options={[{ id: 'all', name: 'Everyone’s' }, { id: 'mine', name: 'Mine and unassigned' }]} onChange={(v) => { localStorage.setItem('questkeep.who', v); setWho(v); }} /></div>}
       {view.overdue.length > 0 && <Section title="Overdue" icon="clock" tone="late" count={view.overdue.length}>{view.overdue.map((r) => <TaskRow key={r.key} row={r} showList />)}</Section>}
       {groups.map((g) => <Section key={g.list?.id ?? 'none'} title={g.list?.name ?? 'Inbox'} icon={g.list?.icon ?? 'inbox'} tone={g.list?.color} count={g.rows.length}>{g.rows.map((r) => <TaskRow key={r.key} row={r} showDate={!!r.due?.time} />)}</Section>)}
       {clear && (view.done.length
@@ -124,7 +130,7 @@ export function ListPage() {
       <PageHead title={list.name}>
         <Menu label={`Actions for ${list.name}`} items={[
           { label: 'Edit list', icon: 'settings', onSelect: () => setEditing(true) },
-          { label: 'Remove list', icon: 'close', danger: true, onSelect: () => void attempt(async () => { await s.people.removeList(me, list.id); toast(rows.length ? 'List removed. Its tasks moved to your inbox.' : 'List removed.'); go('lists'); }) },
+          ...(space.me.role === 'member' ? [] : [{ label: 'Remove list', icon: 'close' as const, danger: true, onSelect: () => void attempt(async () => { await s.people.removeList(me, list.id); toast(rows.length ? 'List removed. Its tasks moved to your inbox.' : 'List removed.'); go('lists'); }) }]),
         ]}><Icon name="more" /></Menu>
       </PageHead>
       <QuickAdd where={`to ${list.name}`} defaults={defaults} />
@@ -138,11 +144,12 @@ export function ListPage() {
 export function AllPage() {
   const { space, today, me } = useApp();
   const [f, setF] = useState<TaskFilter>(NO_FILTER);
-  const [state, setState] = useState<'open' | 'archived'>('open');
+  const [state, setState] = useState<'open' | 'archived' | 'deleted'>('open');
+  const [sort, setSort] = useState<TaskSort>('due');
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => { if (sessionStorage.getItem('questkeep.search')) { sessionStorage.removeItem('questkeep.search'); search.current?.focus(); } }, []);
-  const base = state === 'open' ? openRows(space, today) : archivedRows(space, today);
-  const rows = applyFilter(base, f, me);
+  const base = useMemo(() => (state === 'open' ? openRows : state === 'archived' ? archivedRows : deletedRows)(space, today), [state, space, today]);
+  const rows = sortRows(applyFilter(base, f, me), sort);
   const tags = [...new Set(base.flatMap((r) => r.tags))].sort();
   const active = JSON.stringify(f) !== JSON.stringify(NO_FILTER);
   const set = (p: Partial<TaskFilter>) => setF({ ...f, ...p });
@@ -151,7 +158,8 @@ export function AllPage() {
       <PageHead title="All tasks" />
       <div className="filters" role="search">
         <label className="search"><Icon name="search" /><input ref={search} type="search" placeholder="Search names, notes, steps, and tags" aria-label="Search tasks" value={f.text} onChange={(e) => set({ text: e.target.value })} /></label>
-        <select aria-label="Status" value={state} onChange={(e) => setState(e.target.value as 'open')}><option value="open">Open</option><option value="archived">Archived</option></select>
+        <select aria-label="Status" value={state} onChange={(e) => setState(e.target.value as 'open')}><option value="open">Open</option><option value="archived">Archived</option><option value="deleted">Deleted</option></select>
+        <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as TaskSort)}><option value="due">Due soonest</option><option value="priority">Highest priority</option><option value="title">Name</option><option value="newest">Newest first</option></select>
         <select aria-label="List" value={f.listId} onChange={(e) => set({ listId: e.target.value })}><option value="all">Any list</option><option value="none">Inbox</option>{space.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
         <select aria-label="Priority" value={f.priority} onChange={(e) => set({ priority: Number(e.target.value) as 0 })}><option value={0}>Any priority</option><option value={3}>High</option><option value={2}>Medium</option><option value={1}>Low</option></select>
         {tags.length > 0 && <select aria-label="Tag" value={f.tag ?? ''} onChange={(e) => set({ tag: e.target.value || null })}><option value="">Any tag</option>{tags.map((t) => <option key={t} value={t}>#{t}</option>)}</select>}
@@ -160,7 +168,7 @@ export function AllPage() {
       </div>
       <p className="hint" role="status">{rows.length} {rows.length === 1 ? 'task' : 'tasks'}{active && <> <button type="button" className="text-button" onClick={() => setF(NO_FILTER)}>Clear filters</button></>}</p>
       {rows.length ? <ul className="tasks loose">{rows.map((r) => <TaskRow key={r.key} row={r} showList />)}</ul>
-        : <Empty title={active ? 'No tasks match.' : state === 'archived' ? 'Nothing archived.' : 'No open tasks.'}>{active ? 'Try fewer filters or a shorter search.' : state === 'archived' ? 'Archive a task to put it away without losing its history.' : undefined}</Empty>}
+        : <Empty title={active ? 'No tasks match.' : state === 'archived' ? 'Nothing archived.' : state === 'deleted' ? 'Nothing deleted.' : 'No open tasks.'}>{active ? 'Try fewer filters or a shorter search.' : state === 'archived' ? 'Archive a task to put it away without losing its history.' : state === 'deleted' ? 'Deleted tasks wait here in case you want one back.' : undefined}</Empty>}
     </>
   );
 }

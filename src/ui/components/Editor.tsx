@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
-import { formatShort, formatWithYear } from '../../domain/dates.ts';
+import { formatShort, formatTime, formatWithYear } from '../../domain/dates.ts';
+import { DomainError } from '../../domain/errors.ts';
+import { sameRule } from '../../domain/recurrence.ts';
+import { refusal } from '../../domain/permissions.ts';
 import { REWARDS, type Effort } from '../../domain/rewards.ts';
 import type { Priority, ReminderSpec, TaskDraft } from '../../domain/types.ts';
+import { openingDate, settlingDay } from '../../domain/schedule.ts';
 import { toRow } from '../../domain/views.ts';
 import { emptyDraft } from '../../services/tasks.ts';
 import { useApp, type EditTarget } from '../state.tsx';
 import { Icon } from './Icon.tsx';
-import { Choice, Dialog, Field } from './kit.tsx';
+import { Choice, Dialog, Field, NumberBox } from './kit.tsx';
 import { RecurrenceFields } from './RecurrenceFields.tsx';
 import { useGameHere } from './Shell.tsx';
 
@@ -14,11 +18,27 @@ const REMINDERS: { id: string; name: string; spec: ReminderSpec | null }[] = [
   { id: 'none', name: 'None', spec: null }, { id: 'at-due', name: 'When it is due', spec: { type: 'at-due' } },
   ...([[10, '10 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [1440, '1 day before'], [2880, '2 days before'], [10080, '1 week before']] as const).map(([m, name]) => ({ id: String(m), name, spec: { type: 'before', minutes: m } as ReminderSpec })),
 ];
+const UNITS = [{ id: 1, name: 'minutes' }, { id: 60, name: 'hours' }, { id: 1440, name: 'days' }] as const;
+const LONGEST = 60 * 1440;
+
+/** Any lead time, in the largest unit that fits it evenly. */
+function CustomReminder({ minutes, onChange }: { minutes: number; onChange: (minutes: number) => void }) {
+  const [unit, setUnit] = useState<number>(() => UNITS.findLast((u) => minutes % u.id === 0)!.id);
+  const most = Math.floor(LONGEST / unit);
+  return (
+    <div className="inline-fields">
+      <NumberBox label="How long before" value={Math.max(1, Math.round(minutes / unit))} min={1} max={Math.min(9999, most)} onChange={(n) => onChange(n * unit)} />
+      <select aria-label="Unit of time before" value={unit} onChange={(e) => { const next = Number(e.target.value); const n = Math.min(Math.floor(LONGEST / next), Math.max(1, Math.round(minutes / unit))); setUnit(next); onChange(n * next); }}>{UNITS.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+      <span>before it is due</span>
+    </div>
+  );
+}
+
 const reminderId = (r: ReminderSpec | null) => (!r ? 'none' : r.type === 'at-due' ? 'at-due' : r.type === 'exact' ? 'exact' : REMINDERS.some((x) => x.id === String(r.minutes)) ? String(r.minutes) : 'custom');
 
 export function Editor({ target, onClose }: { target: EditTarget; onClose: () => void }) {
   const app = useApp();
-  const { s, me, space, today, user, attempt, toast } = app;
+  const { s, me, space, today, now, user, attempt, toast, edit } = app;
   const game = useGameHere();
 
   // Read the task once when the editor opens, so a refresh in the background never wipes what is being typed.
@@ -28,7 +48,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
     const task = space.tasks.find((t) => t.id === (occ?.taskId ?? (target.kind === 'task' ? target.taskId : null))) ?? null;
     if (!task) return null;
     const row = occ ? toRow(space, task, occ, today) : null;
-    const { id: _i, workspaceId: _w, createdBy: _c, createdAt: _a, updatedAt: _u, archivedAt: _r, deletedAt: _d, ...series } = task;
+    const { id: _i, workspaceId: _w, createdBy: _c, createdAt: _a, updatedAt: _u, archivedAt: _r, deletedAt: _d, version: _v, revision: _n, ...series } = task;
     const one: TaskDraft | null = task.recurrence && row ? { ...series, title: row.title, notes: row.notes, priority: row.priority, tags: row.tags, effort: row.effort, assigneeId: row.assigneeId, subtasks: row.subtasks, dueDate: row.occ.dueDate, dueTime: row.occ.dueTime } : null;
     return { task, row, series: series as TaskDraft, one };
   }, []);
@@ -39,33 +59,60 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
   const [tags, setTags] = useState({ series: (start?.series.tags ?? []).join(', '), one: (start?.one?.tags ?? []).join(', ') });
   const [step, setStep] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const [customReminder, setCustomReminder] = useState(false);
+  // One id for the life of this form, so pressing Add twice adds one task.
+  const [newId] = useState(() => crypto.randomUUID());
+  const [expect, setExpect] = useState(() => start?.task ? { task: start.task.version, ...(start.row?.occ.status === 'open' ? { occurrence: { id: start.row.occ.id, version: start.row.occ.version } } : {}) } : null);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
   if (!start) return null;
 
+  const cannot = start.row && refusal('edit', start.row.standing);
   const single = scope === 'one' && one !== null;
   const d = single ? one : series;
   const set = (patch: Partial<TaskDraft>) => { setError(null); (single ? setOne : setSeries)({ ...d, ...patch } as TaskDraft); };
   const dirty = JSON.stringify([series, one, tags]) !== JSON.stringify([start.series, start.one, { series: start.series.tags.join(', '), one: (start.one?.tags ?? []).join(', ') }]) || !!step.trim();
-  const close = () => (dirty && !leaving && target.kind !== 'new' ? setLeaving(true) : onClose());
-  const history = start.task ? space.occurrences.some((o) => o.taskId === start.task!.id && o.status !== 'open') : false;
+  const close = () => (dirty && !leaving ? setLeaving(true) : onClose());
   const dated = !!(d.recurrence ? d.recurrence.start : d.dueDate);
 
-  const save = async () => {
+  // The first dates to preview: what is open now for an unchanged schedule, or where a changed one would begin.
+  const settled = start.task ? space.occurrences.filter((o) => o.taskId === start.task!.id && o.status !== 'open') : [];
+  const firstDate = !d.recurrence || single ? null
+    : start.row?.occ.status === 'open' && start.task?.recurrence && sameRule(d.recurrence, start.task.recurrence) ? start.row.occ.scheduledDate
+      : openingDate(d.recurrence, settled, settlingDay(d, user, now), user.timezone);
+
+  const save = async (over = expect) => {
     const draft: TaskDraft = {
       ...d, tags: tags[single ? 'one' : 'series'].split(/[,\s]+/),
       subtasks: step.trim() ? [...d.subtasks, { id: crypto.randomUUID(), title: step.trim() }] : d.subtasks,
     };
     setSaving(true);
     try {
-      if (start.task) await s.tasks.update(me, start.task.id, draft, single ? 'one' : 'series');
-      else await s.tasks.create(me, space.space.id, draft);
-      toast(start.task ? 'Saved.' : `Added “${draft.title.trim()}”.`);
+      if (start.task) {
+        const saved = await s.tasks.update(me, start.task.id, draft, { scope: single ? 'one' : 'series', ...(over ? { expect: single ? over : { task: over.task } } : {}) });
+        toast(!saved.open && saved.task.recurrence && start.row?.occ.status === 'open' ? 'Saved. This schedule has no dates left, so nothing is open now.' : 'Saved.');
+      } else {
+        await s.tasks.create(me, space.space.id, draft, newId);
+        if (target.kind === 'new') target.onSaved?.();
+        toast(`Added “${draft.title.trim()}”.`);
+      }
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'That did not save. Try again.');
+      if (e instanceof DomainError && e.code === 'stale') { setStale(true); setSaving(false); return; }
+      if (!(e instanceof DomainError)) console.error(e);
+      setError(e instanceof DomainError ? e.message : 'That did not save. Try again.');
       setSaving(false);
     }
+  };
+
+  // What the task looks like now, for saving on top of it after a warning.
+  const current = start.task ? space.tasks.find((t) => t.id === start.task!.id) : undefined;
+  const openNow = start.task ? space.occurrences.find((o) => o.taskId === start.task!.id && o.status === 'open') : undefined;
+  const canOverwrite = !!current && !current.deletedAt && (!single || openNow?.id === expect?.occurrence?.id);
+  const overwrite = () => {
+    const next = { task: current!.version, ...(openNow ? { occurrence: { id: openNow.id, version: openNow.version } } : {}) };
+    setExpect(next); setStale(false); void save(next);
   };
 
   const zoneNote = d.dueTime && d.timezone !== user.timezone;
@@ -73,6 +120,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
     <Dialog side title={start.task ? 'Edit task' : 'New task'} onClose={close}>
       <form className="editor" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="editor-scroll">
+          {cannot && <p className="hint with-icon"><Icon name="lock" size={16} />{cannot}</p>}
           {one && (
             <Choice label="Change" value={scope} options={[{ id: 'series', name: 'Every date' }, { id: 'one', name: `Only ${formatShort(start.row!.occ.scheduledDate!, today)}` }]} onChange={setScope} />
           )}
@@ -88,19 +136,20 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
 
           {!single && (
             <RecurrenceFields value={d.recurrence} today={today} base={d.dueDate ?? today}
-              previewFrom={start.task?.recurrence && start.row && JSON.stringify(d.recurrence) === JSON.stringify(start.task.recurrence) ? start.row.occ.scheduledDate ?? undefined : history ? today : undefined}
+              first={firstDate} restarts={!!start.task?.recurrence && !sameRule(d.recurrence, start.task.recurrence)}
               onChange={(recurrence) => set({ recurrence, dueDate: recurrence?.start ?? d.dueDate, reminder: recurrence && d.reminder?.type === 'exact' ? null : d.reminder })} />
           )}
 
           {!single && (
             <>
-              <Field label="Reminder" hint={dated && !d.dueTime && d.reminder && d.reminder.type !== 'exact' ? `All-day tasks count from ${user.settings.allDayReminderTime}. Change that in Settings.` : undefined}>
-                <select value={reminderId(d.reminder)} onChange={(e) => set({ reminder: e.target.value === 'exact' ? { type: 'exact', date: d.dueDate ?? today, time: '09:00' } : (REMINDERS.find((r) => r.id === e.target.value)?.spec ?? null) })}>
+              <Field label="Reminder" hint={d.reminder?.type === 'exact' ? 'This keeps its own date. Moving the due date does not move it.' : dated && !d.dueTime && d.reminder ? `All-day tasks count from ${formatTime(user.settings.allDayReminderTime)}. Change that in Settings.` : undefined}>
+                <select value={customReminder && d.reminder?.type === 'before' ? 'custom' : reminderId(d.reminder)} onChange={(e) => { setCustomReminder(e.target.value === 'custom'); set({ reminder: e.target.value === 'custom' ? { type: 'before', minutes: d.reminder?.type === 'before' ? d.reminder.minutes : 120 } : e.target.value === 'exact' ? { type: 'exact', date: d.dueDate ?? today, time: '09:00' } : (REMINDERS.find((r) => r.id === e.target.value)?.spec ?? null) }); }}>
                   {REMINDERS.filter((r) => dated || r.id === 'none').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                  {dated && <option value="custom">Another time before</option>}
                   {!d.recurrence && <option value="exact">On a date and time</option>}
-                  {reminderId(d.reminder) === 'custom' && <option value="custom">{(d.reminder as { minutes: number }).minutes / 60} hours before</option>}
                 </select>
               </Field>
+              {d.reminder?.type === 'before' && (customReminder || reminderId(d.reminder) === 'custom') && <CustomReminder minutes={d.reminder.minutes} onChange={(minutes) => { setCustomReminder(true); set({ reminder: { type: 'before', minutes } }); }} />}
               {d.reminder?.type === 'exact' && (
                 <div className="editor-pair">
                   <Field label="Remind on"><input type="date" value={d.reminder.date} onChange={(e) => e.target.value && set({ reminder: { ...(d.reminder as { type: 'exact'; date: string; time: string }), date: e.target.value } })} /></Field>
@@ -148,10 +197,16 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
         <footer className="editor-foot">
           {error && <p className="problem" role="alert">{error}</p>}
           {leaving ? (
-            <><p>Discard your changes?</p><button type="button" className="button" onClick={() => setLeaving(false)}>Keep editing</button><button type="button" className="button danger" onClick={onClose}>Discard</button></>
+            <><p>{start.task ? 'Discard your changes?' : 'Discard this task?'}</p><button type="button" className="button" onClick={() => setLeaving(false)}>Keep editing</button><button type="button" className="button danger" onClick={onClose}>Discard</button></>
+          ) : stale ? (
+            <>
+              <p role="alert">{canOverwrite ? 'This task changed since you opened it. What you typed is still here.' : single ? 'This date was finished or replaced since you opened it. What you typed is still here to copy.' : 'This task is gone. What you typed is still here to copy.'}</p>
+              <button type="button" className="button" onClick={() => (current && !current.deletedAt ? edit({ kind: 'task', taskId: current.id }) : onClose())}>{current && !current.deletedAt ? 'Discard mine' : 'Close'}</button>
+              {canOverwrite && <button type="button" className="button primary" onClick={overwrite}>Save mine instead</button>}
+            </>
           ) : (
             <>
-              {start.task && <button type="button" className="button quiet danger" onClick={() => void attempt(async () => {
+              {start.task && !(start.row && refusal('edit', start.row.standing)) && <button type="button" className="button quiet danger" onClick={() => void attempt(async () => {
                 const id = start.task!.id;
                 await s.tasks.setState(me, id, 'deleted');
                 toast(`Deleted “${start.task!.title}”.`, { action: { label: 'Undo', run: () => void attempt(() => s.tasks.setState(me, id, 'active')) } });
@@ -159,7 +214,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
               })}>{start.task.recurrence ? 'Delete series' : 'Delete'}</button>}
               <span className="spacer" />
               <button type="button" className="button" onClick={close}>Cancel</button>
-              <button type="submit" className="button primary" disabled={saving}>{start.task ? 'Save' : 'Add task'}</button>
+              <button type="submit" className="button primary" disabled={saving || !!cannot}>{start.task ? 'Save' : 'Add task'}</button>
             </>
           )}
         </footer>
