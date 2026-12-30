@@ -6,18 +6,17 @@
 # Running it again after a failure is safe, and finishes the job.
 set -eu
 cd "$(dirname "$0")"
+. ./one-at-a-time.sh
 [ "$#" -gt 0 ] || set -- owner-password app-password secret-key
 again="sh new-secrets.sh $*"
 finish() {
   code=$?
-  trap - EXIT
-  [ "$code" -eq 0 ] || echo "This did not finish, and the server is stopped. Run it again: $again" >&2
+  wind_down
+  done_here
+  if [ "$code" -eq 0 ]; then echo "The new secrets are in use."; else echo "This did not finish, and the server is stopped. Run it again: $again" >&2; fi
   exit "$code"
 }
-trap finish EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+begin "a change of secrets"
 
 docker compose stop web
 docker compose run --rm -T --no-deps secrets python make_secrets.py /secrets --replace "$@"
@@ -29,4 +28,3 @@ ALTER ROLE questkeep PASSWORD :'password';
 SQL
 docker compose run --rm -T --no-deps migrate
 if [ -n "$(docker compose ps -aq web)" ]; then docker compose start web; else docker compose up -d; fi
-echo "The new secrets are in use."

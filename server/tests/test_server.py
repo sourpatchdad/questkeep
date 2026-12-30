@@ -255,3 +255,22 @@ def test_secrets_are_made_once_and_only_where_needed(tmp_path: Path) -> None:
         make_secrets.main(tmp_path)
     make_secrets.main(tmp_path, ["app-password"])
     make_secrets.main(tmp_path)
+
+
+def test_a_saved_signing_key_goes_back_whole_or_not_at_all(tmp_path: Path) -> None:
+    make_secrets.main(tmp_path)
+    before = (tmp_path / "web" / "secret-key").read_text()
+    for p in tmp_path.rglob("*"):
+        p.chmod(0o700)
+
+    def put_back(copy: str) -> int:
+        command = [sys.executable, make_secrets.__file__, str(tmp_path), "--put-back", "secret-key"]
+        return subprocess.run(command, input=copy, text=True, capture_output=True, check=False).returncode
+
+    for wrong in ("", before[:-1], before + "x", before[:-1] + " ", f"{before}\n{before}"):
+        assert put_back(wrong) != 0
+        assert (tmp_path / "web" / "secret-key").read_text() == before
+    saved = "k" * 64
+    assert put_back(saved + "\n") == 0
+    assert (tmp_path / "web" / "secret-key").read_text() == (tmp_path / "migrate" / "secret-key").read_text() == saved
+    assert (tmp_path / "web" / "app-password").read_text() != saved

@@ -44,16 +44,16 @@ Copy the folder to another machine or a storage service every day. The files are
 
 Run the same command by hand before every upgrade, and write down which version of Questkeep was running.
 
-## Keep a copy of the secrets, if you want one
+## Keep a copy of the signing key, if you want one
 
-You can recover without it. A copy only spares people from signing in again.
+You can recover without it. A copy only spares people from signing in again, and only when the key is lost and the database is not. A database password needs no copy, because you can always make a new one.
 
 ```
 set -o pipefail
-docker compose run --rm -T --no-deps --cap-add DAC_READ_SEARCH secrets tar -C /secrets -cf - postgres migrate web | age -R /path/to/backups/recipients.txt > /path/to/secrets.tar.age && echo saved
+sh signing-key.sh save | age -R /path/to/backups/recipients.txt > /path/to/signing-key.age && echo saved
 ```
 
-Trust the file only if it says `saved`. Keep it somewhere other than the database backups. Make a new copy after you change a secret.
+Trust the file only if it says `saved`. Keep it somewhere other than the database backups. Make a new copy after you change the key, and delete the old one.
 
 ## Restore a backup
 
@@ -68,23 +68,19 @@ age -d -i questkeep-backup-key.txt questkeep-2027-01-05-031000.dump.age | ssh se
 
 Without `ssh`, copy the key to the server, run the same thing there, and delete the key afterward.
 
-The backup is loaded and upgraded beside the current data. Only when that has worked does the server stop for a few seconds while the two trade places. A wrong key, a damaged file, a failed upgrade, or pressing Ctrl+C before that moment changes nothing. The last lines always say whether the data was replaced.
+The script waits for the whole backup before it does anything, so a wrong key, a damaged file, or a connection that drops halfway changes nothing. It loads and upgrades the backup beside the current data. Only when that has worked does the server stop for a few seconds while the two trade places. The last lines say whether the data was replaced. If your connection drops and you miss them, the server comes back either way, and `docker compose exec postgres psql -U questkeep -l` lists the data from before if there was a trade.
 
 The data from before stays in the database under another name, and the script prints the command that removes it. It takes as much space as it did, so remove it when you are sure.
 
-Every device notices the restore and loads everything again. A restore also brings back who was a member, and their passwords, as of that day. Repeat any removal or password reset made since.
+Every device notices the restore and loads everything again. Everybody signs in again, because an old backup can hold a session that somebody has ended since. A restore also brings back who was a member, and their passwords, as of that day. Repeat any removal or password reset made since.
+
+## One at a time
+
+A backup, a restore, and a change of secrets never run at the same time. The second one stops and says what is running. If the first was cut off by a power cut, the message names a folder to remove. Do not upgrade Questkeep while one of them runs.
 
 ## Recover from a loss
 
 **The machine is gone.** Install Questkeep on a new one, with the same address and settings, and start it. It makes new secrets and an empty database. Then restore the newest backup.
-
-To keep people signed in, put the secrets back before the first start. As with a restore, the first half can run on your own computer:
-
-```
-set -o pipefail
-age -d -i questkeep-backup-key.txt secrets.tar.age | docker compose run --rm -T --no-deps --cap-add FOWNER secrets tar -C /secrets -xpf -
-docker compose up -d --wait
-```
 
 **A database password is lost or leaked.** Make new ones. The old ones stop working at once. This also works when the server no longer starts.
 
@@ -98,12 +94,11 @@ sh new-secrets.sh owner-password app-password
 sh new-secrets.sh secret-key
 ```
 
-**The signing key is lost and you have a copy.** Put back only that key. The passwords in the copy may be older than the ones in use.
+**The signing key is lost and you have a copy.** Put it back. Never do this after a leak.
 
 ```
 set -o pipefail
-age -d -i questkeep-backup-key.txt secrets.tar.age | docker compose run --rm -T --no-deps --cap-add FOWNER secrets tar -C /secrets -xpf - migrate/secret-key web/secret-key
-docker compose restart web
+age -d -i questkeep-backup-key.txt signing-key.age | sh signing-key.sh put-back
 ```
 
 **The backup key is lost.** Make a new one, change `recipients.txt`, and run a backup right away. Older backups cannot be opened.

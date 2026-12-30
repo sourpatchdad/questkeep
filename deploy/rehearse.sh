@@ -46,13 +46,39 @@ add before
 epoch=$(sql "SELECT epoch FROM household_serverstate")
 first_key=$(secret web secret-key) first_app=$(secret web app-password) first_owner=$(secret postgres owner-password)
 saved=$(bash ./nightly-backup.sh "$kept/backups")
-docker compose run --rm -T --no-deps --cap-add DAC_READ_SEARCH secrets tar -C /secrets -cf - postgres migrate web </dev/null | age -R "$kept/backups/recipients.txt" >"$kept/secrets.tar.age"
-for file in "$saved" "$kept/secrets.tar.age"; do same "$(basename "$file" | cut -c1-9) is encrypted" "$(head -c 21 "$file")" "age-encryption.org/v1"; done
+sh ./signing-key.sh save | age -R "$kept/backups/recipients.txt" >"$kept/signing-key.age"
+for file in "$saved" "$kept/signing-key.age"; do same "$(basename "$file" | cut -c1-9) is encrypted" "$(head -c 21 "$file")" "age-encryption.org/v1"; done
 
 add after
-if age -d -i "$kept/key.txt" "$saved" | head -c 3000 | sh ./restore.sh >/dev/null 2>&1; then fail "a damaged backup was accepted."; fi
-ready
-same "a damaged backup changes nothing" "$(names)" "after,before"
+age -d -i "$kept/key.txt" "$saved" >"$kept/whole.dump"
+web_since() { docker inspect -f '{{.State.StartedAt}}' "$(docker compose ps -q web)"; }
+since=$(web_since)
+refused() { # what is wrong with it, a file
+  if sh ./restore.sh <"$2" >"$kept/said.txt" 2>&1; then fail "$1 was accepted."; fi
+  grep -q "not a whole Questkeep backup" "$kept/said.txt" || fail "$1 was refused for another reason: $(cat "$kept/said.txt")"
+  same "$1 changes nothing" "$(names)" "after,before"
+}
+head -c 3000 "$kept/whole.dump" >"$kept/cut.dump"
+refused "a backup cut short" "$kept/cut.dump"
+head -c -1 "$kept/whole.dump" >"$kept/cut.dump"
+refused "a backup without its last byte" "$kept/cut.dump"
+: >"$kept/cut.dump"
+refused "an empty backup, as from a wrong key" "$kept/cut.dump"
+same "none of them stopped the server" "$(web_since)" "$since"
+
+# One restore waits for the rest of its backup while everything else tries to start.
+{ head -c 3000 "$kept/whole.dump"; sleep 12; } | sh ./restore.sh >/dev/null 2>&1 &
+first=$!
+until [ -e .maintenance/what ]; do sleep 0.1; done
+for other in "backup.sh" "restore.sh" "new-secrets.sh" "signing-key.sh save" "signing-key.sh put-back"; do
+  status=0
+  # shellcheck disable=SC2086
+  sh ./$other <"$kept/whole.dump" 2>"$kept/said.txt" | cat >/dev/null || status=$?
+  same "$other waits its turn" "$status $(grep -c 'a restore, since' "$kept/said.txt")" "75 1"
+done
+if wait "$first"; then fail "half a backup was accepted."; fi
+same "the way is clear again" "$([ -e .maintenance ] && echo taken || echo clear)" "clear"
+same "nothing changed meanwhile" "$(names) $(secret web secret-key)" "after,before $first_key"
 
 sql "INSERT INTO django_migrations (app, name, applied) VALUES ('household', '9999_future', now())"
 sh ./backup.sh >"$kept/newer.dump"
@@ -61,6 +87,14 @@ if sh ./restore.sh <"$kept/newer.dump" >"$kept/newer.txt" 2>&1; then fail "a bac
 grep -q "newer version of Questkeep" "$kept/newer.txt" || fail "a backup from a newer version was refused for another reason."
 ready
 same "a backup from a newer version changes nothing" "$(names)" "after,before"
+
+# The connection drops at the worst moment. This reader leaves as soon as it hears that the server is stopping.
+restore "$saved" 2>&1 | grep -m1 "Stopping" || true
+same "the restore let go" "$([ -e .maintenance ] && echo taken || echo clear)" "clear"
+ready
+same "a restore nobody watches leaves the server running" "$(names | grep -c before)" "1"
+sql "SELECT 'DROP DATABASE ' || datname FROM pg_database WHERE datname LIKE 'questkeep_before_%'" | while read -r drop; do sql "$drop"; done
+[ "$(names)" = "after,before" ] || add after
 
 restore "$saved"
 ready
@@ -79,8 +113,10 @@ same "the old owner password is refused" "$(login questkeep "$first_owner")" "re
 same "the new owner password works" "$(login questkeep "$(secret postgres owner-password)")" "in"
 same "new secrets keep the data" "$(names)" "before"
 
-age -d -i "$kept/key.txt" "$kept/secrets.tar.age" | docker compose run --rm -T --no-deps --cap-add FOWNER secrets tar -C /secrets -xpf - migrate/secret-key web/secret-key
-docker compose restart web
+second_key=$(secret web secret-key)
+if printf %s "${first_key%?}" | sh ./signing-key.sh put-back >/dev/null 2>&1; then fail "half a signing key was accepted."; fi
+same "half a signing key changes nothing" "$(secret web secret-key)" "$second_key"
+age -d -i "$kept/key.txt" "$kept/signing-key.age" | sh ./signing-key.sh put-back
 ready
 same "the copy of the signing key is back" "$(secret web secret-key)" "$first_key"
 
@@ -98,14 +134,5 @@ same "a new machine starts empty" "$(names)" "nobody"
 restore "$saved"
 ready
 same "a new machine with only the database backup" "$(names)" "before"
-
-# The same, with the secrets put back first, so nobody has to sign in again.
-docker compose down -v
-age -d -i "$kept/key.txt" "$kept/secrets.tar.age" | docker compose run --rm -T --no-deps --cap-add FOWNER secrets tar -C /secrets -xpf -
-docker compose up -d --wait --wait-timeout 180
-same "the old signing key is back" "$(secret web secret-key)" "$first_key"
-restore "$saved"
-ready
-same "a new machine with both backups" "$(names)" "before"
 same "the app still cannot change tables" "$(sql "SELECT has_schema_privilege('questkeep_app', 'public', 'CREATE')")" "f"
 echo "Every recovery worked."

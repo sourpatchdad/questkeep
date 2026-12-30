@@ -6,8 +6,9 @@ umask 077
 here=$(cd "$(dirname "$0")" && pwd)
 backups=$(cd "${1:?Name the folder for backups.}" && pwd)
 file="$backups/questkeep-$(date -u +%Y-%m-%d-%H%M%S).dump.age"
-trap 'rm -f "$file.part"' EXIT
-sh "$here/backup.sh" | age -R "$backups/recipients.txt" >"$file.part"
-mv "$file.part" "$file"
+part="$file.$$.part"
+trap 'rm -f "$part"' EXIT
+sh "$here/backup.sh" | age -R "$backups/recipients.txt" >"$part"
+mv "$part" "$file"
 find "$backups" -name 'questkeep-*.dump.age' -mtime +14 -delete
 echo "$file"

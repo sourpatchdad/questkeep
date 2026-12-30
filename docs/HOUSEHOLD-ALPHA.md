@@ -518,7 +518,7 @@ The dumps and the secrets are kept apart. Database passwords can be made again a
 4. Run `questkeep check`, which applies the rules in [What must always be true](INVARIANTS.md) to the whole database and lists any that fail.
 5. Stop `web` and `worker`, let the two databases trade places, and start again. The old one is kept until someone deletes it. If an earlier step fails, nothing has changed.
 
-Sessions end because an old dump can hold one that was cancelled later. A restore also brings back older passwords and memberships. `after_restore` prints the time of the dump, and an admin repeats any password reset or removal made since.
+Every restore ends every session, whichever signing key is in use, because an old dump can hold one that was cancelled later. A restore also brings back older passwords and memberships. `after_restore` prints the time of the dump, and an admin repeats any password reset or removal made since.
 
 The restore is practiced before real data goes in, and then every quarter. The first practice measures how long it takes. The target is under one hour. A practice counts only when someone signs in to the restored copy and `questkeep check` passes.
 

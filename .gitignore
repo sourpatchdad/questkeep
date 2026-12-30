@@ -25,3 +25,4 @@ __pycache__/
 
 # One machine's own setup
 deploy/compose.override.yml
+deploy/.maintenance/
