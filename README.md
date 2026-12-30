@@ -41,11 +41,11 @@ Open http://localhost:5181. Each port keeps its own data.
 | `npx playwright install chromium` | One-time browser download for the next command |
 | `npm run test:e2e` | The main flows in Chromium at 1440 by 900 and 390 by 844. [Contributing](CONTRIBUTING.md) covers Firefox and WebKit |
 
-Results on December 30, 2026: typecheck clean, 344 of 344 unit and integration tests passed, 156 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium and Firefox on Windows 11, and in WebKit on Linux. No test needs a secret or a network service.
+Results on December 30, 2026: typecheck clean, 345 of 345 unit and integration tests passed, 156 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium and Firefox on Windows 11, and in WebKit on Linux. No test needs a secret or a network service.
 
 The browser tests also run axe on every page in both themes, drive the core loop from the keyboard, hold the scene still under reduced motion, and check seven widths from 320 to 1440 pixels at normal and double text size.
 
-`npm run screenshots` redraws `docs/screenshots`. `npm run art` redraws `docs/art` and the app icon.
+`npm run screenshots` redraws `docs/screenshots`. `npm run art` redraws `docs/art` and the app icon. `npm run licenses` rewrites the notices for bundled libraries and fonts, and a test fails when they are out of date.
 
 ## Known limitations
 
@@ -63,7 +63,7 @@ The browser tests also run axe on every page in both themes, drive the core loop
 
 ## License
 
-No license has been chosen. Until the owner picks one, the code and art are not licensed for reuse. Bundled fonts and libraries keep their own licenses, listed in [Art](docs/ART.md) and `package-lock.json`.
+Questkeep's own code and art are under the [MIT License](LICENSE). The fonts and libraries in the build keep their own licenses. Every build carries their notices in `third-party-licenses.txt`, and the source is [here](public/third-party-licenses.txt).
 
 ## More
 

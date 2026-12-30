@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Project
+
+- Questkeep's code and art are now under the MIT License. Bundled libraries and fonts keep their own, and each build carries their notices.
+
 ### Your data
 
 - Changing how a task repeats no longer touches dates you already finished. History keeps the name, list, and coins from the day you finished.
@@ -42,4 +46,4 @@ The first local prototype.
 
 ## How releases will work
 
-Nothing has been released. A first release needs a license, a passing workflow on `main`, and the owner's approval. After that, each release gets a version here, a tag, and a note on whether it changes stored data.
+Nothing has been released. A first release needs a passing workflow on `main`, and the owner's approval. After that, each release gets a version here, a tag, and a note on whether it changes stored data.

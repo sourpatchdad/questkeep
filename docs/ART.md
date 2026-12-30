@@ -4,7 +4,7 @@ Every sprite, icon, and scene in Questkeep was made for this project and is draw
 
 ## Licenses
 
-The repository does not yet state a license for its own code and art. The owner should choose one before sharing it.
+The original art in this repository, including every sprite, icon, scene, and contact sheet, is under the same [MIT License](../LICENSE) as the code. The fonts are not part of that. They keep the license below, and its full text ships with every build in `third-party-licenses.txt`.
 
 | Font | Used for | License |
 | --- | --- | --- |
