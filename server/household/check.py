@@ -18,7 +18,8 @@ from rules.schedule import Settled, next_date, occurrence_key, opening_date
 from rules.shapes import CalendarRule, TaskDraft
 
 from . import clock, reminders
-from .models import LedgerEntry, Membership, Occurrence, Reminder, Space, Task
+from .belongings import ITEMS, known_appearance
+from .models import Character, Decoration, Equipment, InventoryItem, LedgerEntry, Membership, Occurrence, Reminder, SavedLook, Space, Task
 from .reminders import assignee_of
 from .tasks import FOR_ONE_DATE, RECORDED, draft_of, rule_of
 
@@ -40,6 +41,7 @@ def _all() -> Iterator[str]:
     paid = Payments()
     yield from paid.problems
     yield from _tasks(members, paid)
+    yield from _belongings()
 
 
 def _spaces() -> Iterator[str]:
@@ -222,3 +224,37 @@ def _ringing(task: Task, o: Occurrence, had: Reminder | None) -> Iterator[str]:
         yield f"the reminder for date {o.pk} rings at the wrong moment"
     if had.status == Reminder.Status.SCHEDULED and had.fire_at != had.due_at and had.fire_at > clock.now() + LONGEST_SNOOZE:
         yield f"the reminder for date {o.pk} waits longer than any snooze"
+
+
+def _belongings() -> Iterator[str]:
+    """Everything owned was bought, everything bought is still owned, and what is worn or placed fits where it is."""
+    owned = set(InventoryItem.objects.values_list("person_id", "item_id"))
+    bought = set(LedgerEntry.objects.filter(kind=Kind.PURCHASE).values_list("person_id", "item_id"))
+    for person_id, item_id in sorted(owned ^ bought, key=str):
+        yield f"person {person_id} {'owns something never bought' if (person_id, item_id) in owned else 'is missing something they bought'}"
+    for e in LedgerEntry.objects.filter(kind=Kind.PURCHASE):
+        if e.key != f"purchase:{e.item_id}":
+            yield f"purchase {e.pk} is not one the shop makes"
+    pets = [i for i, item in ITEMS.items() if item["category"] == "pets"]
+    for pk in InventoryItem.objects.exclude(nickname=None).exclude(item_id__in=pets).values_list("pk", flat=True):
+        yield f"belonging {pk} has a name and is not a pet"
+    worn: dict[UUID, dict[str, str]] = defaultdict(dict)
+    for x in Equipment.objects.all():
+        worn[x.person_id][x.slot] = x.item_id
+    for person_id, outfit in worn.items():
+        if not _fits(outfit):
+            yield f"person {person_id} wears something that does not go there"
+    for d in Decoration.objects.all():
+        if ITEMS.get(d.item_id, {"slot": "?"})["slot"]:
+            yield f"decoration {d.pk} does not belong in a garden"
+    for c in Character.objects.all():
+        if not (isinstance(c.appearance, dict) and known_appearance(c.appearance)):
+            yield f"the character of person {c.pk} has a look nobody could have chosen"
+    for look in SavedLook.objects.all():
+        items = look.items if isinstance(look.items, dict) else {"?": "?"}
+        if not _fits(items) or not {(look.character_id, i) for i in items.values()} <= owned:
+            yield f"look {look.pk} uses something that does not fit or is not owned"
+
+
+def _fits(outfit: dict[str, Any]) -> bool:
+    return all(i in ITEMS and ITEMS[i]["slot"] == slot and ITEMS[i]["alsoUses"] not in outfit for slot, i in outfit.items())

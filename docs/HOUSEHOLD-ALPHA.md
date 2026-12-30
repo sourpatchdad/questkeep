@@ -230,9 +230,9 @@ For people with `is_admin` only.
 
 | Call | Answer |
 | --- | --- |
-| `GET /api/changes` | `{ epoch, me, today: { zone: date }, spaces: { id: rev }, due: [reminder ids] }`. Small and cheap |
-| `GET /api/state?space={id}` | The `AppData` the app loads today, limited to what this person may see. Open dates, and dates settled in the last 30 days |
-| `GET /api/spaces/{id}/history?before=&query=` | Older settled dates, 50 at a time |
+| `GET /api/changes` | `{ epoch, now, today, me: rev, spaces: { id: rev }, due: [reminder ids] }`. `today` is the date where this person is. Small and cheap |
+| `GET /api/state?space={id}` | The `AppData` the app loads today, limited to what this person may see. Open dates, and dates settled in the last 30 days. Also a later date that was finished early, and the last date of each archived or deleted task, because pages show those. It holds the answer of `changes` from the same moment |
+| `GET /api/spaces/{id}/history?before=&query=` | Settled dates, newest first, 50 at a time. `before` is what the last page said, and `query` is words to look for |
 | `GET /api/tasks/{id}` | One task with the dates it has settled, which the editor needs to preview a new schedule |
 
 Today the app loads all history at once. Splitting it off keeps the main load the same size for years. The Completed page and the editor's preview change to use the last two calls.
@@ -296,9 +296,11 @@ A second identical call answers `{ "changed": false, "reward": { "coins": 0, "xp
 | `DELETE /api/spaces/{id}` | Hides the space at once. The command line can bring it back for 30 days. New |
 | `PUT /api/spaces/{id}/sharing` | What this person shows here |
 | `POST /api/spaces/{id}/lists`, `PATCH`, `DELETE /api/lists/{id}` | |
-| `PUT /api/me/character`, `POST`, `DELETE /api/me/looks` | |
-| `POST /api/me/purchases` | `requestId`, `itemId`, `use`. The server looks up the price |
-| `PUT /api/me/equipment`, `PUT /api/me/garden/{item}`, `PUT /api/me/pets/{item}` | |
+| `PUT /api/me/character`, `POST /api/me/looks`, `DELETE /api/me/looks/{id}` | Each answers with the character |
+| `POST /api/me/purchases` | `itemId`, `use`. The server looks up the price. The request's own key is kept with the purchase |
+| `PUT /api/me/equipment/{slot}` | One item, or `null`. Says what had to come off |
+| `PUT /api/me/equipment` | A whole outfit in one step |
+| `PUT /api/me/garden/{item}`, `PUT /api/me/pets/{item}` | `placed`, and a pet's `name` |
 
 ### Reminders and devices
 

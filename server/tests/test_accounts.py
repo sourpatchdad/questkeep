@@ -25,6 +25,7 @@ from rules.contracts import RULES
 from rules.errors import Refused
 
 from .kit import device, person, send, space, together, until_someone_waits
+from .test_keep import KEEP_TABLE
 from .test_tasks import TASK_TABLE
 
 PASSWORD = "seven quiet herons"
@@ -103,7 +104,9 @@ TABLE: dict[tuple[str, str], tuple[object, tuple[int, int, int, int]]] = {
 
 def test_every_endpoint_has_a_row() -> None:
     paths = api.get_openapi_schema(path_prefix="/")["paths"]
-    assert {(method.upper(), path) for path, methods in paths.items() for method in methods} == TABLE.keys() | TASK_TABLE.keys()
+    assert {
+        (method.upper(), path) for path, methods in paths.items() for method in methods
+    } == TABLE.keys() | TASK_TABLE.keys() | KEEP_TABLE.keys()
 
 
 @pytest.mark.django_db
@@ -129,7 +132,7 @@ def test_who_may_ask_for_what(endpoint: tuple[str, str], kind: str) -> None:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("endpoint", [e for e in (*TABLE, *TASK_TABLE) if e[0] != "GET"], ids=lambda e: " ".join(e))
+@pytest.mark.parametrize("endpoint", [e for e in (*TABLE, *TASK_TABLE, *KEEP_TABLE) if e[0] != "GET"], ids=lambda e: " ".join(e))
 def test_a_write_from_another_site_is_refused(endpoint: tuple[str, str]) -> None:
     method, path = endpoint
     path = re.sub(r"\{\w+\}", str(uuid4()), path)

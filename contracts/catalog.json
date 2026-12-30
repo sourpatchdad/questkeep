@@ -1,15 +1,15 @@
 {
   "slots": [
-    "head",
-    "face",
-    "neck",
-    "outfit",
-    "cloak",
-    "waist",
-    "back",
-    "mainHand",
-    "offHand",
-    "pet"
+    {"id":"head","name":"Head"},
+    {"id":"face","name":"Face"},
+    {"id":"neck","name":"Neck"},
+    {"id":"outfit","name":"Outfit"},
+    {"id":"cloak","name":"Cloak"},
+    {"id":"waist","name":"Waist"},
+    {"id":"back","name":"Bag"},
+    {"id":"mainHand","name":"Right hand"},
+    {"id":"offHand","name":"Left hand"},
+    {"id":"pet","name":"Pet"}
   ],
   "items": [
     {"id":"knit-cap","name":"Pompom knit cap","category":"headwear","slot":"head","alsoUses":null,"price":30,"minLevel":1},

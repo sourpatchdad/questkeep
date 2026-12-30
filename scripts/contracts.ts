@@ -1,3 +1,4 @@
+import { OPTIONS } from '../src/domain/appearance.ts';
 import { CATALOG, SLOTS } from '../src/domain/catalog.ts';
 import { addDays, addUnits, localParts, toInstant, type ISODate } from '../src/domain/dates.ts';
 import { DomainError, type ErrorCode } from '../src/domain/errors.ts';
@@ -5,7 +6,7 @@ import { refusal, type TaskAction } from '../src/domain/permissions.ts';
 import { calendarDates, dateAfter, firstDate, sameRule, toRRules, validateRule, WEEKDAYS, type CalendarRule, type RecurrenceEnd, type RecurrenceRule } from '../src/domain/recurrence.ts';
 import { levelFor, REWARDS } from '../src/domain/rewards.ts';
 import { copyOccurrence, firstOccurrence, nextOccurrence, openingDate, reminderTime, settlingDay } from '../src/domain/schedule.ts';
-import type { ReminderSpec, Role, Task, TaskDraft, TaskOccurrence, User } from '../src/domain/types.ts';
+import { LIST_COLORS, LIST_ICONS, type ReminderSpec, type Role, type Task, type TaskDraft, type TaskOccurrence, type User } from '../src/domain/types.ts';
 import { DEFAULT_SETTINGS } from '../src/data/seed.ts';
 import { checkDraft, DRAFT, emptyDraft } from '../src/services/tasks.ts';
 
@@ -220,8 +221,8 @@ const lines = (value: Record<string, unknown> | unknown[], indent = ''): string 
 };
 
 export const contracts = (): Record<string, string> => Object.fromEntries(Object.entries({
-  'rules.json': { errors: STATUS, limits: DRAFT, settings: DEFAULT_SETTINGS, rewards: REWARDS, levelStep: 50, titles: titles(), permissions: permissions() },
-  'catalog.json': { slots: SLOTS.map((s) => s.id), items: CATALOG.map(({ id, category, slot, alsoUses, price, minLevel, name }) => ({ id, name, category, slot, alsoUses: alsoUses ?? null, price, minLevel })) },
+  'rules.json': { errors: STATUS, limits: DRAFT, settings: DEFAULT_SETTINGS, rewards: REWARDS, levelStep: 50, titles: titles(), listColors: LIST_COLORS, listIcons: LIST_ICONS, appearance: Object.fromEntries(Object.entries(OPTIONS).map(([part, ids]) => [part, [...ids]])), permissions: permissions() },
+  'catalog.json': { slots: SLOTS, items: CATALOG.map(({ id, category, slot, alsoUses, price, minLevel, name }) => ({ id, name, category, slot, alsoUses: alsoUses ?? null, price, minLevel })) },
   'cases/schedule.json': schedule(),
   'cases/clock.json': clock(),
   'cases/drafts.json': { drafts: drafts() },

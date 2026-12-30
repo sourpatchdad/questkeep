@@ -21,6 +21,11 @@ def _length(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
+def shorten(text: str, units: int) -> str:
+    """Counted as the browser counts, and never through the middle of an emoji."""
+    return text.encode("utf-16-le")[: units * 2].decode("utf-16-le", "ignore")
+
+
 def one_line(text: str) -> str:
     """No space at either end, and never more than one between words."""
     return _RUN.sub(" ", text.strip(SPACE))

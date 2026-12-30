@@ -6,7 +6,8 @@ import { ACCESSORIES, BOTTOMS, SHOES, TOPS } from '../art/character/wear.ts';
 
 const ids = (list: readonly { id: string }[]) => new Set(list.map((x) => x.id));
 const dyes = ids(DYES);
-const OPTIONS: Record<keyof Appearance, ReadonlySet<string>> = {
+/** Every choice a character can be made of. */
+export const OPTIONS: Record<keyof Appearance, ReadonlySet<string>> = {
   build: new Set(['slim', 'broad', 'round']), skin: ids(SKIN_TONES), eyes: ids(EYES), eyeColor: ids(EYE_COLORS), mouth: ids(MOUTHS), detail: ids(FACE_DETAILS),
   hair: ids(HAIR_STYLES), hairColor: ids(HAIR_COLORS), top: ids(TOPS), topDye: dyes, bottom: ids(BOTTOMS), bottomDye: dyes, shoes: ids(SHOES), shoeDye: dyes, accessory: ids(ACCESSORIES), accessoryDye: dyes,
 };

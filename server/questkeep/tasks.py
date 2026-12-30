@@ -176,15 +176,15 @@ class StepsDone(Shape):
     done_subtasks: list[str]
 
 
-def _write(
-    request: HttpRequest, asked: tuple[str, UUID, int], space: Callable[[], UUID], body: Shape | None, work: Callable[[], Any]
+def write(
+    request: HttpRequest, asked: tuple[str, UUID, int], space: Callable[[], UUID] | None, body: Shape | None, work: Callable[[], Any]
 ) -> Any:
     key, epoch, sent = asked
     said = [request.method, request.path, body.model_dump(mode="json", by_alias=True, exclude_unset=True) if body else None]
-    return once(_me(request), Asked(key, epoch, sent), said, work, space=space)
+    return once(me_of(request), Asked(key, epoch, sent), said, work, space=space)
 
 
-def _me(request: HttpRequest) -> UUID:
+def me_of(request: HttpRequest) -> UUID:
     found: UUID = request.auth.person_id  # type: ignore[attr-defined]
     return found
 
@@ -195,20 +195,20 @@ def _shown(form: ShownForm) -> tasks.Shown:
 
 @router.post("/spaces/{space_id}/tasks", response=Saved, by_alias=True, exclude_unset=True)
 def add(request: HttpRequest, space_id: UUID, form: NewTask, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me, shown = _me(request), _shown(form.shown)
-    return _write(request, (key, epoch, sent), lambda: space_id, form, lambda: tasks.create(me, space_id, form.id, form.draft, shown))
+    me, shown = me_of(request), _shown(form.shown)
+    return write(request, (key, epoch, sent), lambda: space_id, form, lambda: tasks.create(me, space_id, form.id, form.draft, shown))
 
 
 @router.get("/tasks/{task_id}", response=WholeTask, by_alias=True, exclude_unset=True)
 def look(request: HttpRequest, task_id: UUID) -> Any:
-    return tasks.one(_me(request), task_id)
+    return tasks.one(me_of(request), task_id)
 
 
 @router.patch("/tasks/{task_id}", response=Saved, by_alias=True, exclude_unset=True)
 def change(request: HttpRequest, task_id: UUID, form: TaskChange, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me, at = _me(request), form.expect.occurrence
+    me, at = me_of(request), form.expect.occurrence
     expect = tasks.Expected(form.expect.task, at and (at.id, at.version))
-    return _write(
+    return write(
         request, (key, epoch, sent), lambda: tasks.space_of_task(me, task_id), form,
         lambda: tasks.update(me, task_id, form.draft, form.scope, expect, form.shown and _shown(form.shown)),
     )  # fmt: skip
@@ -216,44 +216,42 @@ def change(request: HttpRequest, task_id: UUID, form: TaskChange, key: Key, epoc
 
 @router.put("/tasks/{task_id}/state", response=Saved, by_alias=True, exclude_unset=True)
 def set_state(request: HttpRequest, task_id: UUID, form: StateChange, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
-    return _write(
+    me = me_of(request)
+    return write(
         request, (key, epoch, sent), lambda: tasks.space_of_task(me, task_id), form, lambda: tasks.set_state(me, task_id, form.state)
     )
 
 
 @router.post("/tasks/{task_id}/duplicate", response=Saved, by_alias=True, exclude_unset=True)
 def duplicate(request: HttpRequest, task_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
-    return _write(request, (key, epoch, sent), lambda: tasks.space_of_task(me, task_id), None, lambda: tasks.duplicate(me, task_id))
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: tasks.space_of_task(me, task_id), None, lambda: tasks.duplicate(me, task_id))
 
 
 @router.post("/dates/{date_id}/finish", response=Finished, by_alias=True, exclude_unset=True)
 def finish(request: HttpRequest, date_id: UUID, form: Seen, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
-    return _write(
+    me = me_of(request)
+    return write(
         request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), form, lambda: tasks.finish(me, date_id, form.version)
     )
 
 
 @router.post("/dates/{date_id}/skip", response=Skipped, by_alias=True, exclude_unset=True)
 def skip(request: HttpRequest, date_id: UUID, form: Seen, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
-    return _write(
-        request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), form, lambda: tasks.skip(me, date_id, form.version)
-    )
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), form, lambda: tasks.skip(me, date_id, form.version))
 
 
 @router.post("/dates/{date_id}/reopen", response=Reopened, by_alias=True)
 def reopen(request: HttpRequest, date_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
-    return _write(request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), None, lambda: tasks.reopen(me, date_id))
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), None, lambda: tasks.reopen(me, date_id))
 
 
 @router.put("/dates/{date_id}/due", response=Saved, by_alias=True, exclude_unset=True)
 def move(request: HttpRequest, date_id: UUID, form: Move, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
-    return _write(
+    me = me_of(request)
+    return write(
         request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), form,
         lambda: tasks.move(me, date_id, form.date, form.time, form.version),
     )  # fmt: skip
@@ -261,41 +259,41 @@ def move(request: HttpRequest, date_id: UUID, form: Move, key: Key, epoch: Epoch
 
 @router.put("/dates/{date_id}/claim", response=Saved, by_alias=True, exclude_unset=True)
 def claim(request: HttpRequest, date_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
-    return _write(request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), None, lambda: tasks.claim(me, date_id, True))
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), None, lambda: tasks.claim(me, date_id, True))
 
 
 @router.delete("/dates/{date_id}/claim", response=Saved, by_alias=True, exclude_unset=True)
 def hand_back(request: HttpRequest, date_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
-    return _write(request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), None, lambda: tasks.claim(me, date_id, False))
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), None, lambda: tasks.claim(me, date_id, False))
 
 
 @router.put("/dates/{date_id}/steps/{step_id}", response=StepsDone, by_alias=True)
 def set_step(request: HttpRequest, date_id: UUID, step_id: str, form: StepChange, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
-    return _write(
+    me = me_of(request)
+    return write(
         request, (key, epoch, sent), lambda: tasks.space_of_date(me, date_id), form, lambda: tasks.set_step(me, date_id, step_id, form.done)
     )
 
 
 @router.post("/reminders/{date_id}/snooze", response=Done, by_alias=True)
 def snooze(request: HttpRequest, date_id: UUID, form: Snooze, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
+    me = me_of(request)
 
     def work() -> dict[str, bool]:
         reminders.snooze(me, date_id, form.how)
         return {"ok": True}
 
-    return _write(request, (key, epoch, sent), lambda: reminders.space_of(me, date_id), form, work)
+    return write(request, (key, epoch, sent), lambda: reminders.space_of(me, date_id), form, work)
 
 
 @router.post("/reminders/{date_id}/dismiss", response=Done, by_alias=True)
 def dismiss(request: HttpRequest, date_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = _me(request)
+    me = me_of(request)
 
     def work() -> dict[str, bool]:
         reminders.dismiss(me, date_id)
         return {"ok": True}
 
-    return _write(request, (key, epoch, sent), lambda: reminders.space_of(me, date_id), None, work)
+    return write(request, (key, epoch, sent), lambda: reminders.space_of(me, date_id), None, work)

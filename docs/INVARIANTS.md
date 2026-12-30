@@ -16,7 +16,7 @@ Each rule names where the code keeps it. `src/services/backupCheck.ts` checks mo
 7. A balance is the sum of ledger entries. Nothing stores a balance.
 8. Finishing pays once. Reopening returns exactly what that finish paid. The database refuses a second entry with the same key.
 9. A repeated purchase request returns the first result. The same request id with different contents is refused.
-10. Nobody loses an item they bought.
+10. Nobody loses an item they bought. Everything owned was bought, and what is worn or placed is owned and fits where it is.
 
 ## Reminders
 

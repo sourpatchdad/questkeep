@@ -240,6 +240,62 @@ class LedgerEntry(models.Model):
         ]
 
 
+class Character(models.Model):
+    """How someone looks. The choices are in contracts/rules.json."""
+
+    person = models.OneToOneField(Person, primary_key=True, on_delete=models.PROTECT)
+    name = models.CharField(max_length=24)
+    pronouns = models.CharField(max_length=24, blank=True)
+    appearance = models.JSONField()
+    created_at = models.DateTimeField()
+
+    class Meta:
+        constraints: ClassVar = [models.CheckConstraint(condition=~Q(name=""), name="character_is_named")]
+
+
+class SavedLook(models.Model):
+    """An outfit to change into. It names what it uses, and all of it was owned when it was saved."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    character = models.ForeignKey(Character, on_delete=models.PROTECT, related_name="looks")
+    name = models.CharField(max_length=24)
+    items = models.JSONField()
+    created_at = models.DateTimeField()
+
+
+class InventoryItem(models.Model):
+    """Something someone bought. Nothing ever takes it away."""
+
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    item_id = models.CharField(max_length=40)
+    acquired_at = models.DateTimeField()
+    nickname = models.CharField(max_length=24, null=True, help_text="A pet's name.")
+
+    class Meta:
+        # What is worn or placed points at this pair, so nobody can wear what they do not own. The migration adds those keys in SQL.
+        constraints: ClassVar = [models.UniqueConstraint(fields=["person", "item_id"], name="inventory_owned_once")]
+
+
+class Equipment(models.Model):
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    slot = models.CharField(max_length=10)
+    item_id = models.CharField(max_length=40)
+
+    class Meta:
+        constraints: ClassVar = [
+            models.UniqueConstraint(fields=["person", "slot"], name="equipment_one_per_slot"),
+            models.UniqueConstraint(fields=["person", "item_id"], name="equipment_worn_once"),
+        ]
+
+
+class Decoration(models.Model):
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    item_id = models.CharField(max_length=40)
+
+    class Meta:
+        constraints: ClassVar = [models.UniqueConstraint(fields=["person", "item_id"], name="decoration_placed_once")]
+
+
 class SignIn(models.Model):
     """One device where someone is signed in. It lives and dies with its session, so ending one is deleting that session."""
 
