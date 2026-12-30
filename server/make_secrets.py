@@ -23,15 +23,17 @@ FILES = {
 
 
 def main(root: Path, replace: Collection[str] = (), saved: str | None = None) -> None:
-    for name, places in FILES.items():
-        paths = [(root / folder / name, owner) for folder, owner in places]
-        there = [p for p, _ in paths if p.exists()]
-        if name not in replace and there and len(there) < len(paths):
-            sys.exit(
-                f"{name} is missing from one service's folder but not another's. Run deploy/new-secrets.sh {name}. "
-                "On a first install that was cut short, remove the volumes and start again."
-            )
-        if there and name not in replace:
+    places = {name: [(root / folder / name, owner) for folder, owner in where] for name, where in FILES.items()}
+    broken = [name for name, paths in places.items() if 0 < sum(p.exists() for p, _ in paths) < len(paths)]
+    if broken and not replace:
+        sys.exit(
+            f"Missing from one service's folder but not another's: {', '.join(broken)}. Run deploy/new-secrets.sh {' '.join(broken)}. "
+            "On a first install that was cut short, remove the volumes and start again."
+        )
+    for name, paths in places.items():
+        needed = name in broken or not any(p.exists() for p, _ in paths)
+        # Putting one back leaves the others alone. The database would have to hear about a new password.
+        if name not in replace and (saved or not needed):
             continue
         value, ready = saved or secrets.token_urlsafe(48), []
         for path, owner in paths:

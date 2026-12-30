@@ -21,7 +21,7 @@ ready() {
   done
   fail "the server did not come back."
 }
-[ "$(names)" = nobody ] || fail "there are people in this install."
+[ "$(names)" = nobody ] || fail "this install has people in it, or is not running."
 
 # The tool in the guide, from a container, so the machine needs nothing installed.
 kept=$(mktemp -d)
@@ -66,6 +66,47 @@ refused "a backup without its last byte" "$kept/cut.dump"
 refused "an empty backup, as from a wrong key" "$kept/cut.dump"
 same "none of them stopped the server" "$(web_since)" "$since"
 
+clean() { docker compose exec -T postgres sh -c "ls /tmp/questkeep-restore 2>/dev/null; psql -U questkeep -qAtc \"SELECT datname FROM pg_database WHERE datname = 'questkeep_restoring'\"; echo end" </dev/null | tr '\n' ' '; }
+same "no private copy is left behind" "$(clean)" "end "
+
+# A stand-in for Docker that spoils one step. SPOIL names the step.
+#   cut     the step passes on the start of what it writes, then fails
+#   signal  everyone in the script's group is told to stop just before the step, as Ctrl+C does
+real=$(command -v docker)
+mkdir "$kept/spoil"
+cat >"$kept/spoil/docker" <<SPOIL
+#!/bin/bash
+case "\$*" in *"\$SPOIL"*)
+  case "\$HOW" in
+    cut) "$real" "\$@" | head -c 3000; exit 1 ;;
+    signal) kill -INT -- "-\$(cat "$kept/group")" ;;
+  esac ;;
+esac
+exec "$real" "\$@"
+SPOIL
+chmod +x "$kept/spoil/docker"
+
+status=0
+SPOIL=pg_dump HOW=cut PATH="$kept/spoil:$PATH" sh ./backup.sh >"$kept/cut.dump" || status=$?
+differ "a backup that fails says so" "$status" "0"
+same "a backup that fails is not marked whole" "$(tail -c 26 "$kept/cut.dump" | grep -ac questkeep-backup-complete)" "0"
+if SPOIL=pg_dump HOW=cut PATH="$kept/spoil:$PATH" bash ./nightly-backup.sh "$kept/backups" >/dev/null 2>&1; then fail "the nightly script hid a failed backup."; fi
+same "a failed night leaves no file" "$(ls "$kept/backups" | grep -c questkeep-)" "1"
+
+# Told to stop at three moments: while loading, while the server is going down, and while it is coming back.
+interrupt() { # step
+  rm -f "$kept/group"
+  SPOIL="$1" HOW=signal PATH="$kept/spoil:$PATH" setsid bash -c 'echo $$ >"$1/group"; exec sh ./restore.sh <"$1/whole.dump"' - "$kept" >"$kept/said.txt" 2>&1 || true
+  same "stopped at '$1': the way is clear" "$([ -e .maintenance ] && echo taken || echo clear)" "clear"
+  same "stopped at '$1': no private copy is left" "$(clean)" "end "
+  docker compose exec -T web python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/readyz')" </dev/null || fail "stopped at '$1': the server is down."
+  local truth=no
+  [ "$(names)" = "after,before" ] || truth=yes
+  same "stopped at '$1': it says truly whether the data was replaced" "$(grep -q '^Restored' "$kept/said.txt" && echo yes || echo no)" "$truth"
+  [ "$truth" = no ] || add after
+}
+if command -v setsid >/dev/null; then for step in pg_restore "stop web" "start web"; do interrupt "$step"; done; else echo "skipped: interruptions, because this machine has no setsid"; fi
+
 # One restore waits for the rest of its backup while everything else tries to start.
 { head -c 3000 "$kept/whole.dump"; sleep 12; } | sh ./restore.sh >/dev/null 2>&1 &
 first=$!
@@ -89,13 +130,17 @@ ready
 same "a backup from a newer version changes nothing" "$(names)" "after,before"
 
 # The connection drops at the worst moment. This reader leaves as soon as it hears that the server is stopping.
-restore "$saved" 2>&1 | grep -m1 "Stopping" || true
+heard=$(restore "$saved" 2>&1 | grep -m1 -o "Stopping" || true)
+same "the reader left while the server was stopping" "$heard" "Stopping"
 same "the restore let go" "$([ -e .maintenance ] && echo taken || echo clear)" "clear"
 ready
 same "a restore nobody watches leaves the server running" "$(names | grep -c before)" "1"
 sql "SELECT 'DROP DATABASE ' || datname FROM pg_database WHERE datname LIKE 'questkeep_before_%'" | while read -r drop; do sql "$drop"; done
 [ "$(names)" = "after,before" ] || add after
 
+# Someone tidied up stopped containers since the last start.
+prune() { docker compose rm -f secrets migrate >/dev/null 2>&1; }
+prune
 restore "$saved"
 ready
 same "a restore brings back the day of the backup" "$(names)" "before"
@@ -104,6 +149,10 @@ old=$(sql "SELECT datname FROM pg_database WHERE datname LIKE 'questkeep_before_
 same "the data from before the restore is kept" "$(docker compose exec -T postgres psql -U questkeep -d "$old" -qAtc "SELECT count(*) FROM household_person" </dev/null)" "2"
 same "the app cannot open the data from before" "$(sql "SELECT has_database_privilege('questkeep_app', '$old', 'CONNECT')")" "f"
 
+since=$(web_since)
+if sh ./new-secrets.sh app-pasword >/dev/null 2>&1; then fail "a mistyped name was accepted."; fi
+same "a mistyped name does not stop the server" "$(web_since)" "$since"
+prune
 sh ./new-secrets.sh
 ready
 differ "the signing key is new" "$(secret web secret-key)" "$first_key"
@@ -121,11 +170,17 @@ ready
 same "the copy of the signing key is back" "$(secret web secret-key)" "$first_key"
 
 docker compose down
-docker compose run --rm -T --no-deps secrets rm /secrets/migrate/owner-password
+docker compose run --rm -T --no-deps secrets rm /secrets/web/secret-key
+if docker compose up -d --wait --wait-timeout 180 >/dev/null 2>&1; then fail "a missing key went unnoticed."; fi
+age -d -i "$kept/key.txt" "$kept/signing-key.age" | sh ./signing-key.sh put-back
+same "a lost signing key goes back into a server that would not start" "$(secret web secret-key) $(names)" "$first_key before"
+
+docker compose down
+docker compose run --rm -T --no-deps secrets rm /secrets/migrate/owner-password /secrets/web/app-password
 if docker compose up -d --wait --wait-timeout 180 >/dev/null 2>&1; then fail "a missing password went unnoticed."; fi
 sh ./new-secrets.sh owner-password
 ready
-same "a lost password is replaced" "$(names)" "before"
+same "two lost passwords are replaced" "$(names)" "before"
 
 # The machine is gone. All that is left is the encrypted copy of the database.
 docker compose down -v

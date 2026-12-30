@@ -9,7 +9,7 @@ finish() {
   code=$?
   wind_down
   done_here
-  [ "$code" -eq 0 ] || echo "This did not finish. It is safe to run again." >&2
+  [ "$code" -eq 0 ] || echo "This did not finish. The server may be stopped. It is safe to run again." >&2
   exit "$code"
 }
 case "${1:-}" in
@@ -21,7 +21,10 @@ case "${1:-}" in
   put-back)
     begin "putting back the signing key"
     docker compose run --rm -T --no-deps secrets python make_secrets.py /secrets --put-back secret-key
-    docker compose restart web </dev/null
+    # The server may never have started without its key.
+    docker compose stop web </dev/null
+    web_answers
+    echo "The signing key is back, and the server is running."
     ;;
   *)
     echo "Say save or put-back." >&2

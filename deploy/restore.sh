@@ -14,24 +14,18 @@ stopped=
 trading=
 
 db() { docker compose exec -T postgres "$@"; }
-sql() { db psql -U questkeep -d "$1" -v ON_ERROR_STOP=1 -qAt -c "$2" </dev/null; }
+sql() { apart docker compose exec -T postgres psql -U questkeep -d "$1" -v ON_ERROR_STOP=1 -qAt -c "$2" </dev/null; }
 job() { docker compose run --rm -T --no-deps -e QUESTKEEP_DB_NAME="$new" migrate "$@" </dev/null; }
-web_answers() {
-  if [ -n "$(docker compose ps -aq web </dev/null)" ]; then docker compose start web </dev/null; else docker compose up -d </dev/null; fi
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
-    docker compose exec -T web python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/readyz', timeout=3)" </dev/null && return
-    sleep 1
-  done
-  return 1
-}
 finish() {
   code=$?
   wind_down
-  # Without this database the trade can no longer happen, so the answer below stays true.
-  db dropdb -U questkeep --if-exists --force "$new" </dev/null >/dev/null 2>&1
-  db rm -f "$arrived" </dev/null >/dev/null 2>&1
+  # Without this database the trade can no longer happen, so a no below stays true.
+  cleaned=
+  apart docker compose exec -T postgres dropdb -U questkeep --if-exists --force "$new" </dev/null >/dev/null 2>&1 && cleaned=yes
   replaced=no
   [ -z "$trading" ] || replaced=$(sql postgres "SELECT CASE WHEN EXISTS (SELECT FROM pg_database WHERE datname = '$old') THEN 'yes' ELSE 'no' END" 2>/dev/null)
+  [ -z "$trading" ] || [ "$replaced" != no ] || [ -n "$cleaned" ] || replaced=unknown
+  apart docker compose exec -T postgres rm -f "$arrived" </dev/null >/dev/null 2>&1 || cleaned=
   # Before any message, because whoever would read it may have been cut off.
   running=yes
   [ -z "$stopped" ] || web_answers >/dev/null 2>&1 || running=no
@@ -51,6 +45,10 @@ finish() {
       code=1
       ;;
   esac
+  if [ -z "$cleaned" ]; then
+    echo "A private copy of the backup may still be in the database container. The next restore removes it, or do it now with:" >&2
+    echo "  docker compose exec postgres sh -c 'rm -f $arrived; dropdb -U questkeep --if-exists $new'" >&2
+  fi
   if [ "$running" = no ]; then
     echo "The server is not running. Find out why, then start it with: docker compose up -d" >&2
     [ "$code" -ne 0 ] || code=1
@@ -71,7 +69,8 @@ sql "$new" "SELECT 'The backup is a Questkeep database.' FROM household_serverst
 job
 job python manage.py after_restore
 
+no_way_back
 stopped=yes
-docker compose stop web </dev/null
+apart docker compose stop web </dev/null
 trading=yes
 sql postgres "BEGIN; ALTER DATABASE questkeep RENAME TO $old; ALTER DATABASE $new RENAME TO questkeep; REVOKE CONNECT ON DATABASE $old FROM PUBLIC, questkeep_app; COMMIT;"

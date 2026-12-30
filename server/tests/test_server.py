@@ -255,6 +255,17 @@ def test_secrets_are_made_once_and_only_where_needed(tmp_path: Path) -> None:
         make_secrets.main(tmp_path)
     make_secrets.main(tmp_path, ["app-password"])
     make_secrets.main(tmp_path)
+    for p in tmp_path.rglob("*"):
+        p.chmod(0o700)
+    (tmp_path / "web" / "app-password").unlink()
+    (tmp_path / "migrate" / "owner-password").unlink()
+    with pytest.raises(SystemExit, match=r"new-secrets\.sh owner-password app-password"):
+        make_secrets.main(tmp_path)
+    key = (tmp_path / "web" / "secret-key").read_text()
+    make_secrets.main(tmp_path, ["owner-password"])
+    for name, places in make_secrets.FILES.items():
+        assert len({(tmp_path / folder / name).read_text() for folder, _ in places}) == 1
+    assert (tmp_path / "web" / "secret-key").read_text() == key
 
 
 def test_a_saved_signing_key_goes_back_whole_or_not_at_all(tmp_path: Path) -> None:

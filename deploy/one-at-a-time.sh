@@ -31,4 +31,22 @@ wind_down() {
   trap - EXIT
 }
 
+# Ctrl+C reaches every program a script started, not only the script. This keeps a step out of its way.
+apart() { if command -v setsid >/dev/null 2>&1; then setsid "$@"; else "$@"; fi; }
+
+# From here on the script cannot be stopped halfway, because the server is down until it ends.
+no_way_back() { trap '' INT TERM HUP; }
+
+# Start the server and wait until it answers. `start` keeps the settings it had. `up` also makes what is missing.
+web_answers() {
+  apart docker compose start web </dev/null || apart docker compose up -d </dev/null
+  tries=0
+  until apart docker compose exec -T web python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/readyz', timeout=3)" </dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 45 ] || return 1
+    [ $((tries % 10)) -ne 5 ] || apart docker compose up -d </dev/null
+    sleep 1
+  done
+}
+
 done_here() { [ -z "$held" ] || rm -rf "$lock"; }

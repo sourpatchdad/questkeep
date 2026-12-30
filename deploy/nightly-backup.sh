@@ -10,5 +10,7 @@ part="$file.$$.part"
 trap 'rm -f "$part"' EXIT
 sh "$here/backup.sh" | age -R "$backups/recipients.txt" >"$part"
 mv "$part" "$file"
-find "$backups" -name 'questkeep-*.dump.age' -mtime +14 -delete
+find "$backups" -maxdepth 1 -name 'questkeep-*.dump.age' -mtime +14 -delete
+# Left by a power cut.
+find "$backups" -maxdepth 1 -name 'questkeep-*.part' -mtime +1 -delete
 echo "$file"

@@ -38,7 +38,7 @@ Have the server's own scheduler run this every night:
 bash /path/to/questkeep/deploy/nightly-backup.sh /path/to/backups
 ```
 
-It writes one encrypted file with the date and time in its name. A backup that stops halfway leaves no file. Files older than 14 days go only after a new one is complete.
+It writes one encrypted file with the date and time in its name. A backup that stops halfway never looks like a finished one. Files older than 14 days go only after a new one is complete. The script leaves subfolders alone, so move a backup you want to keep into one.
 
 Copy the folder to another machine or a storage service every day. The files are already encrypted, so the other place never sees anyone's tasks. A copy on the same disk does not count. Have the scheduler tell you when the script fails, and look at the newest file's date now and then.
 
@@ -76,7 +76,11 @@ Every device notices the restore and loads everything again. Everybody signs in 
 
 ## One at a time
 
-A backup, a restore, and a change of secrets never run at the same time. The second one stops and says what is running. If the first was cut off by a power cut, the message names a folder to remove. Do not upgrade Questkeep while one of them runs.
+A backup, a restore, and a change of secrets never run at the same time. The second one stops and says what is running. Do not upgrade Questkeep while one of them runs.
+
+After a power cut in the middle of one, run `docker compose up -d`, then the script again. If it says that another is running, remove the folder it names.
+
+The few seconds in which a restore stops the server cannot be interrupted with Ctrl+C.
 
 ## Recover from a loss
 
@@ -94,7 +98,7 @@ sh new-secrets.sh owner-password app-password
 sh new-secrets.sh secret-key
 ```
 
-**The signing key is lost and you have a copy.** Put it back. Never do this after a leak.
+**The signing key is lost and you have a copy.** Put it back, before you make any other new secret. This also works when the server no longer starts. Never do it after a leak.
 
 ```
 set -o pipefail
