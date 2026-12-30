@@ -10,7 +10,7 @@ from household.models import Membership, Person, RepeatRequest, Space
 from household.writing import changing, once
 from rules.errors import Refused
 
-from .kit import missing, person, space, together
+from .kit import missing, person, space, together, until_someone_waits
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -32,6 +32,115 @@ def test_writes_to_one_space_queue() -> None:
         assert together(lambda: _rename(home.pk, a, "x"), lambda: _rename(home.pk, b, "y")) == [None, None]
     home.refresh_from_db()
     assert (home.name.count("x"), home.name.count("y"), home.rev) == (ROUNDS, ROUNDS, 1 + 2 * ROUNDS)
+
+
+def test_coins_paid_from_two_spaces_at_once_both_count() -> None:
+    a = person()
+    homes = [space((a, "owner")), space((a, "owner"))]
+
+    def pay(home: Space) -> None:
+        with changing(a.pk, spaces=[home.pk], people=[a.pk]) as work:
+            me = work.people[a.pk]
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_sleep(0.005)")
+            me.settings = {"paid": me.settings.get("paid", 0) + 1}
+            me.save(update_fields=["settings"])
+
+    for _ in range(ROUNDS):
+        assert together(lambda: pay(homes[0]), lambda: pay(homes[1])) == [None, None]
+    a.refresh_from_db()
+    assert (a.settings, a.rev) == ({"paid": 2 * ROUNDS}, 1 + 2 * ROUNDS)
+
+
+FIRST, LAST = UUID(int=1), UUID(int=2**128 - 1)
+
+
+@pytest.mark.parametrize("kind", [Space, Person])
+def test_locks_are_taken_lowest_first(kind: type[Space] | type[Person]) -> None:
+    """While something else holds the first of two, a write waits for it and has not touched the last."""
+    # The last goes in first, so rows read in stored order come out the wrong way around.
+    people = [Person.objects.create(pk=pk, username=str(pk), name="x", timezone="UTC") for pk in (LAST, FIRST)]
+    a = people[0]
+    homes = [Space.objects.create(pk=pk, name="x", kind="group") for pk in (LAST, FIRST)]
+    for home in homes:
+        Membership.objects.bulk_create([Membership(space=home, person=p, role="member") for p in people])
+    asked = {"spaces": [LAST, FIRST]} if kind is Space else {"spaces": [LAST], "people": [LAST, FIRST]}
+
+    def write() -> None:
+        with changing(a.pk, **asked):
+            pass
+
+    done: list[object] = []
+    waiter = threading.Thread(target=lambda: done.extend(together(write)), daemon=True)
+    with transaction.atomic():
+        kind.objects.select_for_update().get(pk=FIRST)
+        waiter.start()
+        until_someone_waits()
+        kind.objects.select_for_update(nowait=True).get(pk=LAST)
+    waiter.join(10)
+    assert done == [None]
+
+
+def test_two_writes_that_mention_each_others_person_both_finish() -> None:
+    a, b = person(), person()
+    homes = {a: space((a, "owner")), b: space((b, "owner"))}
+    both_locked = threading.Barrier(2)
+
+    def invite(me: Person, other: Person) -> None:
+        with changing(me.pk, spaces=[homes[me].pk], people=[me.pk]):
+            both_locked.wait(5)
+            Membership.objects.create(space=homes[me], person=other, role="member")
+
+    assert together(lambda: invite(a, b), lambda: invite(b, a)) == [None, None]
+
+
+def test_only_people_in_the_space_can_be_changed() -> None:
+    a, housemate, stranger, gone = person(), person(), person(), person()
+    Person.objects.filter(pk=gone.pk).update(is_active=False)
+    home = space((a, "owner"), (housemate, "member"), (gone, "member"))
+    space((stranger, "owner"))
+    with changing(a.pk, spaces=[home.pk], people=[a.pk, housemate.pk]) as work:
+        assert set(work.people) == {a.pk, housemate.pk}
+    answers = set()
+    for who in (stranger.pk, gone.pk, missing()):
+        with pytest.raises(Refused) as e, changing(a.pk, spaces=[home.pk], people=[who]):
+            raise AssertionError("got in")
+        answers.add((e.value.code, e.value.message))
+    assert len(answers) == 1
+    stranger.refresh_from_db()
+    assert stranger.rev == 1
+
+
+def test_an_account_turned_off_can_do_nothing() -> None:
+    a = person()
+    home = space((a, "owner"))
+    _new_space(a, "k")
+    Person.objects.filter(pk=a.pk).update(is_active=False)
+    for attempt in (lambda: _rename(home.pk, a, "!"), lambda: _new_space(a, "k"), lambda: _new_space(a, "other")):
+        with pytest.raises(Refused) as e:
+            attempt()
+        assert e.value.code == "signed-out"
+
+
+def test_someone_who_left_gets_no_old_answer() -> None:
+    owner, leaver = person(), person()
+    home = space((owner, "owner"), (leaver, "member"))
+
+    def ask() -> str:
+        return once(leaver.pk, "k", {}, lambda: "what the space said", spaces=[home.pk])
+
+    assert ask() == ask()
+    Membership.objects.filter(person=leaver).delete()
+    with pytest.raises(Refused) as e:
+        ask()
+    assert e.value.code == "not-found"
+
+
+@pytest.mark.parametrize("key", ["", "k" * 81])
+def test_a_key_of_the_wrong_length_is_refused(key: str) -> None:
+    with pytest.raises(Refused) as e:
+        _new_space(person(), key)
+    assert e.value.code == "invalid"
 
 
 def test_naming_spaces_in_any_order_cannot_deadlock() -> None:

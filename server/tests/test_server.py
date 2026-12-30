@@ -13,8 +13,10 @@ from django.conf import settings
 from django.core.management import CommandError, call_command
 from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
+from django.http import Http404
 from django.test import Client, RequestFactory
 from ninja import NinjaAPI
+from ninja.errors import AuthenticationError, HttpError
 
 import make_secrets
 from household.management.commands import contract
@@ -27,7 +29,7 @@ ask = Client()
 
 
 def test_the_api_contract_is_up_to_date() -> None:
-    assert contract.FILE.read_text(encoding="utf-8") == contract.text(), "Run: uv run python manage.py contract"
+    assert contract.FILE.read_text(encoding="utf-8") == contract.text(), "Run: uv run python manage.py contract --settings=tests.settings"
 
 
 def test_version() -> None:
@@ -87,6 +89,27 @@ def test_a_request_of_the_wrong_shape_is_refused_and_not_logged(body: object, ca
     status, answer = _try_an_endpoint(body)
     assert (status, answer["code"]) == (422, "invalid")
     assert "birthday" not in caplog.text + json.dumps(answer)
+
+
+def test_a_field_nobody_knows_does_not_reach_the_log(caplog: pytest.LogCaptureFixture) -> None:
+    assert _try_an_endpoint({**DRAFT, "birthday\nforged line": 1})[0] == 422
+    assert "extra_forbidden" in caplog.text
+    assert "birthday" not in caplog.text
+    assert "forged" not in caplog.text
+
+
+@pytest.mark.parametrize("name", ["django.request", "django.security.csrf", "django.security.DisallowedHost"])
+def test_django_does_not_log_the_address_of_a_refused_request(name: str) -> None:
+    assert not logging.getLogger(name).isEnabledFor(logging.ERROR)
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [(AuthenticationError(), "signed-out"), (Http404(), "not-found"), (HttpError(400, "x"), "invalid"), (HttpError(429, "x"), "slow-down")],
+)
+def test_what_the_framework_refuses_has_the_same_shape(error: Exception, code: str) -> None:
+    answer = api.on_exception(RequestFactory().get("/"), error)
+    assert (answer.status_code, json.loads(answer.content)["code"]) == (STATUS[code], code)
 
 
 def test_a_request_of_the_right_shape_is_read() -> None:
@@ -158,6 +181,12 @@ def test_no_migration_is_missing() -> None:
         ({"QUESTKEEP_PUBLIC_URL": "http://questkeep.example"}, "Only localhost may use http"),
         ({"QUESTKEEP_PUBLIC_URL": "questkeep.example"}, "must look like"),
         ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example/app"}, "must look like"),
+        ({"QUESTKEEP_PUBLIC_URL": "https://Questkeep.example"}, "must look like"),
+        ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example:443"}, "must look like"),
+        ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example?x=1"}, "must look like"),
+        ({"QUESTKEEP_PUBLIC_URL": "https://me:pw@questkeep.example"}, "must look like"),
+        ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example:x"}, "must look like"),
+        ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example:8443/"}, None),
         ({"QUESTKEEP_SECRET_KEY_FILE": "nowhere"}, "QUESTKEEP_SECRET_KEY_FILE must name"),
         ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example"}, None),
     ],
@@ -184,6 +213,9 @@ def test_a_wrong_host_name_is_refused_quietly(caplog: pytest.LogCaptureFixture) 
 
 
 def test_secrets_are_made_once_and_only_where_needed(tmp_path: Path) -> None:
+    # What a first start leaves when it is cut short.
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "app-password.new").write_text("half")
     make_secrets.main(tmp_path)
     made = {str(p.relative_to(tmp_path).as_posix()): p.read_text() for p in tmp_path.rglob("*") if p.is_file()}
     assert set(made) == {

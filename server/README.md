@@ -60,8 +60,8 @@ questkeep/   Settings, the API, and health
 tests/       Run against a real PostgreSQL, because the locks and constraints are the point
 ```
 
-- Every read starts from `Space.objects.visible_to(person)`. Every write goes through `changing()`, which locks, checks membership, and saves all of it or none.
-- A request that would act twice goes through `once()` with the key the app sent.
+- Every read starts from `Space.objects.visible_to(person)`. Every write goes through `changing()`, which locks, checks that the person is active and in every space named, and saves all of it or none.
+- A request that would act twice goes through `once()` with the key the app sent and the spaces it is about.
 - Refuse with `Refused(code, message)`. The message is for the person using the app.
 - Never log what someone typed.
-- After a change to the models, run `uv run python manage.py makemigrations` with `DJANGO_SETTINGS_MODULE=tests.settings`.
+- After a change to the models: `uv run python manage.py makemigrations --settings=tests.settings`. After a change to the API: `uv run python manage.py contract --settings=tests.settings`.

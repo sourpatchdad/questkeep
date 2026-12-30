@@ -7,7 +7,6 @@ root by the `secrets` service. Takes the folder that holds the three folders.
 import os
 import secrets
 import sys
-from contextlib import suppress
 from pathlib import Path
 
 POSTGRES, APP = 999, 10001
@@ -29,15 +28,20 @@ def main(root: Path) -> None:
             )
         if there:
             continue
-        value = secrets.token_urlsafe(48)
+        value, ready = secrets.token_urlsafe(48), []
         for path, owner in paths:
+            # Under another name until it is whole, so a start cut short never leaves half a secret in place.
+            new = path.with_name(f"{path.name}.new")
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.touch(mode=0o400)
-            path.chmod(0o600)
-            path.write_text(value, encoding="utf-8")
-            path.chmod(0o400)
-            with suppress(AttributeError, PermissionError):
-                os.chown(path, owner, owner)
+            new.unlink(missing_ok=True)
+            new.touch(mode=0o600)
+            new.write_text(value, encoding="utf-8")
+            new.chmod(0o400)
+            if hasattr(os, "chown") and os.geteuid() == 0:
+                os.chown(new, owner, owner)
+            ready.append((new, path))
+        for new, path in ready:
+            new.rename(path)
         print(f"Made {name}.")
 
 

@@ -42,44 +42,56 @@ class Work:
         return found
 
 
+def _may_enter(actor: UUID, spaces: set[UUID]) -> None:
+    """The first question of every write. A space the actor is not in answers exactly like one that does not exist."""
+    if not Person.objects.filter(pk=actor, is_active=True).exists():
+        raise Refused("signed-out", "Sign in again.")
+    if Membership.objects.filter(person_id=actor, space_id__in=spaces, space__deleted_at=None).count() != len(spaces):
+        raise Refused("not-found", NO_SPACE)
+
+
 @contextmanager
 def changing(actor: UUID, *, spaces: Iterable[UUID] = (), people: Iterable[UUID] = ()) -> Iterator[Work]:
     """One all-or-nothing write. Name every space it touches, and every person whose coins or character change.
 
     Locks are always taken in the same order, spaces then people and lowest id
-    first, so two writes can wait for each other but never deadlock. A space the
-    actor is not in answers exactly like one that does not exist.
+    first, so two writes can wait for each other but never deadlock. Each person
+    must be the actor or belong to one of the spaces.
 
-    `no_key` matters: adding any row that points at a person holds a light lock
-    on them. A full lock would wait for that, and two requests from one person
-    could then each wait for the other.
+    `no_key` on people matters. Saving a row that points at a person takes a
+    light lock on them, and a full lock here would block it. Two writes that each
+    mention the other's person could then wait forever.
     """
     with transaction.atomic():
         wanted, whose = set(spaces), set(people)
-        locked = {s.pk: s for s in Space.objects.select_for_update(no_key=True).filter(pk__in=wanted, deleted_at=None).order_by("pk")}
-        mine = set(Membership.objects.filter(person_id=actor, space_id__in=wanted).values_list("space_id", flat=True))
-        if locked.keys() != wanted or mine != wanted:
-            raise Refused("not-found", NO_SPACE)
-        persons = {p.pk: p for p in Person.objects.select_for_update(no_key=True).filter(pk__in=whose, is_active=True).order_by("pk")}
+        locked = {s.pk: s for s in Space.objects.select_for_update().filter(pk__in=wanted).order_by("pk")}
+        _may_enter(actor, wanted)
+        reachable = {actor, *Membership.objects.filter(space_id__in=wanted, person_id__in=whose).values_list("person_id", flat=True)}
+        rows = Person.objects.select_for_update(no_key=True).filter(pk__in=whose & reachable, is_active=True).order_by("pk")
+        persons = {p.pk: p for p in rows}
         if persons.keys() != whose:
-            raise Refused("not-found", "That person no longer exists.")
+            raise Refused("not-found", "That person is not in this space.")
         yield Work(actor, locked, persons)
         # Raised while still locked, so nobody can see the new number beside old data.
         Space.objects.filter(pk__in=wanted).update(rev=F("rev") + 1)
         Person.objects.filter(pk__in=whose).update(rev=F("rev") + 1)
 
 
-def once(actor: UUID, key: str, request: object, work: Callable[[], Any]) -> Any:
+def once(actor: UUID, key: str, request: object, work: Callable[[], Any], *, spaces: Iterable[UUID] = ()) -> Any:
     """Do something at most once per key, however often a phone sends it.
 
     The answer is saved in the same transaction as the work. A second copy that
     arrives early waits for the first. If the first failed, nothing was saved and
-    the second does the work.
+    the second does the work. Name the spaces the request is about: someone who
+    has left one gets no old answer from it.
     """
+    if not 1 <= len(key) <= RepeatRequest.KEY_LENGTH:
+        raise Refused("invalid", "That request could not be read.")
     fingerprint = hashlib.sha256(json.dumps(request, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     with transaction.atomic():
         RepeatRequest.objects.bulk_create([RepeatRequest(person_id=actor, key=key, fingerprint=fingerprint)], ignore_conflicts=True)
         row = RepeatRequest.objects.select_for_update().get(person_id=actor, key=key)
+        _may_enter(actor, set(spaces))
         if row.fingerprint != fingerprint:
             raise Refused("conflict", "That request was already used for something else.")
         if row.answer is None:

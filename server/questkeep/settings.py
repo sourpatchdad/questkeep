@@ -5,7 +5,7 @@ server/README.md lists every setting.
 
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -21,12 +21,28 @@ def _secret(name: str) -> str:
     return value
 
 
+def _public(url: str) -> SplitResult:
+    """Exactly what a browser sends as its own address, because forms are checked against it letter for letter."""
+    at = urlsplit(url)
+    plain = f"{at.scheme}://{at.hostname}"
+    try:
+        port = at.port
+    except ValueError:
+        port = 0
+    if port not in (None, {"https": 443, "http": 80}.get(at.scheme)):
+        plain += f":{port}"
+    if at.scheme not in ("https", "http") or not at.hostname or url != plain:
+        raise ImproperlyConfigured(
+            "QUESTKEEP_PUBLIC_URL must look like https://questkeep.example. Use lower case and put nothing after it."
+        )
+    if at.scheme == "http" and at.hostname not in ("localhost", "127.0.0.1"):
+        raise ImproperlyConfigured("QUESTKEEP_PUBLIC_URL must use https. Only localhost may use http.")
+    return at
+
+
 # The one address people open. Cookies, links, and notifications follow it.
 PUBLIC_URL = os.environ.get("QUESTKEEP_PUBLIC_URL", "http://localhost:8080").rstrip("/")
-_at = urlsplit(PUBLIC_URL)
-_local = _at.hostname in ("localhost", "127.0.0.1")
-if not _at.hostname or _at.path or _at.scheme not in ("https", "http") or (_at.scheme == "http" and not _local):
-    raise ImproperlyConfigured("QUESTKEEP_PUBLIC_URL must look like https://questkeep.example. Only localhost may use http.")
+_at = _public(PUBLIC_URL)
 
 DEBUG = False
 SECRET_KEY = _secret("QUESTKEEP_SECRET_KEY")
@@ -98,6 +114,6 @@ LOGGING = {
         "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
         # Django would add the address of every refused request, and whole tracebacks. `questkeep.api` logs failures without either.
         "django.request": {"handlers": [], "level": "CRITICAL", "propagate": False},
-        "django.security.DisallowedHost": {"handlers": [], "level": "CRITICAL", "propagate": False},
+        "django.security": {"handlers": [], "level": "CRITICAL", "propagate": False},
     },
 }

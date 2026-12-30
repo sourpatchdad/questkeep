@@ -5,7 +5,7 @@ import traceback
 from pathlib import Path
 
 from django.conf import settings
-from django.http import HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError, ValidationError
 
@@ -15,6 +15,14 @@ log = logging.getLogger("questkeep")
 
 # The generated page and file are for developers, so a running server does not offer them. See `manage.py contract`.
 api = NinjaAPI(title="Questkeep", version="1", docs_url=None, openapi_url=None)
+
+# What the framework itself refuses, in our words.
+HTTP = {
+    401: ("signed-out", "Sign in again."),
+    403: ("forbidden", "You cannot do that."),
+    404: ("not-found", "There is nothing at this address."),
+    429: ("slow-down", "Too many tries. Wait a moment."),
+}
 
 
 def refuse(request: HttpRequest, code: str, message: str) -> HttpResponse:
@@ -28,14 +36,21 @@ def _refused(request: HttpRequest, e: Refused) -> HttpResponse:
 
 @api.exception_handler(ValidationError)
 def _malformed(request: HttpRequest, e: ValidationError) -> HttpResponse:
-    # Name the fields for whoever is debugging the app, never what was in them.
-    log.warning("malformed request: %s", ", ".join(".".join(map(str, x["loc"])) + " " + x["type"] for x in e.errors[:5]))
+    # Enough to debug the app with. An unknown field's name came from the sender, so it is left out like any other content.
+    where = [(x["loc"][:-1] if x["type"] == "extra_forbidden" else x["loc"], x["type"]) for x in e.errors[:5]]
+    log.warning("malformed request: %s", ", ".join(f"{'.'.join(map(str, loc))} {kind}" for loc, kind in where))
     return refuse(request, "invalid", "This version of Questkeep and its server do not understand each other. Reload and try again.")
 
 
 @api.exception_handler(HttpError)
 def _unreadable(request: HttpRequest, e: HttpError) -> HttpResponse:
-    return refuse(request, "invalid", "That request could not be read.")
+    code, message = HTTP.get(e.status_code, ("invalid", "That request could not be read."))
+    return refuse(request, code, message)
+
+
+@api.exception_handler(Http404)
+def _missing(request: HttpRequest, e: Http404) -> HttpResponse:
+    return refuse(request, "not-found", "There is nothing at this address.")
 
 
 @api.exception_handler(Exception)

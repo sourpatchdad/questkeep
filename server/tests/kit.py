@@ -1,11 +1,12 @@
 """Made-up people and spaces, and a way to do two things at the same moment."""
 
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID, uuid4
 
-from django.db import connections
+from django.db import connection, connections
 
 from household.models import Membership, Person, Space
 
@@ -24,6 +25,18 @@ def space(*members: tuple[Person, str], kind: str = "household", personal_for: P
 
 def missing() -> UUID:
     return uuid4()
+
+
+def until_someone_waits() -> None:
+    """Hold still until another connection to this database is stuck behind a lock."""
+    for _ in range(500):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_stat_clear_snapshot()")
+            cursor.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+            if cursor.fetchone()[0]:
+                return
+        time.sleep(0.01)
+    raise AssertionError("nobody waited")
 
 
 def together(*jobs: Callable[[], Any], wait: float = 20) -> list[Any]:

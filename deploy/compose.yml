@@ -29,6 +29,8 @@ services:
   postgres:
     image: postgres:18
     restart: unless-stopped
+    # PostgreSQL would otherwise write each failed change to its log in full, names and notes included.
+    command: [postgres, -c, log_min_error_statement=panic, -c, log_error_verbosity=terse]
     environment:
       POSTGRES_DB: questkeep
       POSTGRES_USER: questkeep

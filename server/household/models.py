@@ -98,8 +98,10 @@ class Membership(models.Model):
 class RepeatRequest(models.Model):
     """The answer already given to a request that would otherwise act twice."""
 
+    KEY_LENGTH = 80
+
     person = models.ForeignKey(Person, on_delete=models.CASCADE)
-    key = models.CharField(max_length=80)
+    key = models.CharField(max_length=KEY_LENGTH)
     fingerprint = models.CharField(max_length=64)
     answer = models.JSONField(null=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
