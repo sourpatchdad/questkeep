@@ -42,6 +42,10 @@ export async function space(page: Page, name: string): Promise<void> {
 }
 
 export async function noSidewaysScroll(page: Page, where: string): Promise<void> {
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(over, `${where} scrolls sideways by ${over}px`).toBeLessThanOrEqual(0);
+  const wide = await page.evaluate(() => {
+    const edge = document.documentElement.clientWidth;
+    if (document.documentElement.scrollWidth <= edge) return [];
+    return ['page', ...[...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > edge + 1).slice(0, 6).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`)];
+  });
+  expect(wide, `${where} scrolls sideways`).toEqual([]);
 }

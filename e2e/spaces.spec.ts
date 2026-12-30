@@ -62,6 +62,7 @@ test('back up, start over, restore, and reset the demo', async ({ page }) => {
   await page.getByRole('button', { name: 'Erase and start' }).click();
   await expect(page.getByRole('heading', { name: 'Create your character' })).toBeVisible();
   await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   await expect(page.getByText('Book a dental cleaning')).toHaveCount(0);
   await go(page, 'settings/data');
   await page.getByLabel('Backup file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(saved) });

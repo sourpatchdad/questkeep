@@ -48,6 +48,21 @@ export function When({ row }: { row: Row }) {
   return <span className={row.overdue ? 'late' : ''}>{text}</span>;
 }
 
+/** A finished row leaves its place, so pass keyboard focus to its neighbor instead of losing it. */
+function keepPlace(box: HTMLInputElement): void {
+  if (!box.matches(':focus-visible')) return;
+  const all = [...document.querySelectorAll<HTMLInputElement>('.task:not(.task-done) .check input')];
+  const at = all.indexOf(box);
+  const near = [...all.slice(at + 1), ...all.slice(0, at).reverse()];
+  const until = performance.now() + 1500;
+  const look = () => {
+    if (box.isConnected && performance.now() < until) return void requestAnimationFrame(look);
+    if (document.activeElement !== document.body) return;
+    (near.find((x) => x.isConnected) ?? document.getElementById('main'))?.focus();
+  };
+  look();
+}
+
 export function TaskRow({ row, showList = false, showDate = true, history = false }: { row: Row; showList?: boolean; showDate?: boolean; history?: boolean }) {
   const app = useApp();
   const { space, me, s, attempt, edit, still, now } = app;
@@ -58,8 +73,9 @@ export function TaskRow({ row, showList = false, showDate = true, history = fals
   const person = who && space.members.length > 1 ? space.members.find((m) => m.userId === who) : null;
   const stepsDone = row.subtasks.filter((x) => row.occ.doneSubtasks.includes(x.id)).length;
 
-  const check = async () => {
+  const check = async (box: HTMLInputElement) => {
     if (finishing) return;
+    keepPlace(box);
     if (settled) return app.reopen(row);
     setFinishing(true);
     if (!still) await new Promise((r) => setTimeout(r, 220));
@@ -73,7 +89,7 @@ export function TaskRow({ row, showList = false, showDate = true, history = fals
         {row.locked && !settled
           ? <span className="check check-locked" title={row.locked}><Icon name="lock" size={16} /><span className="sr">{row.locked}</span></span>
           : row.occ.status === 'skipped' ? <span className="check check-locked" title="Skipped"><Icon name="repeat" size={16} /><span className="sr">Skipped</span></span>
-            : <label className="check"><input type="checkbox" checked={settled || finishing} onChange={() => void check()} aria-label={settled ? `Reopen ${row.title}` : `Finish ${row.title}`} /><span><Icon name="check" size={16} /></span></label>}
+            : <label className="check"><input type="checkbox" checked={settled || finishing} onChange={(e) => void check(e.currentTarget)} aria-label={settled ? `Reopen ${row.title}` : `Finish ${row.title}`} /><span><Icon name="check" size={16} /></span></label>}
         <button type="button" className="task-main" onClick={() => edit(settled ? { kind: 'task', taskId: row.task.id } : { kind: 'row', key: row.key })} disabled={!!row.task.deletedAt}>
           <span className="task-title">{row.priority > 0 && <span className={`flag flag-${row.priority}`} title={PRIORITY[row.priority]}><Icon name="flag" size={15} /><span className="sr">{PRIORITY[row.priority]}. </span></span>}{row.title}</span>
           <span className="task-meta">
@@ -153,9 +169,11 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
   const clear = () => { setText(''); setLiteral(false); };
   const submit = async () => {
     if (!text.trim()) return;
-    const saved = await attempt(() => s.tasks.create(me, space.space.id, draft));
-    if (!saved) return;
+    // Clear at once so the next task can be typed while this one saves. Put the text back if it fails.
+    const typed = text;
     clear();
+    const saved = await attempt(() => s.tasks.create(me, space.space.id, draft));
+    if (!saved) return setText((now) => now || typed);
     const date = draft.recurrence ? previewDates(draft.recurrence, 1)[0] : draft.dueDate;
     if ((date ?? null) !== (defaults.dueDate ?? null)) toast(date ? `Added for ${relativeDay(date, today) === 'Today' ? 'today' : formatShort(date, today)}.` : 'Added to your inbox.');
   };

@@ -34,7 +34,10 @@ test('the core loop works from the keyboard alone', async ({ page }) => {
   await expect(quick(page)).toBeFocused();
   await page.keyboard.type('Water the ferns');
   await page.keyboard.press('Enter');
+  await page.keyboard.type('Sweep the porch');
+  await page.keyboard.press('Enter');
   await expect(finish(page, 'Water the ferns')).toBeVisible();
+  await expect(finish(page, 'Sweep the porch')).toBeVisible();
   const tabTo = async (name: string, on: ReturnType<typeof finish>) => { for (let i = 0; i < 40; i++) { if (await on.evaluate((el) => el === document.activeElement)) return; await page.keyboard.press('Tab'); } throw new Error(`Could not reach ${name}`); };
   await page.keyboard.press('Escape');
   const row = page.getByRole('button', { name: /^Water the ferns/ });
@@ -49,6 +52,7 @@ test('the core loop works from the keyboard alone', async ({ page }) => {
   await expect(finish(page, 'Water the ferns')).toBeFocused();
   await page.keyboard.press('Space');
   await toast(page, 'Finished “Water the ferns”');
+  await expect(finish(page, 'Sweep the porch')).toBeFocused();
   await page.keyboard.press('/');
   await expect(page.getByRole('searchbox')).toBeFocused();
 });
@@ -60,7 +64,7 @@ for (const size of ['100%', '200%']) for (const width of [320, 390, 768, 820, 10
     await add(page, `Rename ${'the-very-long-unbroken-file-name-from-the-scanner'.repeat(3)} and then tell everyone who was waiting for it that it has finally been done`);
     await page.setViewportSize({ width, height: 844 });
     await page.addStyleTag({ content: `html { font-size: ${size} !important; }` });
-    for (const p of PAGES) { await go(page, p); await expect.poll(() => page.title()).toMatch(/\|/); await expect(page.locator('h1')).toBeAttached(); await noSidewaysScroll(page, `${p} at ${width}px, text ${size}`); }
+    for (const p of PAGES) { await go(page, p); await expect(page.locator(`.page-${p} h1`)).toBeAttached(); await noSidewaysScroll(page, `${p} at ${width}px, text ${size}`); }
     await go(page, 'today');
     await expect(page.locator('h1')).toBeAttached();
     await page.screenshot({ path: info.outputPath('today.png') });

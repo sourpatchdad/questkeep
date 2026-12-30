@@ -38,7 +38,7 @@ function Loaded({ s, version }: { s: Services; version: number }) {
   useEffect(() => { document.title = data && data !== 'loading' ? `${TITLES[page] ?? 'Not found'} | ${APP_NAME}` : APP_NAME; window.scrollTo(0, 0); }, [page, !data]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]') || (document.activeElement as HTMLElement | null)?.matches('input, textarea, select')) return;
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]') || (document.activeElement as HTMLElement | null)?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select')) return;
       const box = document.querySelector<HTMLInputElement>('input[type=search]');
       e.preventDefault();
       if (box) box.focus(); else { sessionStorage.setItem('questkeep.search', '1'); go('all'); }
