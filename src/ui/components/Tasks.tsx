@@ -18,7 +18,7 @@ export const nextMonday = (today: string) => addDays(today, 8 - weekdayOf(today)
 function rowMenu(row: Row, app: ReturnType<typeof useApp>): (MenuItem | 'line')[] {
   const { s, me, today, attempt, toast, edit, space } = app;
   const open = row.occ.status === 'open', may = (what: Parameters<typeof refusal>[0]) => !refusal(what, row.standing), mayAll = !refusal('edit', row.whole);
-  const move = (date: string) => void attempt(async () => { await s.tasks.reschedule(me, row.key, date); toast(`Moved to ${relativeDay(date, today).toLowerCase() === 'tomorrow' ? 'tomorrow' : formatShort(date, today)}.`); });
+  const move = (date: string) => void attempt(async () => { await s.tasks.reschedule(me, row.key, date, undefined, row.occ.version); toast(`Moved to ${relativeDay(date, today).toLowerCase() === 'tomorrow' ? 'tomorrow' : formatShort(date, today)}.`); });
   const state = (to: 'archived' | 'deleted', word: string) => void attempt(async () => {
     await s.tasks.setState(me, row.task.id, to);
     toast(`${word} “${row.title}”.`, { action: { label: 'Undo', run: () => void attempt(() => s.tasks.setState(me, row.task.id, 'active')) } });
@@ -125,7 +125,7 @@ export function TaskRow({ row, showList = false, showDate = true, history = fals
       </div>
       {steps && !settled && (
         <ul className="steps">
-          {row.subtasks.map((x) => <li key={x.id}><label><input type="checkbox" checked={row.occ.doneSubtasks.includes(x.id)} disabled={!!row.locked} onChange={() => void attempt(() => s.tasks.toggleSubtask(me, row.key, x.id))} /><span>{x.title}</span></label></li>)}
+          {row.subtasks.map((x) => <li key={x.id}><label><input type="checkbox" checked={row.occ.doneSubtasks.includes(x.id)} disabled={!!row.locked} onChange={(e) => { const done = e.target.checked; void attempt(() => s.tasks.setStep(me, row.key, x.id, done)); }} /><span>{x.title}</span></label></li>)}
         </ul>
       )}
     </li>

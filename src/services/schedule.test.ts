@@ -149,7 +149,7 @@ describe('forms that are out of date', () => {
   it('is not bothered by a step checked off meanwhile', async () => {
     const t = await k.add('Walk', { subtasks: [{ id: 's', title: 'Shoes' }] });
     const occ = (await opened(t.taskId))!;
-    await k.s.tasks.toggleSubtask(k.me, occ.id, 's');
+    await k.s.tasks.setStep(k.me, occ.id, 's', true);
     expect((await k.s.tasks.complete(k.me, occ.id, occ.version)).changed).toBe(true);
   });
   it('adds a task once however many times the same save arrives', async () => {

@@ -9,8 +9,11 @@ export type Unit = 'day' | 'week' | 'month' | 'year';
 
 const plain = (d: ISODate) => Temporal.PlainDate.from(d);
 
+/** The last day four digits can hold. A schedule that would pass it is over, here and on a server. */
+export const LAST_DATE: ISODate = '9999-12-31';
+
 export function isDate(v: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < '0001') return false;
   try { plain(v); return true; } catch { return false; }
 }
 export const isTime = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
@@ -41,6 +44,11 @@ export function toInstant(date: ISODate, time: ISOTime, zone: string): number {
 /** Add calendar units. Month ends clamp: January 31 plus one month is the last day of February. */
 export function addUnits(date: ISODate, n: number, unit: Unit): ISODate {
   return plain(date).add({ [`${unit}s`]: n }).toString();
+}
+/** The same, or null past the last date there is. */
+export function addWithin(date: ISODate, n: number, unit: Unit): ISODate | null {
+  const to = plain(date).add({ [`${unit}s`]: n });
+  return to.year > 9999 ? null : to.toString();
 }
 export const addDays = (date: ISODate, n: number) => addUnits(date, n, 'day');
 

@@ -40,6 +40,8 @@ Dates are plain calendar dates. The `rrule` library expands them under RFC 5545,
 
 ## Ends
 
+No date falls after December 31, 9999. A series that would pass it ends there.
+
 A series can end on a date, which is included, or after a number of times. On a schedule, the count runs over scheduled dates from the start, including missed ones. After completion, it runs over the dates you settle. Each schedule counts for itself, so dates from an earlier one do not use up the new count.
 
 ## Reminders

@@ -35,7 +35,7 @@ describe('services follow the table', () => {
   };
   it.each(['jo', 'robin'])('keeps %s from doing Sam\'s work for them', async (who) => {
     const { id } = await sams();
-    for (const act of [() => k.s.tasks.complete(who, id), () => k.s.tasks.skip(who, id), () => k.s.tasks.toggleSubtask(who, id, 's'), () => k.s.tasks.claim(who, id, false)]) await expect(act()).rejects.toMatchObject({ code: 'forbidden' });
+    for (const act of [() => k.s.tasks.complete(who, id), () => k.s.tasks.skip(who, id), () => k.s.tasks.setStep(who, id, 's', true), () => k.s.tasks.claim(who, id, false)]) await expect(act()).rejects.toMatchObject({ code: 'forbidden' });
   });
   it('lets an owner, but not another member, change or remove it', async () => {
     const { t, id } = await sams();
