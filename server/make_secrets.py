@@ -28,7 +28,7 @@ def main(root: Path, replace: Collection[str] = (), saved: str | None = None) ->
     if broken and not replace:
         sys.exit(
             f"Missing from one service's folder but not another's: {', '.join(broken)}. Run deploy/new-secrets.sh {' '.join(broken)}. "
-            "On a first install that was cut short, remove the volumes and start again."
+            "On a first install that was cut short, run docker compose down -v --remove-orphans and start again."
         )
     for name, paths in places.items():
         needed = name in broken or not any(p.exists() for p, _ in paths)

@@ -41,7 +41,7 @@ no_way_back() { trap '' INT TERM HUP; }
 web_answers() {
   apart docker compose start web </dev/null || apart docker compose up -d </dev/null
   tries=0
-  until apart docker compose exec -T web python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/readyz', timeout=3)" </dev/null; do
+  until apart docker compose exec -T web python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/readyz', timeout=3)" </dev/null 2>/dev/null; do
     tries=$((tries + 1))
     [ "$tries" -lt 45 ] || return 1
     [ $((tries % 10)) -ne 5 ] || apart docker compose up -d </dev/null

@@ -1,6 +1,6 @@
 # Backups, secrets, and recovery
 
-For whoever looks after a household server. Unless a step says otherwise, run the commands on the server, in the `deploy` folder, in `bash`, with the same settings you start the server with. The scripts need Docker Compose and one encryption tool, [age](https://age-encryption.org).
+For whoever looks after a household server. Unless a step says otherwise, run the commands on the server, in the `deploy` folder, in `bash`, with the same settings you start the server with. A script may have to create the server's containers again, and it uses the settings it finds. The scripts need Docker Compose and one encryption tool, [age](https://age-encryption.org).
 
 `deploy/rehearse.sh` practices these recoveries on a throwaway install, and GitHub runs it for each change.
 
@@ -78,7 +78,7 @@ Every device notices the restore and loads everything again. Everybody signs in 
 
 A backup, a restore, and a change of secrets never run at the same time. The second one stops and says what is running. Do not upgrade Questkeep while one of them runs.
 
-After a power cut in the middle of one, run `docker compose up -d`, then the script again. If it says that another is running, remove the folder it names.
+After a power cut in the middle of one, run `docker compose up -d`, then the script again, even if the first command fails. If the script says that another is running, remove the folder it names.
 
 The few seconds in which a restore stops the server cannot be interrupted with Ctrl+C.
 
@@ -98,7 +98,7 @@ sh new-secrets.sh owner-password app-password
 sh new-secrets.sh secret-key
 ```
 
-**The signing key is lost and you have a copy.** Put it back, before you make any other new secret. This also works when the server no longer starts. Never do it after a leak.
+**The signing key is lost and you have a copy.** Put it back, before you make any other new secret. This also works when the server no longer starts. Never do it after a leak. If a password is missing too, the key goes back but the server cannot start yet. Then run `sh new-secrets.sh owner-password app-password`, which leaves the key alone.
 
 ```
 set -o pipefail

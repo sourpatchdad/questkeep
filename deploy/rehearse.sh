@@ -37,6 +37,7 @@ cat >"$kept/bin/age" <<AGE
 exec docker run --rm -i --label dev.disposable=1 --label dev.project=questkeep --label dev.run=${QUESTKEEP_RUN:-rehearsal} -v "$(cygpath -m "$kept" 2>/dev/null || echo "$kept"):$kept" questkeep-age "\$@"
 AGE
 chmod +x "$kept/bin/age"
+"$kept/bin/age" --version >/dev/null || fail "programs cannot run from $kept. Set TMPDIR to a folder that allows it."
 PATH="$kept/bin:$PATH"
 docker run --rm --entrypoint age-keygen questkeep-age >"$kept/key.txt" 2>/dev/null
 sed -n 's/^# public key: //p' "$kept/key.txt" >"$kept/backups/recipients.txt"
@@ -76,6 +77,7 @@ real=$(command -v docker)
 mkdir "$kept/spoil"
 cat >"$kept/spoil/docker" <<SPOIL
 #!/bin/bash
+[ "\$HOW" != signal ] || echo "\$(cut -d' ' -f5 /proc/self/stat) \$*" | tr '\n' ' ' | sed 's/\$/\n/' >>"$kept/steps"
 case "\$*" in *"\$SPOIL"*)
   case "\$HOW" in
     cut) "$real" "\$@" | head -c 3000; exit 1 ;;
@@ -95,7 +97,7 @@ same "a failed night leaves no file" "$(ls "$kept/backups" | grep -c questkeep-)
 
 # Told to stop at three moments: while loading, while the server is going down, and while it is coming back.
 interrupt() { # step
-  rm -f "$kept/group"
+  rm -f "$kept/group" "$kept/steps"
   SPOIL="$1" HOW=signal PATH="$kept/spoil:$PATH" setsid bash -c 'echo $$ >"$1/group"; exec sh ./restore.sh <"$1/whole.dump"' - "$kept" >"$kept/said.txt" 2>&1 || true
   same "stopped at '$1': the way is clear" "$([ -e .maintenance ] && echo taken || echo clear)" "clear"
   same "stopped at '$1': no private copy is left" "$(clean)" "end "
@@ -103,6 +105,9 @@ interrupt() { # step
   local truth=no
   [ "$(names)" = "after,before" ] || truth=yes
   same "stopped at '$1': it says truly whether the data was replaced" "$(grep -q '^Restored' "$kept/said.txt" && echo yes || echo no)" "$truth"
+  [ "$1" = pg_restore ] || same "stopped at '$1': it was too late to stop" "$truth" "yes"
+  # Ctrl+C reaches the script's whole group, so every step that must finish runs outside it.
+  same "stopped at '$1': the steps that must finish are out of reach" "$(awk -v group="$(cat "$kept/group")" -v step="$1" '/stop web/ { on = 1 } on { all++ } on && $1 == group { within++ } step == "pg_restore" && /pg_restore/ { on = 1 } END { print (all > 1 ? "checked" : "too few"), within + 0 }' "$kept/steps")" "checked 0"
   [ "$truth" = no ] || add after
 }
 if command -v setsid >/dev/null; then for step in pg_restore "stop web" "start web"; do interrupt "$step"; done; else echo "skipped: interruptions, because this machine has no setsid"; fi
