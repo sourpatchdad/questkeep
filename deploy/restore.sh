@@ -68,6 +68,8 @@ db pg_restore -U questkeep -d "$new" --no-owner --no-acl --exit-on-error --singl
 sql "$new" "SELECT 'The backup is a Questkeep database.' FROM household_serverstate"
 job
 job python manage.py after_restore
+# A backup is worth having even when something in it disagrees, so this says so and goes on.
+job python manage.py check_records || echo "The check of this backup did not pass. What it said is above. The backup is restored as it is." >&2
 
 no_way_back
 stopped=yes

@@ -5,6 +5,7 @@ import traceback
 from pathlib import Path
 
 from django.conf import settings
+from django.core.exceptions import RequestDataTooBig
 from django.http import Http404, HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError, ValidationError
@@ -18,6 +19,7 @@ log = logging.getLogger("questkeep")
 # The generated page and file are for developers, so a running server does not offer them. See `manage.py contract`.
 api = NinjaAPI(title="Questkeep", version="1", docs_url=None, openapi_url=None, auth=accounts.current)
 api.add_router("", "questkeep.accounts.router")
+api.add_router("", "questkeep.tasks.router")
 
 # What the framework itself refuses, in our words.
 HTTP = {
@@ -28,13 +30,13 @@ HTTP = {
 }
 
 
-def refuse(request: HttpRequest, code: str, message: str) -> HttpResponse:
-    return api.create_response(request, {"code": code, "message": message}, status=STATUS[code])
+def refuse(request: HttpRequest, code: str, message: str, **details: object) -> HttpResponse:
+    return api.create_response(request, {"code": code, "message": message, **details}, status=STATUS[code])
 
 
 @api.exception_handler(Refused)
 def _refused(request: HttpRequest, e: Refused) -> HttpResponse:
-    return refuse(request, e.code, e.message)
+    return refuse(request, e.code, e.message, **e.details)
 
 
 @api.exception_handler(ValidationError)
@@ -49,6 +51,11 @@ def _malformed(request: HttpRequest, e: ValidationError) -> HttpResponse:
 def _unreadable(request: HttpRequest, e: HttpError) -> HttpResponse:
     code, message = HTTP.get(e.status_code, ("invalid", "That request could not be read."))
     return refuse(request, code, message)
+
+
+@api.exception_handler(RequestDataTooBig)
+def _too_big(request: HttpRequest, e: RequestDataTooBig) -> HttpResponse:
+    return refuse(request, "invalid", "That is too much to save at once.")
 
 
 @api.exception_handler(Http404)

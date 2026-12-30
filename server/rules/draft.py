@@ -80,7 +80,7 @@ def check_draft(d: TaskDraft) -> TaskDraft:
             "title": title,
             "notes": d.notes.strip(SPACE),
             "due_date": dated,
-            "due_time": d.due_time if dated else None,
+            "due_time": (d.due_time or None) if dated else None,
             "tags": tags,
             "subtasks": steps,
         }

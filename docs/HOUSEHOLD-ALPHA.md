@@ -104,6 +104,8 @@ Recurrence, steps, one-date changes, and settled records are JSON columns, check
 
 An occurrence keeps its readable key, such as `r2:2027-01-19`, unique within its task. Two requests that finish the same date try to create the same next one, and the database allows it once.
 
+Two columns are deliberately not foreign keys. An occurrence remembers which one followed it, and a ledger entry which date it paid for. Undoing a finish removes the date that followed, and a payment must outlive whatever it paid for. `check_records` compares both.
+
 ### Characters and coins
 
 | Table | Main columns | Rules the database holds |
@@ -178,7 +180,7 @@ Errors use the codes the services already throw, plus a few that only a server c
 | `signed-out` | 401 |
 | `forbidden`, `not-owned`, `level-too-low`, `insufficient-coins` | 403 |
 | `not-found` | 404 |
-| `conflict`, `stale`, `already-owned` | 409 |
+| `conflict`, `stale`, `already-owned`, `restored`, `too-old` | 409 |
 | `update-needed` | 426 |
 | `slow-down` | 429 |
 | `server-error` | 500 |
@@ -188,9 +190,9 @@ Errors use the codes the services already throw, plus a few that only a server c
 A phone can lose its connection after the server has saved and before the answer arrives. Each write is therefore safe to send twice:
 
 - Every change to tasks, spaces, characters, and belongings carries a request id, which the app picks once per press. The server saves its answer in the same transaction as the change, and gives that answer again to a second copy.
-- Adding a task also carries the task's own id, picked by the app, so the app can look for it later.
+- Adding a task also carries the task's own id, picked by the app, so the app can look for it later. An id that is already used elsewhere is refused, and only at the very end, so nobody can ask about an id without adding a task. These ids are random and never shown outside their space.
 - Finish, skip, and edits carry the version the person saw.
-- Each request also carries the `epoch` the app loaded, and the server's own time when it was first sent. Inside the transaction, the server refuses one from before a restore, one first sent more than 24 hours ago, or one stamped more than a few minutes in the future. Answers are kept twice that long, so none is gone while its request is still accepted.
+- Each request also carries the `epoch` the app loaded, and the server's own time when it was first sent. The three travel as the headers `Idempotency-Key`, `Questkeep-Epoch`, and `Questkeep-First-Sent`. `GET /api/session` gives the last two their values. Inside the transaction, the server refuses one from before a restore, one first sent more than 24 hours ago, or one stamped more than a few minutes in the future. Answers are kept twice that long, so none is gone while its request is still accepted.
 - A link to join or recover carries none, because returning it again would mean storing it. If the answer is lost, nobody has the link. The admin makes another, and the lost one expires.
 - Changing a password carries none either. If the answer is lost, the device may be signed out. The person signs in with the new password, or with the old one if the change was not saved.
 
@@ -202,7 +204,7 @@ Two calls change because the browser version did not need this. Checking a step 
 
 | Call | Body | Answer |
 | --- | --- | --- |
-| `GET /api/session` | | The signed-in person or `null`, CSRF token |
+| `GET /api/session` | | The signed-in person or `null`, CSRF token, `epoch`, and the server's time |
 | `POST /api/session` | username, password, device label | Signs in. The same message and timing for a wrong name and a wrong password |
 | `DELETE /api/session` | | Signs out and removes this device's push address |
 | `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}` | | See and end sessions, and see when a link was used to choose a new password |
@@ -240,6 +242,7 @@ Today the app loads all history at once. Splitting it off keeps the main load th
 | Call | Body | Answer |
 | --- | --- | --- |
 | `POST /api/spaces/{id}/tasks` | `id`, draft, `shown` (what the preview showed) | The task, or `stale` |
+| `GET /api/tasks/{id}` | | The task and every date it has had |
 | `PATCH /api/tasks/{id}` | draft, `scope`, `expect`, `shown` | The task and its open date, or `stale` |
 | `PUT /api/tasks/{id}/state` | `active`, `archived`, or `deleted` | |
 | `POST /api/tasks/{id}/duplicate` | | The copy |
@@ -264,7 +267,7 @@ POST /api/spaces/3f1c.../tasks
                     "shortMonth": "last-day", "start": "2027-01-19", "end": { "type": "never" } } } }
 ```
 
-`here` is the date and time in the viewer's zone, when the preview converted one. Sending it again with the same `id` returns the first task. `expect` in an edit is `{ "task": 4, "occurrence": { "id": "0b6f...", "version": 3 } }`: the versions the form was showing. A form that turns off repeats must send both parts, because it saves whoever it shows as the holder.
+`here` is the date and time in the viewer's zone, when the preview converted one. When `shown` is not what the server makes of the draft, nothing is saved, and the `stale` answer carries the server's own `shown` for the app to show. An edit that changes the schedule without `shown` is answered the same way. Sending it again with the same `id` returns the first task. `expect` in an edit is `{ "task": 4, "occurrence": { "id": "0b6f...", "version": 3 } }`: the versions the form was showing. `occurrence` is `null` only when the task has no open date. Otherwise an edit could land on a date that opened since, or remove a claim nobody saw.
 
 Finishing one date of a repeating task:
 
@@ -530,19 +533,19 @@ Dumps hold every private list, so the guide encrypts them before they reach a di
 
 The dumps and the secrets are kept apart. Database passwords can be made again at any time. Losing the Django key signs everyone out, and losing the push keys means each person turns notifications on again. Neither loses tasks.
 
-`deploy/restore.sh` does the first five steps below. Every session and link ends. The parts about reminders and `questkeep check` arrive with the features they protect.
+`deploy/restore.sh` does the first five steps below. Every session and link ends. A backup that fails the check is still restored, and the script says so. Marking past reminders arrives with notifications, since until then nothing rings by itself.
 
 1. Restore the dump into a new, empty database beside the current one.
 2. Upgrade it if it is from an older version, and put back database permissions. A backup from a newer version is refused.
 3. Run `after_restore`. It ends all sessions, cancels unused links, sets a new `epoch`, and marks reminders already past as shown, so old ones do not all ring.
-4. Run `questkeep check`, which applies the rules in [What must always be true](INVARIANTS.md) to the whole database and lists any that fail.
+4. Run `check_records`, which applies the rules in [What must always be true](INVARIANTS.md) to the whole database and lists any that fail.
 5. Stop `web` and `worker`, let the two databases trade places, and start again. The old one is kept until someone deletes it. If an earlier step fails, nothing has changed.
 
 Every restore ends every session, whichever signing key is in use, because an old dump can hold one that was cancelled later. A restore also brings back older passwords and memberships. `after_restore` prints the time of the dump, and an admin repeats any password reset or removal made since.
 
-The restore is practiced before real data goes in, and then every quarter. The first practice measures how long it takes. The target is under one hour. A practice counts only when someone signs in to the restored copy and `questkeep check` passes.
+The restore is practiced before real data goes in, and then every quarter. The first practice measures how long it takes. The target is under one hour. A practice counts only when someone signs in to the restored copy and `check_records` passes.
 
-`questkeep check` also runs weekly by itself, and the admin page shows the result.
+`check_records` only reads. Once there is a worker, it also runs weekly by itself, and the admin page shows the result.
 
 ## Deployment
 
@@ -607,14 +610,14 @@ This design suits people who know each other on a private network. Before a publ
 | Python unit tests | Rules for rewards, schedules, permissions, and import, each ported with its TypeScript test |
 | Database tests on real PostgreSQL | Each constraint refuses what it should |
 | Two at once | Two connections finish, claim, buy, or edit the same thing at the same moment. Also finish against remove, and claim against leave. 200 rounds each |
-| Random work | The random-steps test from the browser version runs against the API, with `questkeep check` after each step |
+| Random work | The random-steps test from the browser version runs against the API, with `check_records` after each step |
 | Permission table | Every endpoint, every kind of person, including signed out and outsider. A new endpoint without a row fails the build |
 | Contract | The OpenAPI file matches the server, and the TypeScript types come from it |
 | One suite, two builds | The existing browser tests run against both builds, where the feature exists in both |
 | Two devices | Two browsers in one test: a finish on one appears on the other |
 | Lost connections | Answers dropped before and after saving, slow answers, a proxy's error page, and a server restart in the middle of a save. Then a reload, 24 hours, a restore, and another person, each before the answer is known. No task lost or doubled, and no wrong claim about what was saved |
 | Push | A stand-in push service that accepts, refuses, delays, and says "gone" |
-| Upgrade and restore | From every released version, then `questkeep check` |
+| Upgrade and restore | From every released version, then `check_records` |
 | Accessibility | The current checks, on the new pages |
 | Real devices | A written checklist on an iPhone and an Android phone: install, sign in, notify, snooze, sign out. Automated tests cannot show that a locked phone rings |
 
@@ -643,7 +646,7 @@ The shared contracts, the Python schedule rules, the empty Django project, Compo
 - An export opens in the browser version with the same totals, and holds no secret of the person's or the server's.
 - A recovery link works once, expires, and ends old sessions. The command line does the same with no admin available.
 - One person's private tasks appear in no answer to another person, or to a server admin.
-- A dump restores into an empty database by following the written steps, and `questkeep check` passes.
+- A dump restores into an empty database by following the written steps, and `check_records` passes.
 - With a browser whose clock rules differ from the server's, no saved date, time, or rule changes. A preview that disagrees with the server is shown again before anything is saved.
 - New clock rules on the server move only reminders that have not rung.
 - Reopening takes back exactly what was paid, once, also when two devices ask together.

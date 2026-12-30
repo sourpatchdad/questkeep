@@ -148,6 +148,9 @@ FORBIDDEN = [
     "DROP TABLE household_space",
     "ALTER TABLE household_space ADD y int",
     "DELETE FROM django_migrations",
+    "DELETE FROM household_ledgerentry",
+    "UPDATE household_ledgerentry SET coins = 1",
+    "TRUNCATE household_ledgerentry",
     "CREATE ROLE z",
 ]
 

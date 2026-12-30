@@ -1,6 +1,439 @@
 {
   "components": {
     "schemas": {
+      "Amount": {
+        "additionalProperties": false,
+        "properties": {
+          "coins": {
+            "title": "Coins",
+            "type": "integer"
+          },
+          "xp": {
+            "title": "Xp",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "coins",
+          "xp"
+        ],
+        "title": "Amount",
+        "type": "object"
+      },
+      "AtDue": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "at-due",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "AtDue",
+        "type": "object"
+      },
+      "Before": {
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "type": {
+            "const": "before",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "minutes"
+        ],
+        "title": "Before",
+        "type": "object"
+      },
+      "CalendarRule": {
+        "additionalProperties": false,
+        "description": "Fixed to the calendar. Finishing late never moves later dates.",
+        "properties": {
+          "end": {
+            "discriminator": {
+              "mapping": {
+                "count": "#/components/schemas/Count",
+                "never": "#/components/schemas/Never",
+                "until": "#/components/schemas/Until"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Never"
+              },
+              {
+                "$ref": "#/components/schemas/Until"
+              },
+              {
+                "$ref": "#/components/schemas/Count"
+              }
+            ],
+            "title": "End"
+          },
+          "freq": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+            ],
+            "title": "Freq",
+            "type": "string"
+          },
+          "interval": {
+            "title": "Interval",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "calendar",
+            "title": "Kind",
+            "type": "string"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "dates": "#/components/schemas/MonthDates",
+                    "ordinal": "#/components/schemas/MonthOrdinal"
+                  },
+                  "propertyName": "mode"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MonthDates"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MonthOrdinal"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "shortMonth": {
+            "enum": [
+              "last-day",
+              "skip"
+            ],
+            "title": "Shortmonth",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "weekdays": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "MO",
+                    "TU",
+                    "WE",
+                    "TH",
+                    "FR",
+                    "SA",
+                    "SU"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 40,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekdays"
+          }
+        },
+        "required": [
+          "kind",
+          "freq",
+          "interval",
+          "shortMonth",
+          "start",
+          "end"
+        ],
+        "title": "CalendarRule",
+        "type": "object"
+      },
+      "CompletionRule": {
+        "additionalProperties": false,
+        "description": "Counted from the day the previous one was finished.",
+        "properties": {
+          "end": {
+            "discriminator": {
+              "mapping": {
+                "count": "#/components/schemas/Count",
+                "never": "#/components/schemas/Never",
+                "until": "#/components/schemas/Until"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Never"
+              },
+              {
+                "$ref": "#/components/schemas/Until"
+              },
+              {
+                "$ref": "#/components/schemas/Count"
+              }
+            ],
+            "title": "End"
+          },
+          "interval": {
+            "title": "Interval",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "after-completion",
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "interval",
+          "unit",
+          "start",
+          "end"
+        ],
+        "title": "CompletionRule",
+        "type": "object"
+      },
+      "Count": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "type": {
+            "const": "count",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "count"
+        ],
+        "title": "Count",
+        "type": "object"
+      },
+      "DateAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "completions": {
+            "title": "Completions",
+            "type": "integer"
+          },
+          "doneSubtasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Donesubtasks",
+            "type": "array"
+          },
+          "dueAt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The moment an open date with a time is due.",
+            "title": "Dueat"
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duedate"
+          },
+          "dueTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duetime"
+          },
+          "here": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Here"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That moment on the viewer's own calendar, when their zone is another one."
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Override"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Record"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "scheduledDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduleddate"
+          },
+          "settledAt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settledat"
+          },
+          "settledBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settledby"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "done",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "successorId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successorid"
+          },
+          "taskId": {
+            "title": "Taskid",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "workspaceId": {
+            "title": "Workspaceid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "taskId",
+          "workspaceId",
+          "revision",
+          "position",
+          "version",
+          "scheduledDate",
+          "dueDate",
+          "dueTime",
+          "status",
+          "override",
+          "doneSubtasks",
+          "settledAt",
+          "settledBy",
+          "completions",
+          "successorId",
+          "record",
+          "dueAt",
+          "here"
+        ],
+        "title": "DateAnswer",
+        "type": "object"
+      },
       "Device": {
         "additionalProperties": false,
         "properties": {
@@ -71,6 +504,137 @@
         },
         "title": "Done",
         "type": "object"
+      },
+      "Exact": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "type": {
+            "const": "exact",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "date",
+          "time"
+        ],
+        "title": "Exact",
+        "type": "object"
+      },
+      "ExpectedDate": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "title": "ExpectedDate",
+        "type": "object"
+      },
+      "ExpectedVersions": {
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpectedDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The open date the form was showing, or null when there was none."
+          },
+          "task": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Task",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task",
+          "occurrence"
+        ],
+        "title": "ExpectedVersions",
+        "type": "object"
+      },
+      "Finished": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reward": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        },
+        "required": [
+          "changed",
+          "reward",
+          "next"
+        ],
+        "title": "Finished",
+        "type": "object"
+      },
+      "Here": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "time"
+        ],
+        "title": "Here",
+        "type": "object"
+      },
+      "How": {
+        "enum": [
+          "ten-minutes",
+          "hour",
+          "tomorrow"
+        ],
+        "type": "string"
       },
       "JoinForm": {
         "additionalProperties": false,
@@ -190,6 +754,160 @@
         "title": "MeChange",
         "type": "object"
       },
+      "MonthDates": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 40,
+            "title": "Days",
+            "type": "array"
+          },
+          "mode": {
+            "const": "dates",
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "days"
+        ],
+        "title": "MonthDates",
+        "type": "object"
+      },
+      "MonthOrdinal": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "enum": [
+                  "MO",
+                  "TU",
+                  "WE",
+                  "TH",
+                  "FR",
+                  "SA",
+                  "SU"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "weekday",
+                  "weekend"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Day"
+          },
+          "mode": {
+            "const": "ordinal",
+            "title": "Mode",
+            "type": "string"
+          },
+          "ordinal": {
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              -1
+            ],
+            "title": "Ordinal",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "ordinal",
+          "day"
+        ],
+        "title": "MonthOrdinal",
+        "type": "object"
+      },
+      "Move": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          },
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "date",
+          "time"
+        ],
+        "title": "Move",
+        "type": "object"
+      },
+      "Never": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "never",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "Never",
+        "type": "object"
+      },
+      "NewTask": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/TaskDraft"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "shown": {
+            "$ref": "#/components/schemas/ShownForm"
+          }
+        },
+        "required": [
+          "id",
+          "draft",
+          "shown"
+        ],
+        "title": "NewTask",
+        "type": "object"
+      },
       "OneTimeLink": {
         "additionalProperties": false,
         "properties": {
@@ -207,6 +925,59 @@
           "expiresAt"
         ],
         "title": "OneTimeLink",
+        "type": "object"
+      },
+      "Override": {
+        "additionalProperties": false,
+        "description": "What was changed for one date. Only the changed ones are here.",
+        "properties": {
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneeid"
+          },
+          "effort": {
+            "default": "",
+            "title": "Effort",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "priority": {
+            "default": 0,
+            "title": "Priority",
+            "type": "integer"
+          },
+          "subtasks": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "title": "Subtasks",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "Override",
         "type": "object"
       },
       "PasswordForm": {
@@ -293,6 +1064,98 @@
         "title": "PersonRow",
         "type": "object"
       },
+      "Record": {
+        "additionalProperties": false,
+        "description": "The task as it was when the date was settled.",
+        "properties": {
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneeid"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "listId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listid"
+          },
+          "listName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listname"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "settledByName": {
+            "title": "Settledbyname",
+            "type": "string"
+          },
+          "subtasks": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "title": "Subtasks",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "notes",
+          "priority",
+          "tags",
+          "effort",
+          "assigneeId",
+          "subtasks",
+          "listId",
+          "listName",
+          "timezone",
+          "settledByName"
+        ],
+        "title": "Record",
+        "type": "object"
+      },
       "RecoverForm": {
         "additionalProperties": false,
         "properties": {
@@ -320,11 +1183,70 @@
         "title": "RecoverForm",
         "type": "object"
       },
+      "Reopened": {
+        "additionalProperties": false,
+        "properties": {
+          "returned": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        },
+        "required": [
+          "returned"
+        ],
+        "title": "Reopened",
+        "type": "object"
+      },
+      "Saved": {
+        "additionalProperties": false,
+        "properties": {
+          "open": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskAnswer"
+          }
+        },
+        "required": [
+          "task",
+          "open"
+        ],
+        "title": "Saved",
+        "type": "object"
+      },
+      "Seen": {
+        "additionalProperties": false,
+        "description": "The version of the date the person was looking at.",
+        "properties": {
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "Seen",
+        "type": "object"
+      },
       "SessionAnswer": {
         "additionalProperties": false,
         "properties": {
           "csrf": {
             "title": "Csrf",
+            "type": "string"
+          },
+          "epoch": {
+            "description": "Which data this is. Every change sends it back, and a restore makes a new one.",
+            "title": "Epoch",
             "type": "string"
           },
           "me": {
@@ -336,11 +1258,18 @@
                 "type": "null"
               }
             ]
+          },
+          "now": {
+            "description": "The server's time. Every change says when it was first sent, by this clock.",
+            "title": "Now",
+            "type": "integer"
           }
         },
         "required": [
           "me",
-          "csrf"
+          "csrf",
+          "epoch",
+          "now"
         ],
         "title": "SessionAnswer",
         "type": "object"
@@ -383,6 +1312,39 @@
         "title": "SettingsChange",
         "type": "object"
       },
+      "ShownForm": {
+        "additionalProperties": false,
+        "description": "What the preview showed: the date that would open, and that moment for the viewer when it differs.",
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "here": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Here"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "date",
+          "here"
+        ],
+        "title": "ShownForm",
+        "type": "object"
+      },
       "SignInForm": {
         "additionalProperties": false,
         "properties": {
@@ -410,6 +1372,534 @@
         "title": "SignInForm",
         "type": "object"
       },
+      "Skipped": {
+        "additionalProperties": false,
+        "properties": {
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "next"
+        ],
+        "title": "Skipped",
+        "type": "object"
+      },
+      "Snooze": {
+        "additionalProperties": false,
+        "properties": {
+          "how": {
+            "$ref": "#/components/schemas/How"
+          }
+        },
+        "required": [
+          "how"
+        ],
+        "title": "Snooze",
+        "type": "object"
+      },
+      "State": {
+        "enum": [
+          "active",
+          "archived",
+          "deleted"
+        ],
+        "type": "string"
+      },
+      "StateChange": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "StateChange",
+        "type": "object"
+      },
+      "Step": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "Step",
+        "type": "object"
+      },
+      "StepChange": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "title": "StepChange",
+        "type": "object"
+      },
+      "StepsDone": {
+        "additionalProperties": false,
+        "properties": {
+          "doneSubtasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Donesubtasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "doneSubtasks"
+        ],
+        "title": "StepsDone",
+        "type": "object"
+      },
+      "TaskAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "archivedAt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archivedat"
+          },
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneeid"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "integer"
+          },
+          "createdBy": {
+            "title": "Createdby",
+            "type": "string"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deletedat"
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duedate"
+          },
+          "dueTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duetime"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "listId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listid"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "after-completion": "#/components/schemas/CompletionRule",
+                    "calendar": "#/components/schemas/CalendarRule"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CalendarRule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CompletionRule"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
+          },
+          "reminder": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "at-due": "#/components/schemas/AtDue",
+                    "before": "#/components/schemas/Before",
+                    "exact": "#/components/schemas/Exact"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AtDue"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Before"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Exact"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "subtasks": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "title": "Subtasks",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updatedAt": {
+            "title": "Updatedat",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "workspaceId": {
+            "title": "Workspaceid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "notes",
+          "listId",
+          "dueDate",
+          "dueTime",
+          "timezone",
+          "reminder",
+          "priority",
+          "tags",
+          "assigneeId",
+          "effort",
+          "subtasks",
+          "recurrence",
+          "id",
+          "workspaceId",
+          "version",
+          "revision",
+          "createdBy",
+          "createdAt",
+          "updatedAt",
+          "archivedAt",
+          "deletedAt"
+        ],
+        "title": "TaskAnswer",
+        "type": "object"
+      },
+      "TaskChange": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/TaskDraft"
+          },
+          "expect": {
+            "$ref": "#/components/schemas/ExpectedVersions"
+          },
+          "scope": {
+            "enum": [
+              "one",
+              "series"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "shown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShownForm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "draft",
+          "scope",
+          "expect"
+        ],
+        "title": "TaskChange",
+        "type": "object"
+      },
+      "TaskDraft": {
+        "additionalProperties": false,
+        "description": "What a person fills in. A one-off task and a repeating one share this shape.",
+        "properties": {
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneeid"
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duedate"
+          },
+          "dueTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duetime"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "listId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listid"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "after-completion": "#/components/schemas/CompletionRule",
+                    "calendar": "#/components/schemas/CalendarRule"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CalendarRule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CompletionRule"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
+          },
+          "reminder": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "at-due": "#/components/schemas/AtDue",
+                    "before": "#/components/schemas/Before",
+                    "exact": "#/components/schemas/Exact"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AtDue"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Before"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Exact"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder"
+          },
+          "subtasks": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "title": "Subtasks",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "notes",
+          "listId",
+          "dueDate",
+          "dueTime",
+          "timezone",
+          "reminder",
+          "priority",
+          "tags",
+          "assigneeId",
+          "effort",
+          "subtasks",
+          "recurrence"
+        ],
+        "title": "TaskDraft",
+        "type": "object"
+      },
+      "Until": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "type": {
+            "const": "until",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "date"
+        ],
+        "title": "Until",
+        "type": "object"
+      },
       "Version": {
         "properties": {
           "version": {
@@ -421,6 +1911,27 @@
           "version"
         ],
         "title": "Version",
+        "type": "object"
+      },
+      "WholeTask": {
+        "additionalProperties": false,
+        "properties": {
+          "dates": {
+            "items": {
+              "$ref": "#/components/schemas/DateAnswer"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskAnswer"
+          }
+        },
+        "required": [
+          "task",
+          "dates"
+        ],
+        "title": "WholeTask",
         "type": "object"
       }
     }
@@ -543,6 +2054,487 @@
           }
         },
         "summary": "Recovery Link"
+      }
+    },
+    "/api/dates/{date_id}/claim": {
+      "delete": {
+        "operationId": "questkeep_tasks_hand_back",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Hand Back"
+      },
+      "put": {
+        "operationId": "questkeep_tasks_claim",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Claim"
+      }
+    },
+    "/api/dates/{date_id}/due": {
+      "put": {
+        "operationId": "questkeep_tasks_move",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Move"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Move"
+      }
+    },
+    "/api/dates/{date_id}/finish": {
+      "post": {
+        "operationId": "questkeep_tasks_finish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Seen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Finished"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Finish"
+      }
+    },
+    "/api/dates/{date_id}/reopen": {
+      "post": {
+        "operationId": "questkeep_tasks_reopen",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reopened"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Reopen"
+      }
+    },
+    "/api/dates/{date_id}/skip": {
+      "post": {
+        "operationId": "questkeep_tasks_skip",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Seen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Skipped"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Skip"
+      }
+    },
+    "/api/dates/{date_id}/steps/{step_id}": {
+      "put": {
+        "operationId": "questkeep_tasks_set_step",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step_id",
+            "required": true,
+            "schema": {
+              "title": "Step Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepsDone"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set Step"
       }
     },
     "/api/join": {
@@ -710,6 +2702,140 @@
         "summary": "Recover"
       }
     },
+    "/api/reminders/{date_id}/dismiss": {
+      "post": {
+        "operationId": "questkeep_tasks_dismiss",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Dismiss"
+      }
+    },
+    "/api/reminders/{date_id}/snooze": {
+      "post": {
+        "operationId": "questkeep_tasks_snooze",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Snooze"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Snooze"
+      }
+    },
     "/api/session": {
       "delete": {
         "operationId": "questkeep_accounts_sign_out",
@@ -771,6 +2897,312 @@
           }
         },
         "summary": "Sign In"
+      }
+    },
+    "/api/spaces/{space_id}/tasks": {
+      "post": {
+        "operationId": "questkeep_tasks_add",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add"
+      }
+    },
+    "/api/tasks/{task_id}": {
+      "get": {
+        "operationId": "questkeep_tasks_look",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholeTask"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Look"
+      },
+      "patch": {
+        "operationId": "questkeep_tasks_change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change"
+      }
+    },
+    "/api/tasks/{task_id}/duplicate": {
+      "post": {
+        "operationId": "questkeep_tasks_duplicate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Duplicate"
+      }
+    },
+    "/api/tasks/{task_id}/state": {
+      "put": {
+        "operationId": "questkeep_tasks_set_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StateChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set State"
       }
     },
     "/api/version": {

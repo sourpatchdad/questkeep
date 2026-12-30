@@ -16,9 +16,9 @@ import { checkDraft, DRAFT, emptyDraft } from '../src/services/tasks.ts';
  */
 
 /** The HTTP status for each code, plus the ones only a server can cause. */
-const STATUS: Record<ErrorCode | 'signed-out' | 'update-needed' | 'slow-down' | 'server-error', number> = {
+const STATUS: Record<ErrorCode | 'signed-out' | 'restored' | 'too-old' | 'update-needed' | 'slow-down' | 'server-error', number> = {
   invalid: 422, 'wrong-slot': 422, 'signed-out': 401, forbidden: 403, 'not-owned': 403, 'level-too-low': 403, 'insufficient-coins': 403,
-  'not-found': 404, conflict: 409, stale: 409, 'already-owned': 409, 'update-needed': 426, 'slow-down': 429, 'server-error': 500,
+  'not-found': 404, conflict: 409, stale: 409, 'already-owned': 409, restored: 409, 'too-old': 409, 'update-needed': 426, 'slow-down': 429, 'server-error': 500,
 };
 
 /** Every answer `refusal` can give, so the server looks answers up and cannot disagree. */

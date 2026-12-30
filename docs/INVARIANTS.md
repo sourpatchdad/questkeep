@@ -1,6 +1,6 @@
 # What must always be true
 
-Each rule names where the code keeps it. `src/services/backupCheck.ts` checks most of them again on every restore, and `src/services/random.test.ts` checks them after every step of random work.
+Each rule names where the code keeps it. `src/services/backupCheck.ts` checks most of them again on every restore, and `src/services/random.test.ts` checks them after every step of random work. On the server, `server/household/check.py` and `server/tests/test_random.py` do the same.
 
 ## Tasks and dates
 
