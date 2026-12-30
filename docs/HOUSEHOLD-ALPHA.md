@@ -1,6 +1,6 @@
 # Household alpha: architecture
 
-Status: a design for review, written December 30, 2026. None of it is built. Server work starts after the owner approves this document. It replaces an earlier, shorter plan for the next stage.
+Status: a design for review, written December 30, 2026. The owner approved the direction, the choices under [Decisions made](#decisions-made), and the start of Phase 0. Phases 1 to 4 are not built. It replaces an earlier, shorter plan for the next stage.
 
 ## Summary
 
@@ -27,7 +27,7 @@ A person can:
 - get reminders with the app closed,
 - see other members' characters in a shared scene, for those who turn sharing on.
 
-It is built for one server that holds many people and many spaces. A person can use it alone. A household or a team is a space with members, and a team space can hide the game. Nothing in the code or data model names a particular household, and two households on one server cannot see each other.
+It is built for one server that holds many people and many spaces. A person can use it alone. A household or a team is a space with members, and a team space can hide the game. Nothing in the code or data model names a particular household, and two households on one server cannot see each other. Setup is written for the common case: one household, whose first admin creates the shared space and invites everyone else.
 
 Not in the alpha: offline editing, email, social sign-in, passkeys, two-step sign-in, file attachments, native phone apps, shared coins, rankings, public sign-up, and running more than one copy of the server at once.
 
@@ -336,7 +336,11 @@ A personal space has one member, its owner. Nobody can be invited to it, and it 
 
 A server admin has no special rights inside a space. They are a member there or they are not.
 
-What this cannot promise: whoever runs the machine can read the database and its backups. An admin can also make a recovery link and use it themselves. That ends the person's sessions and stops their old password, and the account page keeps the date of each reset, so it cannot happen without a trace. The app says both of these things on the account page, in plain words. It matters most for a child or a coworker who assumes "private" means private from everyone.
+What this cannot promise: whoever runs the machine can read the database and its backups. An admin can also make a recovery link and use it themselves. That ends the person's sessions and stops their old password, and the account page keeps the date of each reset, so it cannot happen without a trace. The app says this once when a person joins, and keeps it on the account page:
+
+> Other people here cannot open your private lists. Questkeep runs on a computer that someone you know looks after. Like the owner of any computer, they could reach what is stored on it, including backups. If they reset your password, you will see the date here.
+
+It is a plain fact beside the other account facts, not a warning. A child or a coworker should not have to guess what "private" covers.
 
 ## Signing in and recovery
 
@@ -359,7 +363,15 @@ While the app is on screen it calls `GET /api/changes` every 5 seconds. It also 
 
 An open form keeps what is being typed when new data arrives, and warns on save if the task changed, as it does now.
 
-Without a connection the app keeps showing what was loaded, says it is offline and since when, and turns off actions that save. Quick add and open forms keep their text. Closing the app loses the view, because task data is not stored on the device.
+Without a connection the app keeps showing what was loaded, says it is offline and since when, and turns off actions that save. Closing the app loses the view, because task data is not stored on the device.
+
+A lost connection has to be obvious, and typed text has to survive it:
+
+- A bar across the top says "Not connected. Changes cannot be saved right now." It stays until the server answers again, and a screen reader announces both changes.
+- Actions that save are turned off and say why when pressed. Nothing looks saved when it is not.
+- Quick add and open forms stay usable. Their text is kept in this tab, survives a reload, and is offered back after signing in again. It is removed once saved, when the person discards it, and on sign-out after asking.
+- A save that gets no answer is sent again with the same ids once the connection returns. Until the server confirms it, the app says "Not saved yet".
+- Leaving with unsaved text asks first, where the browser allows it.
 
 If polling proves too slow or too chatty, PostgreSQL notifications and a streaming response can carry the same numbers. Nothing else changes.
 
@@ -583,7 +595,7 @@ The shared contracts, the Python schedule rules, the empty Django project, Compo
 - Two people finish one task at the same moment. One is paid, and the other sees who finished it.
 - The permission table passes for every endpoint.
 - When a form meets someone else's change, the warning names what changed. "Save mine instead" never removes another person's claim unless the form showed it. Today "Only this date" edits can, and in the browser version that takes two tabs.
-- Losing the connection at any point in a save neither loses nor doubles a task.
+- Losing the connection at any point in a save neither loses nor doubles a task. The app says it is not connected within 10 seconds, and typed text survives a reload and an expired session.
 - Two households on one server see nothing of each other, including names.
 - A team space with the game hidden shows no trace of it.
 
@@ -623,12 +635,17 @@ What people did in those two weeks decides what comes next.
 | Two versions of the service layer cost time to maintain | One interface, one test suite, and shared contracts. If the browser version starts to hold the server back, it can stay at its current features |
 | Django 6.2 arrives in the middle of the work | Planned as an upgrade between phases |
 
-## Decisions for the owner
+## Decisions made
 
-1. **The address.** Recommended: a Tailscale name of its own for the alpha. It is the least to set up, and each phone needs Tailscale. A domain name you own would survive a change of network tool but adds a certificate setup with access to your DNS. Changing later costs a reinstall on each phone.
-2. **Admins.** Recommended: two people, so one forgotten password never needs the command line.
-3. **First real use.** Recommended: after Phase 2, so nobody moves their tasks before shared lists work.
-4. **Browser data.** Recommended: move the personal space, and offer spaces with one member. Shared browser spaces are started fresh.
+The owner settled these on December 30, 2026.
+
+1. **The address.** The first install gets a Tailscale name of its own. It is the least to set up, and each phone needs Tailscale. Changing the address later costs a reinstall on each phone.
+2. **Admins.** Two people, so one forgotten password never needs the command line.
+3. **First real use.** After Phase 2, so nobody moves their tasks before shared lists work.
+4. **Browser data.** Personal spaces move. Spaces with one member are offered. Shared spaces start fresh.
+5. **Privacy.** Private means private from other people in the app. The app explains what the person who runs the server can reach.
+6. **Offline.** The alpha saves only while connected. It makes a lost connection obvious and never drops typed text without saying so.
+7. **One household first.** The data model holds many separate households. Setup and the first screens assume one.
 
 ## Sources
 
