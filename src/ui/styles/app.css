@@ -455,6 +455,8 @@ kbd { font: 600 .875rem var(--body); padding: 2px 8px; border: 1.5px solid var(-
 
 /* Welcome ----------------------------------------------------------------- */
 .cover { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: var(--s4); padding: var(--s5); text-align: center; }
+/* Focused only so screen readers start here. It is not a control. */
+.trouble h1:focus { outline: none; }
 .trouble > p { max-width: 54ch; }
 .trouble .actions { justify-content: center; }
 .welcome { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); min-height: 100dvh; }
