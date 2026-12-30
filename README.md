@@ -72,6 +72,7 @@ Questkeep's own code and art are under the [MIT License](LICENSE). The fonts and
 - [Who can do what](docs/PERMISSIONS.md)
 - [Recurrence and reminder rules](docs/RECURRENCE.md)
 - [Decisions and why](docs/DECISIONS.md)
+- [The household server](server/README.md), which starts but does nothing for people yet
 - [Art, provenance, and licenses](docs/ART.md)
 - [What the prototype proves and what to build next](docs/PRODUCT.md)
 - [Household alpha: the design for accounts and a server, not built yet](docs/HOUSEHOLD-ALPHA.md)

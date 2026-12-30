@@ -128,7 +128,7 @@ A balance is still the sum of ledger entries.
 
 ### Locking
 
-Each write runs in one transaction, in this order:
+Each write runs in one transaction, in this order. A write that carries an `Idempotency-Key` saves the key first, so a second copy waits there.
 
 1. Lock every space it affects, lowest id first.
 2. Lock the person whose coins or character changes.
@@ -150,7 +150,7 @@ Two people who press Finish together queue on step 1. The second sees a finished
 - A space, task, or person the caller may not know about answers `404`, the same as one that does not exist.
 - The client sends its build number. A server that no longer supports it answers `426`, and the app offers a reload without losing what was typed.
 
-Errors use the codes the services already throw, plus three for the network:
+Errors use the codes the services already throw, plus a few that only a server can cause:
 
 ```json
 { "code": "stale", "message": "This task changed since you opened it." }
@@ -165,6 +165,7 @@ Errors use the codes the services already throw, plus three for the network:
 | `conflict`, `stale`, `already-owned` | 409 |
 | `update-needed` | 426 |
 | `slow-down` | 429 |
+| `server-error` | 500 |
 
 ### Repeating a request safely
 
@@ -450,7 +451,7 @@ Anyone can edit a backup file, so imported coins cannot be proven. Coins buy onl
 
 ### Keeping the two date engines the same
 
-Before any Python is written, a script exports cases from the TypeScript code to `contracts/schedule-cases.json`: every rule in the current tests, 2,000 random ones from fixed seeds, both clock changes, leap years, short months, and zones more than a day apart. Each case has inputs and the expected dates. Quick add stays in the browser and needs no port.
+Before any Python is written, a script exports cases from the TypeScript code to `contracts/cases/`: every rule in the current tests, 2,000 random ones from fixed seeds, both clock changes, leap years, short months, and zones more than a day apart. Each case has inputs and the expected dates. Quick add stays in the browser and needs no port.
 
 Python uses `python-dateutil`, the library `rrule` was modeled on, and its own time zone data pinned to a version. Both languages run the file in CI, and a mismatch blocks the merge. When time zone rules change, both are updated together.
 

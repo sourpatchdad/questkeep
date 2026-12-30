@@ -20,4 +20,12 @@
 
 **Forms have tighter limits than backups.** A form refuses a step over 500 characters. A backup may hold far longer ones, because the first version allowed them and a person's own backup must always open.
 
+**The app writes down its answers, and the server has to match them.** Two languages work out the same dates. A written description of the rules would leave room to disagree, so the TypeScript code writes a few thousand worked examples to `contracts/`, and the Python tests give the same answers or fail. Other tests put mistakes into the Python rules on purpose and expect the examples to catch each one.
+
+**Facts are read, and rules are ported.** Permissions, prices, rewards, limits, and error codes are tables, so the server loads the app's own copy. Recurrence is a calculation, so it is written twice and compared.
+
+**Checking a step says which way.** The browser version used to flip a step. A phone that sends the same request twice would flip it back, so the call now says done or not done.
+
+**The app's database user cannot change tables.** A separate short job upgrades the database under its own password, which the running server never receives.
+
 **Continuous integration runs the oldest supported Node and the current one.** Node 22.18.0 is fixed and Node 24 takes its latest release. The browsers are the ones the locked Playwright version names. Actions are pinned to a commit. The workflow can read the code and nothing else.
