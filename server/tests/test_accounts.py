@@ -5,6 +5,7 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import timedelta
+from threading import Event
 from typing import Any
 from uuid import uuid4
 
@@ -690,43 +691,68 @@ def test_a_new_password_and_tidying_up_never_deadlock() -> None:
     Session.objects.update(expire_date=timezone.now() - timedelta(days=1))
     Link.objects.update(expires_at=timezone.now() - timedelta(days=1))
 
+    held = Event()
+
     def choose() -> None:
         with transaction.atomic():
             Link.objects.filter(token_hash=accounts._fingerprint(token_of(link))).delete()
+            held.set()
             until_someone_waits()
             accounts._end_all(robin)
 
-    assert together(choose, accounts.tidy) == [None, None]
+    def tidy() -> None:
+        assert held.wait(10)
+        accounts.tidy()
+
+    assert together(choose, tidy) == [None, None]
     assert not Session.objects.exists()
 
 
 @pytest.mark.django_db(transaction=True)
 def test_a_new_password_that_loses_a_race_is_not_saved() -> None:
-    robin = someone()
+    robin, held = someone(), Event()
     device(robin)
 
     def change() -> None:
         with transaction.atomic():
-            accounts._choose(Person.objects.select_for_update(no_key=True).get(pk=robin.pk), make_password(OTHER))
+            still = Person.objects.select_for_update(no_key=True).get(pk=robin.pk)
+            held.set()
+            accounts._choose(still, make_password(OTHER))
             until_someone_waits()
 
-    results = together(change, lambda: accounts.change_password(_fake(), SignIn(person=robin, device=""), PASSWORD, "nine slow otters"))
+    def another() -> Person:
+        assert held.wait(10)
+        return accounts.change_password(_fake(), SignIn(person=robin, device=""), PASSWORD, "nine slow otters")
+
+    results = together(change, another)
     assert isinstance(results[1], Refused) and results[1].code == "stale", results
     assert Person.objects.get().check_password(OTHER)
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("meanwhile", ["password", "turned off"])
-def test_a_sign_in_that_loses_a_race_does_not_get_in(meanwhile: str) -> None:
+def test_a_sign_in_that_loses_a_race_does_not_get_in(meanwhile: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """The password was right when checked, and is not any more by the time the session would start."""
-    robin = someone()
+    robin, checked = someone(), Event()
+    real = accounts._matches
+
+    def after_the_check(password: str, who: Person | None) -> bool:
+        right = real(password, who)
+        checked.set()
+        assert held.wait(10)
+        return right
+
+    held = Event()
+    monkeypatch.setattr(accounts, "_matches", after_the_check)
 
     def slow() -> Any:
         return accounts.sign_in(_fake(), "robin", PASSWORD, "")
 
     def change() -> None:
+        assert checked.wait(10)
         with transaction.atomic():
             still = Person.objects.select_for_update(no_key=True).get(pk=robin.pk)
+            held.set()
             until_someone_waits()
             if meanwhile == "password":
                 accounts._choose(still, make_password(OTHER))
