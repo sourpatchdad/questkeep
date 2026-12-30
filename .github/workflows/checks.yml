@@ -38,6 +38,51 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  server:
+    name: Server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: made-up
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx install uv==0.10.5
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest
+
+  compose:
+    name: Server starts from nothing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      COMPOSE_FILE: deploy/compose.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose up -d --build --wait --wait-timeout 180
+      - run: curl --fail --silent --show-error http://localhost:8080/readyz
+      - name: Start it again over the same data
+        run: |
+          docker compose down
+          docker compose up -d --wait --wait-timeout 180
+          curl --fail --silent --show-error http://localhost:8080/readyz
+      - run: docker compose logs
+        if: failure()
+
   browser:
     name: Browser tests (${{ matrix.browser }})
     runs-on: ubuntu-24.04

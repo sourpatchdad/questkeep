@@ -1,0 +1,96 @@
+# Questkeep's household server. server/README.md explains every setting.
+# Keep changes for your own machine in deploy/compose.override.yml, which Git ignores.
+name: questkeep
+
+x-app: &app
+  image: questkeep-server:${QUESTKEEP_VERSION:-local}
+  build:
+    context: ..
+    dockerfile: server/Dockerfile
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 512m
+
+services:
+  # Makes the passwords and key on the first start, and does nothing after that.
+  secrets:
+    <<: *app
+    user: "0:0"
+    cap_add: [CHOWN]
+    network_mode: none
+    command: [python, make_secrets.py, /secrets]
+    volumes:
+      - postgres-secrets:/secrets/postgres
+      - migrate-secrets:/secrets/migrate
+      - web-secrets:/secrets/web
+
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: questkeep
+      POSTGRES_USER: questkeep
+      POSTGRES_PASSWORD_FILE: /secrets/owner-password
+    volumes:
+      - database:/var/lib/postgresql
+      - postgres-secrets:/secrets:ro
+    networks: [data]
+    shm_size: 128m
+    mem_limit: 1g
+    stop_grace_period: 1m
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      # Over the network, because the first start answers on its socket before it is finished.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, questkeep, -d, questkeep]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+
+  # Brings the database up to date, then stops.
+  migrate:
+    <<: *app
+    command: [python, manage.py, prepare, --app-password-file, /secrets/app-password]
+    environment:
+      QUESTKEEP_DB_HOST: postgres
+      QUESTKEEP_DB_USER: questkeep
+      QUESTKEEP_DB_PASSWORD_FILE: /secrets/owner-password
+      QUESTKEEP_SECRET_KEY_FILE: /secrets/secret-key
+    volumes: ["migrate-secrets:/secrets:ro"]
+    networks: [data]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      QUESTKEEP_PUBLIC_URL: ${QUESTKEEP_PUBLIC_URL:-http://localhost:8080}
+      QUESTKEEP_DB_HOST: postgres
+      QUESTKEEP_DB_PASSWORD_FILE: /secrets/app-password
+      QUESTKEEP_SECRET_KEY_FILE: /secrets/secret-key
+    volumes: ["web-secrets:/secrets:ro"]
+    networks: [data, front]
+    ports: ["${QUESTKEEP_BIND:-127.0.0.1}:${QUESTKEEP_PORT:-8080}:8080"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+networks:
+  # No way out to the internet, and nothing outside can reach the database.
+  data: { internal: true }
+  front:
+
+volumes:
+  database:
+  postgres-secrets:
+  migrate-secrets:
+  web-secrets:
