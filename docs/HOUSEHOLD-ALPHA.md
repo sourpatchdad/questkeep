@@ -136,7 +136,7 @@ If the person was erased, their ledger went with them. The date reopens and retu
 | --- | --- |
 | `push_device` | One browser's push address and keys, its person and session, a label, whether task names may be shown, last success, failures |
 | `push_send` | One reminder event for one device: state, tries, next try, lease. Unique by reminder, moment, and device |
-| `repeat_request` | The answer already given for a request id, kept 24 hours |
+| `repeat_request` | The answer already given for a request id, kept 48 hours |
 | `security_event` | Sign-ins, failures, recovery links, role changes, removals. Never task names, notes, tokens, or passwords. Kept 180 days |
 | `tries` | Failed tries for each username and address, as hashes |
 | `import_run` | Who imported which file (by hash), when, and how many of each record |
@@ -187,13 +187,13 @@ Errors use the codes the services already throw, plus a few that only a server c
 
 A phone can lose its connection after the server has saved and before the answer arrives. Each write is therefore safe to send twice:
 
-- Adding a task carries an id the client picks once per press of Add.
+- Every change to tasks, spaces, characters, and belongings carries a request id, which the app picks once per press. The server saves its answer in the same transaction as the change, and gives that answer again to a second copy.
+- Adding a task also carries the task's own id, picked by the app, so the app can look for it later.
 - Finish, skip, and edits carry the version the person saw.
-- Purchases carry a request id, as now.
-- Everything else that would act twice (duplicate, new space) carries an `Idempotency-Key`, and the first answer is returned again.
+- Each request also carries the `epoch` the app loaded, and the server's own time when it was first sent. Inside the transaction, the server refuses one from before a restore, or one first sent more than 24 hours ago. Answers are kept twice that long, so none is gone while its request is still accepted.
 - A link to join or recover carries none, because returning it again would mean storing it. If the answer is lost, nobody has the link. The admin makes another, and the lost one expires.
 
-The client retries once with the same ids. After that it says the change was not saved and keeps the text.
+What the app does when no answer comes is under [When a save gets no answer](#when-a-save-gets-no-answer).
 
 Two calls change because the browser version did not need this. Checking a step sends `done: true` or `false` instead of flipping it. Moving a date sends the version it was moved from.
 
@@ -388,9 +388,27 @@ A lost connection has to be obvious, and typed text has to survive it:
 - A bar across the top says "Not connected. Changes cannot be saved right now." It stays until the server answers again, and a screen reader announces both changes.
 - Actions that save are turned off and say why when pressed. Nothing looks saved when it is not.
 - Quick add and open forms stay usable. Their text is kept in this tab, survives a reload, and is offered back after signing in again. It is removed once saved, when the person discards it, and on sign-out after asking.
-- A save that gets no answer is sent again with the same ids once the connection returns. Until the server confirms it, the app says "Not saved yet".
 - Leaving with unsaved text asks first, where the browser allows it.
 
+### When a save gets no answer
+
+A save ends in one of three ways, and the app never shows one as another.
+
+| Outcome | When | What the person sees |
+| --- | --- | --- |
+| Saved | The server said so | The change |
+| Not saved | The server refused it and gave a reason. Or the app was not connected and never sent it | "Not saved", the reason, and what they typed |
+| Not known | It was sent, and no answer came. A server error or an answer from a proxy counts too, because the change may have been saved first | "Checking whether this was saved", until it is known |
+
+An unknown save never appears as saved or as failed, and the app offers no plain "Try again" for it, because that would do it twice.
+
+1. **Written down first.** Before sending, the app stores the request on the device: its id, who asked, what it says, the `epoch`, and the server's time. It survives a reload and a phone that closes the app. It is removed when the outcome is known.
+2. **Asked again with the same id.** When the server answers again, the app sends the same request with the same id. If the first copy was saved, the server gives its answer and does nothing more. If not, it is done now, once. Another change to the same task waits until then.
+3. **Too old to ask.** After 24 hours the server no longer promises to remember, so the app does not send it again. It loads what is there now and compares. If the change is there, it is done. If it is not, or the app cannot tell, it shows the change beside what is there now, and the person chooses to make it again or drop it. Making it again is a new request with a new id.
+4. **After a restore.** A new `epoch` means that the server went back to an earlier day. The app sends nothing it had waiting. It says that the server was restored, loads everything, and shows each waiting change for the person to make again or drop. The server refuses an old `epoch` too, so an app that has not noticed yet cannot slip one in.
+5. **Only for the person who asked.** After a session ends, a waiting change stays until the same person signs in on that device. Someone else never sees or sends it. Signing out with one waiting asks first.
+
+This is the only private text that the app keeps on a device, and only until the outcome is known. Text that was never sent stays in its tab. The browser-only version saves to the device itself, so none of this applies there.
 If polling proves too slow or too chatty, PostgreSQL notifications and a streaming response can carry the same numbers. Nothing else changes.
 
 ## Notifications
@@ -593,7 +611,7 @@ This design suits people who know each other on a private network. Before a publ
 | Contract | The OpenAPI file matches the server, and the TypeScript types come from it |
 | One suite, two builds | The existing browser tests run against both builds, where the feature exists in both |
 | Two devices | Two browsers in one test: a finish on one appears on the other |
-| Lost connections | Answers dropped after saving, slow answers, and a server restart in the middle of a save. No task lost or doubled |
+| Lost connections | Answers dropped before and after saving, slow answers, a proxy's error page, and a server restart in the middle of a save. Then a reload, 24 hours, a restore, and another person, each before the answer is known. No task lost or doubled, and no wrong claim about what was saved |
 | Push | A stand-in push service that accepts, refuses, delays, and says "gone" |
 | Upgrade and restore | From every released version, then `questkeep check` |
 | Accessibility | The current checks, on the new pages |
@@ -628,6 +646,9 @@ The shared contracts, the Python schedule rules, the empty Django project, Compo
 - With a browser whose clock rules differ from the server's, no saved date, time, or rule changes. A preview that disagrees with the server is shown again before anything is saved.
 - New clock rules on the server move only reminders that have not rung.
 - Reopening takes back exactly what was paid, once, also when two devices ask together.
+- Losing the connection at any point in a save neither loses nor doubles a task. The app says that it is not connected within 10 seconds, and typed text survives a reload and an expired session.
+- A save that failed and a save that got no answer look different. An unknown save is settled with its first request id, also after a reload.
+- After a restore, or after 24 hours, no waiting change is sent until the person has seen it beside the current data and chosen.
 
 ### Phase 2: shared tasks and staying in step
 
@@ -637,7 +658,6 @@ The shared contracts, the Python schedule rules, the empty Django project, Compo
 - The permission table passes for every endpoint.
 - An admin reopens a date finished by someone who has left. The payment is reversed once, and the former member still gets `404` for the space and everything in it.
 - When a form meets someone else's change, the warning names what changed. "Save mine instead" never removes another person's claim unless the form showed it. Today "Only this date" edits can, and in the browser version that takes two tabs.
-- Losing the connection at any point in a save neither loses nor doubles a task. The app says it is not connected within 10 seconds, and typed text survives a reload and an expired session.
 - Two households on one server see nothing of each other, including names.
 - A team space with the game hidden shows no trace of it.
 
@@ -687,7 +707,7 @@ The owner settled these on December 30, 2026.
 3. **First real use.** After Phase 2, so nobody moves their tasks before shared lists work.
 4. **Browser data.** Personal spaces move. Spaces with one member are offered. Shared spaces start fresh.
 5. **Privacy.** Private means private from other people in the app. The app explains what the person who runs the server can reach.
-6. **Offline.** The alpha saves only while connected. It makes a lost connection obvious and never drops typed text without saying so.
+6. **Offline.** The alpha saves only while connected. It makes a lost connection obvious, never drops typed text without saying so, and tells a failed save from one whose outcome is not known. See [When a save gets no answer](#when-a-save-gets-no-answer).
 7. **One household first.** The data model holds many separate households. Setup and the first screens assume one.
 
 The owner settled these after Phase 0.

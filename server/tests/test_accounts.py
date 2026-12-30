@@ -676,7 +676,7 @@ def test_old_records_go_when_someone_signs_in() -> None:
     SecurityEvent.objects.filter(kind="invited").update(at=now - timedelta(days=181))
     SecurityEvent.objects.filter(kind="recovery-link-made").update(at=now - timedelta(days=179))
     Link.objects.filter(kind="join").update(expires_at=now - timedelta(minutes=1))
-    RepeatRequest.objects.filter(key="old").update(created_at=now - timedelta(hours=25))
+    RepeatRequest.objects.filter(key="old").update(created_at=now - timedelta(hours=49))
     assert sign_in()[0] == 200
     assert who_is(old) is None
     assert SignIn.objects.count() == Session.objects.count() == 1

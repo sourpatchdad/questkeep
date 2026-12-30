@@ -58,10 +58,10 @@ def _missing(request: HttpRequest, e: Http404) -> HttpResponse:
 
 @api.exception_handler(Exception)
 def broken(request: HttpRequest, e: BaseException | None) -> HttpResponse:
-    """Something nobody planned for. The log gets the type and where, never the message, which can hold what someone typed."""
+    """Something nobody planned for, possibly after saving. The log gets the type and place. The message can hold what someone typed."""
     steps = traceback.extract_tb(e.__traceback__) if e else []
     log.error("%s at %s", type(e).__name__, " > ".join(f"{Path(s.filename).name}:{s.lineno}" for s in steps[-6:]))
-    return refuse(request, "server-error", "Something went wrong on the server. Nothing was saved. Try again.")
+    return refuse(request, "server-error", "Something went wrong on the server. Check whether your change is there before you try again.")
 
 
 class Version(Schema):

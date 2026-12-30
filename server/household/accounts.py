@@ -40,7 +40,7 @@ from .writing import changing
 
 Event = SecurityEvent.Kind
 JOIN_WITHIN, RECOVER_WITHIN = timedelta(days=7), timedelta(hours=1)
-KEEP_EVENTS, KEEP_ANSWERS = timedelta(days=180), timedelta(hours=24)
+KEEP_EVENTS, KEEP_ANSWERS = timedelta(days=180), timedelta(hours=48)
 NO_MATCH = "That username and password do not match."
 NO_LINK = "This link no longer works. Ask for a new one."
 NO_PERSON = "That person is not on this server."
