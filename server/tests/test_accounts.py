@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
@@ -11,7 +12,7 @@ import pytest
 from django.contrib.auth.hashers import make_password
 from django.contrib.sessions.models import Session
 from django.core.management import CommandError, call_command
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.test import Client, RequestFactory
 from django.utils import timezone
 
@@ -222,11 +223,32 @@ def test_guessing_one_password_slows_down_and_then_works_again() -> None:
 @pytest.mark.django_db
 def test_a_waiting_time_ends_even_if_someone_keeps_trying() -> None:
     someone()
-    for _ in range(5):
-        sign_in(password=OTHER)
-    until = set(Tries.objects.values_list("until", flat=True))
     sign_in(password=OTHER)
-    assert Tries.objects.filter(key=limits._key("username", "robin")).get().until in until
+    until = set(Tries.objects.values_list("until", flat=True))
+    for _ in range(25):
+        sign_in(password=OTHER)
+    assert set(Tries.objects.values_list("until", flat=True)) == until
+    assert set(Tries.objects.values_list("count", flat=True)) == {5}, "tries while waiting count nowhere"
+    assert sign_in("sam")[0] == 422, "one name's wait does not stop the others at that address"
+
+
+@pytest.mark.django_db
+def test_guessing_from_elsewhere_does_not_keep_the_person_out(settings: Any) -> None:
+    from ipaddress import ip_network
+
+    settings.TRUSTED_PROXIES = [ip_network("127.0.0.1")]
+    robin = someone()
+    for _ in range(3):
+        assert [sign_in(password=OTHER, **{"X-Forwarded-For": "10.0.0.9"})[0] for _ in range(6)] == [422] * 5 + [429]
+        assert sign_in(**{"X-Forwarded-For": "10.0.0.7"})[0] == 200
+        Tries.objects.update(until=timezone.now())
+    for n in range(10):
+        for _ in range(5):
+            assert sign_in(password=OTHER, **{"X-Forwarded-For": f"10.0.1.{n}"})[0] == 422
+    assert sign_in(**{"X-Forwarded-For": "10.0.0.7"})[0] == 429, "guesses from everywhere have a limit too"
+    link = accounts.recovery_link_from_the_command_line(robin.username)[0]
+    assert send(device(), "POST", "/recover", recover_form(link))[0] == 200
+    assert sign_in(password=OTHER, **{"X-Forwarded-For": "10.0.0.7"})[0] == 200
 
 
 @pytest.mark.django_db
@@ -235,7 +257,7 @@ def test_signing_in_starts_the_count_again_for_that_name_and_forgives_nothing_el
     for _ in range(4):
         sign_in(password=OTHER)
     assert sign_in()[0] == 200
-    assert Tries.objects.get().count == 4
+    assert sorted(Tries.objects.values_list("count", flat=True)) == [4, 4]
     assert [sign_in(password=OTHER)[0] for _ in range(5)] == [422] * 5
 
 
@@ -516,6 +538,7 @@ def test_turning_an_account_off_and_on() -> None:
     assert send(admin, "POST", f"{path}/recovery")[1]["code"] == "conflict"
     assert send(admin, "PATCH", path, {"active": True})[0] == 200
     assert who_is(theirs) is None, "an old session does not come back"
+    assert send(device(), "POST", "/recover", recover_form(link))[0] == 404, "nor does an old link"
     assert sign_in()[0] == 200
     assert (events("turned-off"), events("turned-on")) == (1, 1)
     send(admin, "PATCH", path, {"active": True})
@@ -546,6 +569,14 @@ def test_the_last_admin_stays() -> None:
     assert send(browser, "PATCH", path, {"admin": False})[0] == 200
     assert send(browser, "GET", "/admin/people")[0] == 403
     assert send(device(), "POST", "/join", join_form(open_link))[0] == 404, "links by a former admin stop working"
+
+
+@pytest.mark.django_db
+def test_turning_an_admin_off_cancels_their_invitations() -> None:
+    boss, other = device(someone("boss", admin=True)), someone("other", admin=True)
+    link = send(device(other), "POST", "/admin/invitations")[1]["link"]
+    assert send(boss, "PATCH", f"/admin/people/{other.pk}", {"active": False})[0] == 200
+    assert send(device(), "POST", "/join", join_form(link))[0] == 404
 
 
 @pytest.mark.django_db
@@ -616,6 +647,72 @@ def test_many_guesses_at_once_do_not_slip_past_the_limit(monkeypatch: pytest.Mon
     results = together(*[lambda n=n: accounts.sign_in(_fake(), "robin", f"guess {n}", "") for n in range(16)])
     assert len(checked) == 5
     assert sorted(r.code for r in results) == ["invalid"] * 5 + ["slow-down"] * 11
+
+
+@pytest.mark.django_db(transaction=True)
+def test_only_one_password_is_checked_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each check takes about 100 MB, and the container has 512."""
+    now, most = [], []
+
+    def slow(*_: Any) -> bool:
+        now.append(1)
+        most.append(len(now))
+        time.sleep(0.02)
+        now.pop()
+        return False
+
+    monkeypatch.setattr(accounts, "check_password", slow)
+    monkeypatch.setattr(accounts, "make_password", slow)
+    together(*[lambda: accounts._matches("x", None), lambda: accounts._hashed(PASSWORD, "robin", "Robin")] * 4)
+    assert most == [1] * 8
+
+
+@pytest.mark.django_db(transaction=True)
+def test_trouble_while_tidying_up_does_not_undo_a_sign_in(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    someone()
+
+    def trouble() -> None:
+        raise OperationalError("deadlock detected, and something private")
+
+    monkeypatch.setattr(accounts, "tidy", trouble)
+    status, _, browser = sign_in()
+    assert (status, who_is(browser)) == (200, "robin")
+    assert "OperationalError" in caplog.text
+    assert "private" not in caplog.text
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_new_password_and_tidying_up_never_deadlock() -> None:
+    """Both remove a link and a session. This one holds the link, and the other must not already hold the session."""
+    robin = someone()
+    device(robin)
+    link = accounts.recovery_link_from_the_command_line("robin")[0]
+    Session.objects.update(expire_date=timezone.now() - timedelta(days=1))
+    Link.objects.update(expires_at=timezone.now() - timedelta(days=1))
+
+    def choose() -> None:
+        with transaction.atomic():
+            Link.objects.filter(token_hash=accounts._fingerprint(token_of(link))).delete()
+            until_someone_waits()
+            accounts._end_all(robin)
+
+    assert together(choose, accounts.tidy) == [None, None]
+    assert not Session.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_new_password_that_loses_a_race_is_not_saved() -> None:
+    robin = someone()
+    device(robin)
+
+    def change() -> None:
+        with transaction.atomic():
+            accounts._choose(Person.objects.select_for_update(no_key=True).get(pk=robin.pk), make_password(OTHER))
+            until_someone_waits()
+
+    results = together(change, lambda: accounts.change_password(_fake(), SignIn(person=robin, device=""), PASSWORD, "nine slow otters"))
+    assert isinstance(results[1], Refused) and results[1].code == "stale", results
+    assert Person.objects.get().check_password(OTHER)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -690,8 +787,10 @@ def test_old_records_go_when_someone_signs_in() -> None:
 def test_a_restore_ends_every_session_and_link() -> None:
     robin = someone()
     browser, link = device(robin), accounts.recovery_link_from_the_command_line("robin")[0]
+    sign_in(password=OTHER)
     call_command("after_restore", verbosity=0)
     assert who_is(browser) is None
     assert not SignIn.objects.exists()
+    assert not Tries.objects.exists()
     assert send(device(), "POST", "/recover", recover_form(link))[0] == 404
     assert sign_in()[0] == 200

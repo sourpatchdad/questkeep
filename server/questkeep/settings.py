@@ -49,9 +49,7 @@ _at = _public(PUBLIC_URL)
 try:
     TRUSTED_PROXIES = [ip_network(at) for at in os.environ.get("QUESTKEEP_TRUSTED_PROXIES", "").replace(",", " ").split()]
 except ValueError as e:
-    raise ImproperlyConfigured(
-        f"QUESTKEEP_TRUSTED_PROXIES must list addresses or networks, such as 172.18.0.1 or 172.18.0.0/16. {e}"
-    ) from None
+    raise ImproperlyConfigured(f"QUESTKEEP_TRUSTED_PROXIES must list addresses or networks, such as 172.18.0.5. {e}") from None
 
 DEBUG = False
 SECRET_KEY = _secret("QUESTKEEP_SECRET_KEY")

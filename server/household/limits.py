@@ -1,10 +1,16 @@
-"""Slowing down whoever is guessing. It never locks an account for good, so nobody can lock someone else out for long."""
+"""Slowing down whoever is guessing.
+
+Tries count for one username from one address, for one address, and more loosely
+for one username from everywhere. So a guesser elsewhere does not keep the person
+out. Every count ends 15 minutes after it began, whatever is tried meanwhile.
+"""
 
 from datetime import timedelta
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 
 from django.conf import settings
-from django.db import connection
+from django.db import connection, transaction
+from django.db.models import F
 from django.http import HttpRequest
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -14,7 +20,7 @@ from rules.errors import Refused
 from .models import Tries
 
 WAIT = timedelta(minutes=15)
-PER_USERNAME, PER_ADDRESS = 5, 20
+PER_BOTH, PER_ADDRESS, PER_USERNAME = 5, 20, 50
 
 
 def _plain(text: str) -> IPv4Address | IPv6Address:
@@ -41,37 +47,43 @@ def _key(kind: str, value: str) -> str:
     return salted_hmac(f"questkeep.tries.{kind}", value, algorithm="sha256").hexdigest()
 
 
-def _count(key: str, limit: int) -> None:
-    """Counted before the answer is known, so many guesses at once cannot all slip in under the limit."""
+def _keys(request: HttpRequest, username: str | None) -> list[tuple[str, int]]:
+    """What a try counts toward, always in this order, so two at once can wait for each other but never deadlock."""
+    at = address(request)
+    whole = [(_key("address", at), PER_ADDRESS)]
+    return (
+        whole if username is None else [(_key("both", f"{username}\n{at}"), PER_BOTH), (_key("username", username), PER_USERNAME), *whole]
+    )
+
+
+def count(request: HttpRequest, username: str | None = None) -> None:
+    """Counted before the answer is known, so many guesses at once cannot all slip in under the limit. A refused try counts nowhere."""
     now = timezone.now()
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            INSERT INTO household_tries AS t (key, count, until) VALUES (%(key)s, 1, %(until)s)
-            ON CONFLICT (key) DO UPDATE SET count = CASE WHEN t.until <= %(now)s THEN 1 ELSE t.count + 1 END, until = excluded.until
-            WHERE t.until <= %(now)s OR t.count < %(limit)s
-            """,
-            {"key": key, "until": now + WAIT, "now": now, "limit": limit},
-        )
-        if not cursor.rowcount:
-            raise Refused("slow-down", "Too many tries. Wait 15 minutes, then try again.")
-
-
-def count_address(request: HttpRequest) -> None:
-    _count(_key("address", address(request)), PER_ADDRESS)
-
-
-def count_username(username: str) -> None:
-    _count(_key("username", username), PER_USERNAME)
+    with transaction.atomic(), connection.cursor() as cursor:
+        for key, limit in _keys(request, username):
+            cursor.execute(
+                """
+                INSERT INTO household_tries AS t (key, count, until) VALUES (%(key)s, 1, %(until)s)
+                ON CONFLICT (key) DO UPDATE SET
+                    count = CASE WHEN t.until <= %(now)s THEN 1 ELSE t.count + 1 END,
+                    until = CASE WHEN t.until <= %(now)s THEN excluded.until ELSE t.until END
+                WHERE t.until <= %(now)s OR t.count < %(limit)s
+                """,
+                {"key": key, "until": now + WAIT, "now": now, "limit": limit},
+            )
+            if not cursor.rowcount:
+                raise Refused("slow-down", "Too many tries. Wait 15 minutes, then try again.")
 
 
 def it_was_fine(request: HttpRequest, username: str | None = None) -> None:
-    """Take back the try just counted. Tries by others at the same address stay, and so do tries at other usernames."""
-    with connection.cursor() as cursor:
-        cursor.execute("UPDATE household_tries SET count = count - 1 WHERE key = %s AND count > 0", [_key("address", address(request))])
+    """Take back the try just counted, and start this person's count here again. Tries by others stay."""
+    keys = [key for key, _ in _keys(request, username)]
     if username is not None:
-        forget_username(username)
+        Tries.objects.filter(key=keys.pop(0)).delete()
+    for key in keys:
+        Tries.objects.filter(key=key, count__gt=0).update(count=F("count") - 1)
 
 
-def forget_username(username: str) -> None:
-    Tries.objects.filter(key=_key("username", username)).delete()
+def forget(request: HttpRequest, username: str) -> None:
+    """Someone with a recovery link is that person, so every wait on their name ends."""
+    Tries.objects.filter(key__in=[key for key, _ in _keys(request, username)[:2]]).delete()

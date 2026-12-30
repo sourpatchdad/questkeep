@@ -287,3 +287,24 @@ def test_a_saved_signing_key_goes_back_whole_or_not_at_all(tmp_path: Path) -> No
     assert put_back(saved + "\n") == 0
     assert (tmp_path / "web" / "secret-key").read_text() == (tmp_path / "migrate" / "secret-key").read_text() == saved
     assert (tmp_path / "web" / "app-password").read_text() != saved
+
+
+def test_a_broken_request_leaves_its_kind_in_the_log_and_not_its_content(caplog: pytest.LogCaptureFixture) -> None:
+    """gunicorn itself writes these, before the app sees the request. Its own messages repeat what was sent."""
+    import runpy
+
+    log = logging.getLogger("gunicorn.error")
+    before = list(log.filters)
+    runpy.run_path(str(Path(__file__).parents[1] / "gunicorn.conf.py"))
+    try:
+        raise ValueError("Invalid HTTP request line: 'marsh lantern 42'")
+    except ValueError as e:
+        log.warning(f"Invalid request from ip=2001:db8::1: {e}")
+        log.exception("Error handling request %s %s", "GET", "/marsh lantern 42")
+        log.warning("Something else entirely")
+    finally:
+        log.filters = before
+    assert "marsh lantern" not in caplog.text
+    assert "Invalid request from ip=2001:db8::1: ValueError" in caplog.text
+    assert "Error handling request: ValueError at test_server.py:" in caplog.text
+    assert "Something else entirely" in caplog.text

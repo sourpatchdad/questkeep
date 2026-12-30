@@ -3,10 +3,11 @@
 Nothing here opens a space. Someone who looks after the server sees usernames
 and the last day each person signed in, and never a list or a task.
 
-Locks are taken in one order: the server's row, then a person, then a link.
+Locks are taken in one order: the server's row, then people, then links, then sessions.
 """
 
 import hashlib
+import logging
 import re
 import secrets
 import unicodedata
@@ -23,7 +24,7 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, connection, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import F
 from django.http import HttpRequest
 from django.utils import timezone
@@ -38,6 +39,7 @@ from . import limits
 from .models import Link, Membership, Person, RepeatRequest, SecurityEvent, ServerState, SignIn, Space, Tries
 from .writing import changing
 
+log = logging.getLogger("questkeep")
 Event = SecurityEvent.Kind
 JOIN_WITHIN, RECOVER_WITHIN = timedelta(days=7), timedelta(hours=1)
 KEEP_EVENTS, KEEP_ANSWERS = timedelta(days=180), timedelta(hours=48)
@@ -117,8 +119,7 @@ def current(request: HttpRequest) -> SignIn | None:
 
 def sign_in(request: HttpRequest, username: str, password: str, device: str) -> Person:
     username = username.strip().lower()
-    limits.count_address(request)
-    limits.count_username(username)
+    limits.count(request, username)
     person = Person.objects.filter(username=username, is_active=True).first()
     if not _matches(password, person) or not person:
         _note(Event.REFUSED, person, None)
@@ -131,7 +132,11 @@ def sign_in(request: HttpRequest, username: str, password: str, device: str) -> 
         limits.it_was_fine(request, username)
         _note(Event.SIGNED_IN, still, still.pk)
         _open(request, still, device)
-    tidy()
+    try:
+        tidy()
+    except DatabaseError as e:
+        # They are signed in, and must hear so. The next sign-in tidies up.
+        log.warning("tidying up failed: %s", type(e).__name__)
     return still
 
 
@@ -160,8 +165,7 @@ def end_session(request: HttpRequest, here: SignIn, sign_in_id: UUID) -> None:
 
 def change_password(request: HttpRequest, here: SignIn, old: str, new: str) -> Person:
     person = here.person
-    limits.count_address(request)
-    limits.count_username(person.username)
+    limits.count(request, person.username)
     if not _matches(old, person):
         _note(Event.REFUSED, person, person.pk)
         raise Refused("invalid", "That is not your current password.")
@@ -200,7 +204,7 @@ def _make_link(kind: Link.Kind, within: timedelta, **about: Any) -> tuple[str, d
 
 
 def _find_link(request: HttpRequest, kind: Link.Kind, token: str) -> Link:
-    limits.count_address(request)
+    limits.count(request)
     link = Link.objects.filter(kind=kind, token_hash=_fingerprint(token), expires_at__gt=timezone.now()).select_related("person").first()
     if not link:
         raise Refused("not-found", NO_LINK)
@@ -242,12 +246,14 @@ def recover(request: HttpRequest, token: str, password: str, device: str) -> Per
     assert link.person  # noqa: S101 - the database says so too
     hashed = _hashed(password, link.person.username, link.person.name)
     with transaction.atomic():
-        person = Person.objects.select_for_update(no_key=True).filter(pk=link.person.pk, is_active=True).first()
-        if not person:
+        # Also whoever this browser is signed in as, because opening a session ends theirs.
+        rows = Person.objects.select_for_update(no_key=True).filter(pk__in=[link.person.pk, request.user.pk]).order_by("pk")
+        person = {p.pk: p for p in rows}.get(link.person.pk)
+        if not person or not person.is_active:
             raise Refused("not-found", NO_LINK)
         _use(link)
         _choose(person, hashed)
-        limits.forget_username(person.username)
+        limits.forget(request, person.username)
         _note(Event.RECOVERED, person, None)
         _open(request, person, device)
     return person
@@ -346,8 +352,8 @@ def change_person(actor: UUID, person_id: UUID, active: bool | None, admin: bool
         if not Person.objects.filter(is_admin=True, is_active=True).exists():
             raise Refused("conflict", "Someone has to look after this server. Make another person an admin first.")
         if not person.is_active:
-            _end_all(person)
             Link.objects.filter(person=person).delete()
+            _end_all(person)
         if not (person.is_active and person.is_admin):
             Link.objects.filter(made_by=person).delete()
 
@@ -363,8 +369,8 @@ def tidy() -> None:
             cursor.execute("SELECT pg_try_advisory_xact_lock(hashtext('questkeep tidy'))")
             if not cursor.fetchone()[0]:
                 return
-        Session.objects.filter(expire_date__lte=now).delete()
         Link.objects.filter(expires_at__lte=now).delete()
+        Session.objects.filter(expire_date__lte=now).delete()
         Tries.objects.filter(until__lte=now).delete()
         SecurityEvent.objects.filter(at__lte=now - KEEP_EVENTS).delete()
         RepeatRequest.objects.filter(created_at__lte=now - KEEP_ANSWERS).delete()

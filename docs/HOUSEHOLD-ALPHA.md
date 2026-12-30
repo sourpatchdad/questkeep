@@ -144,7 +144,7 @@ If the person was erased, their ledger went with them. The date reopens and retu
 
 ### Locking
 
-Each write runs in one transaction, in this order. A write that carries an `Idempotency-Key` saves the key first, so a second copy waits there.
+Each write runs in one transaction, in this order. A write that carries a request id saves the id first, so a second copy waits there.
 
 1. Lock every space it affects, lowest id first.
 2. Lock the person whose coins or character changes. They are the caller or a member of a locked space. [Taking back a reward](#taking-back-a-reward) is the one exception.
@@ -190,8 +190,9 @@ A phone can lose its connection after the server has saved and before the answer
 - Every change to tasks, spaces, characters, and belongings carries a request id, which the app picks once per press. The server saves its answer in the same transaction as the change, and gives that answer again to a second copy.
 - Adding a task also carries the task's own id, picked by the app, so the app can look for it later.
 - Finish, skip, and edits carry the version the person saw.
-- Each request also carries the `epoch` the app loaded, and the server's own time when it was first sent. Inside the transaction, the server refuses one from before a restore, or one first sent more than 24 hours ago. Answers are kept twice that long, so none is gone while its request is still accepted.
+- Each request also carries the `epoch` the app loaded, and the server's own time when it was first sent. Inside the transaction, the server refuses one from before a restore, one first sent more than 24 hours ago, or one stamped more than a few minutes in the future. Answers are kept twice that long, so none is gone while its request is still accepted.
 - A link to join or recover carries none, because returning it again would mean storing it. If the answer is lost, nobody has the link. The admin makes another, and the lost one expires.
+- Changing a password carries none either. If the answer is lost, the device may be signed out. The person signs in with the new password, or with the old one if the change was not saved.
 
 What the app does when no answer comes is under [When a save gets no answer](#when-a-save-gets-no-answer).
 
@@ -354,7 +355,7 @@ A personal space has one member, its owner. Nobody can be invited to it, and it 
 
 A server admin has no special rights inside a space. They are a member there or they are not.
 
-What this cannot promise: whoever runs the machine can read the database and its backups. An admin can also make a recovery link and use it themselves. That ends the person's sessions and stops their old password, and the account page keeps the date of each reset, so it cannot happen without a trace. The app says this once when a person joins, and keeps it on the account page:
+What this cannot promise: whoever runs the machine can read the database and its backups. An admin can also make a recovery link and use it themselves. That ends the person's sessions and stops their old password, and the account page shows the date of each reset for 180 days, so it cannot happen without a trace. The app says this once when a person joins, and keeps it on the account page:
 
 > Other people here cannot open your private lists. Questkeep runs on a computer that someone you know looks after. Like the owner of any computer, they could reach what is stored on it, including backups. If they reset your password, you will see the date here.
 
@@ -364,12 +365,12 @@ It is a plain fact beside the other account facts, not a warning. A child or a c
 
 - Django sessions in a cookie named with the `__Host-` prefix: secure, HTTP-only, `SameSite=Lax`. A session lasts 60 days from last use.
 - Passwords use Argon2, take at least 10 characters, and are checked against Django's list of common ones.
-- Sign-in slows down after 5 failures for one username, and after 20 from one address, until 15 minutes after the last one that counted. Tries while waiting do not count, so nobody can lock someone else out for good. The address comes from the proxy only when the proxy is listed as trusted.
+- Sign-in slows down after 5 failures for one username from one address, 20 from one address, or 50 for one username from everywhere. Each count ends 15 minutes after its first failure, and tries while waiting do not count. A guesser at another address therefore does not keep the person out, unless they guess from many addresses. One at the same address can, for as long as they go on. Devices that are signed in keep working, and a recovery link ends the wait. The address comes from the proxy only when the proxy is listed as trusted.
 - Links for joining and recovery carry the token after `#`, which browsers do not send to servers. It stays out of proxy and server logs.
 
 To recover, the person asks an admin. The admin makes a link and passes it on in person or by message. The person opens it, picks a password, and every old session ends.
 
-If the only admin is locked out, someone with access to the machine runs `manage.py recovery_link <username>`. The first admin joins with a link from `manage.py invite --admin`, so a new install never shows an open setup page. The setup guide recommends two admins.
+If the only admin is locked out, someone with access to the machine runs `manage.py recovery_link <username>`. The first admin joins with a link from `manage.py invite --admin`, so a new install never shows an open setup page. Have two admins from the start, so that this stays rare.
 
 Email can be added later as another way to deliver the same link. Nothing in the data model assumes it.
 
@@ -378,6 +379,8 @@ Email can be added later as another way to deliver the same link. Nothing in the
 While the app is on screen it calls `GET /api/changes` every 5 seconds. It also calls when the app comes to the front, when the network returns, and right after its own writes. When a number differs from what it holds, it fetches the state again. A hidden tab stops asking.
 
 `rev` changes inside the lock, so a reader never sees a newer number with older data. `epoch` changes only when a database is restored. The app then drops what it holds and loads again, since numbers may have gone backward.
+
+If polling proves too slow or too chatty, PostgreSQL notifications and a streaming response can carry the same numbers. Nothing else changes.
 
 An open form keeps what is being typed when new data arrives, and warns on save if the task changed, as it does now.
 
@@ -397,20 +400,18 @@ A save ends in one of three ways, and the app never shows one as another.
 | Outcome | When | What the person sees |
 | --- | --- | --- |
 | Saved | The server said so | The change |
-| Not saved | The server refused it and gave a reason. Or the app was not connected and never sent it | "Not saved", the reason, and what they typed |
+| Not saved | The server refused the first copy sent and gave a reason. Or the app was not connected and never sent it | "Not saved", the reason, and what they typed |
 | Not known | It was sent, and no answer came. A server error or an answer from a proxy counts too, because the change may have been saved first | "Checking whether this was saved", until it is known |
 
 An unknown save never appears as saved or as failed, and the app offers no plain "Try again" for it, because that would do it twice.
 
 1. **Written down first.** Before sending, the app stores the request on the device: its id, who asked, what it says, the `epoch`, and the server's time. It survives a reload and a phone that closes the app. It is removed when the outcome is known.
-2. **Asked again with the same id.** When the server answers again, the app sends the same request with the same id. If the first copy was saved, the server gives its answer and does nothing more. If not, it is done now, once. Another change to the same task waits until then.
+2. **Asked again with the same id.** When the server answers again, the app sends the same request with the same id. If the first copy was saved, the server gives its answer and does nothing more. If not, it is done now, once. Another change to the same task waits until then. Only an answer that says it was saved settles a repeat. A refusal of the repeat says nothing about the first copy, because the person may have lost access, or the task may have changed, after the first was saved. If the refusal asks the person to sign in, wait, or update, the app does that and asks again. After any other refusal it compares, as in step 3. When a save is still unknown after a minute, the app offers to compare at once, so a server that keeps failing blocks nobody.
 3. **Too old to ask.** After 24 hours the server no longer promises to remember, so the app does not send it again. It loads what is there now and compares. If the change is there, it is done. If it is not, or the app cannot tell, it shows the change beside what is there now, and the person chooses to make it again or drop it. Making it again is a new request with a new id.
 4. **After a restore.** A new `epoch` means that the server went back to an earlier day. The app sends nothing it had waiting. It says that the server was restored, loads everything, and shows each waiting change for the person to make again or drop. The server refuses an old `epoch` too, so an app that has not noticed yet cannot slip one in.
 5. **Only for the person who asked.** After a session ends, a waiting change stays until the same person signs in on that device. Someone else never sees or sends it. Signing out with one waiting asks first.
 
 This is the only private text that the app keeps on a device, and only until the outcome is known. Text that was never sent stays in its tab. The browser-only version saves to the device itself, so none of this applies there.
-If polling proves too slow or too chatty, PostgreSQL notifications and a streaming response can carry the same numbers. Nothing else changes.
-
 ## Notifications
 
 ### Sending
