@@ -1,0 +1,19 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+coverage/
+*.log
+.DS_Store
+.vite/
+
+# Env-style files never belong in the repository. Templates do.
+.env*
+*.env
+!.env.example
+
+# Private review notes, check results, scratch scripts
+.eng-review/
+.design-review/
+.dev-runs/
+scripts/_*
