@@ -59,7 +59,7 @@ The browser tests also run axe on every page in both themes, drive the core loop
 - Characters face the viewer in every direction they walk.
 - Quick add reads English phrases only.
 - Browser tests run in Chromium, Firefox, and WebKit, the engine inside Safari. Nobody has tested Safari itself, a physical phone, or a screen reader.
-- Reloading or closing the page within a few milliseconds of adding or finishing a task can lose that one change.
+- A change is saved a moment after you make it, usually within a few hundredths of a second and up to about half a second with thousands of finished dates. Closing or reloading the page before then loses that one change. A new task is saved once it appears in the list.
 
 ## License
 

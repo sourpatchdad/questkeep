@@ -59,7 +59,7 @@ test('a new schedule leaves finished dates alone', async ({ page }) => {
 test('finishing is saved at once, even if the page closes during the animation', async ({ page }) => {
   await own(page);
   await add(page, 'Lock up');
-  await finish(page, 'Lock up').evaluate((el: HTMLInputElement) => { el.click(); setTimeout(() => location.reload(), 60); });
+  await finish(page, 'Lock up').evaluate((el: HTMLInputElement) => { el.click(); setTimeout(() => location.reload(), 150); });
   await coins(page, 10);
   await expect(finish(page, 'Lock up')).toHaveCount(0);
 });

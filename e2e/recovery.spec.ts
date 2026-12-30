@@ -76,6 +76,8 @@ test('blocked storage says so and tries again', async ({ page }) => {
 test('a read that fails is an error with a retry, not an empty app', async ({ page }) => {
   await own(page);
   await add(page, 'Keep me');
+  // The box empties before the save is done. The row shows that it is.
+  await expect(finish(page, 'Keep me')).toBeVisible();
   await page.addInitScript(() => { const real = IDBObjectStore.prototype.get; let left = 1; IDBObjectStore.prototype.get = function (...a) { if (this.name === 'meta' && left-- > 0) throw new DOMException('no', 'UnknownError'); return real.apply(this, a); }; });
   await page.reload();
   await heading(page, 'Your data could not be read');
@@ -165,6 +167,7 @@ test('an address with a stray percent sign does not break the app', async ({ pag
 test('data that can never be read still offers a copy, a restore, and a way to start again', async ({ page }) => {
   await own(page);
   await add(page, 'Keep me');
+  await expect(finish(page, 'Keep me')).toBeVisible();
   // The person still belongs to a space that is gone, so every read fails.
   await page.evaluate(() => new Promise<void>((done) => { const r = indexedDB.open('questkeep'); r.onsuccess = () => { const tx = r.result.transaction('workspaces', 'readwrite'); tx.objectStore('workspaces').clear(); tx.oncomplete = () => { r.result.close(); done(); }; }; }));
   await page.reload();
