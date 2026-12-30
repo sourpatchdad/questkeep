@@ -67,6 +67,9 @@ export interface Expected {
   occurrence?: { id: Id; version: number };
 }
 
+/** Everything a person can set that decides when a date's reminder rings. */
+const timing = (task: Task, occ: TaskOccurrence) => JSON.stringify([occ.dueDate, occ.dueTime, task.timezone, task.reminder]);
+
 const stale = () => new DomainError('stale', 'This task changed since you opened it.');
 
 export function taskService(ctx: ServiceContext) {
@@ -121,12 +124,13 @@ export function taskService(ctx: ServiceContext) {
     await syncReminder(ctx, tx, task, occ);
   }
 
-  async function saveDate(tx: Tx, task: Task, occ: TaskOccurrence): Promise<void> {
+  /** `was` is the `timing` from before the change. */
+  async function saveDate(tx: Tx, task: Task, occ: TaskOccurrence, was = timing(task, occ)): Promise<void> {
     const steps = new Set((occ.override?.subtasks ?? task.subtasks).map((s) => s.id));
     occ.doneSubtasks = occ.doneSubtasks.filter((id) => steps.has(id));
     occ.version += 1;
     await tx.objectStore('occurrences').put(occ);
-    await syncReminder(ctx, tx, task, occ);
+    await syncReminder(ctx, tx, task, occ, { retimed: was !== timing(task, occ) });
   }
 
   async function saveTask(tx: Tx, task: Task): Promise<void> {
@@ -208,6 +212,7 @@ export function taskService(ctx: ServiceContext) {
         if (expect && expect.task !== task.version) throw stale();
         if (expect?.occurrence && (expect.occurrence.id !== open?.id || expect.occurrence.version !== open.version)) throw stale();
         const justOne = scope === 'one' && !!task.recurrence;
+        const was = open && timing(task, open);
         allow('edit', actor, role, task, open, !justOne);
 
         if (justOne) {
@@ -222,7 +227,7 @@ export function taskService(ctx: ServiceContext) {
           open.override = Object.keys(override).length ? override : null;
           open.dueDate = d.dueDate;
           open.dueTime = d.dueTime;
-          await saveDate(tx, task, open);
+          await saveDate(tx, task, open, was);
           return { task, open };
         }
 
@@ -238,14 +243,16 @@ export function taskService(ctx: ServiceContext) {
           if (open.override && !Object.keys(open.override).length) open.override = null;
           if (!next.recurrence) { open.scheduledDate = next.dueDate; open.dueDate = next.dueDate; open.dueTime = next.dueTime; }
           else if (task.dueTime !== next.dueTime || task.timezone !== next.timezone) open.dueTime = next.dueTime;
-          await saveDate(tx, next, open);
+          await saveDate(tx, next, open, was);
           return { task: next, open };
         }
 
         // The schedule itself changed: start a new revision, replace the open date, and leave everything settled as it is.
         next.revision = task.revision + 1;
         // Whoever had already taken the open date keeps it, unless this edit names someone. A one-off keeps that on the task.
-        const claim = task.assigneeId === next.assigneeId ? open?.override?.assigneeId : undefined;
+        // A form that turns a series into a one-off shows who holds the open date, so what it says is what is saved.
+        const shown = !next.recurrence && !!expect?.occurrence;
+        const claim = !shown && task.assigneeId === next.assigneeId ? open?.override?.assigneeId : undefined;
         if (claim !== undefined && !next.recurrence) next.assigneeId = claim;
         await saveTask(tx, next);
         if (open) {
@@ -345,6 +352,7 @@ export function taskService(ctx: ServiceContext) {
         if (date !== null && !isDate(date)) throw new DomainError('invalid', 'Enter a valid date.');
         if (time && !isTime(time)) throw new DomainError('invalid', 'Enter a valid time.');
         if (date === null && task.recurrence) throw new DomainError('invalid', 'A repeating task needs a date.');
+        const was = timing(task, occ);
         occ.dueDate = date;
         occ.dueTime = date ? (time === undefined ? occ.dueTime : time) : null;
         if (!task.recurrence) {
@@ -352,7 +360,7 @@ export function taskService(ctx: ServiceContext) {
           Object.assign(task, { dueDate: date, dueTime: occ.dueTime, reminder: date || task.reminder?.type === 'exact' ? task.reminder : null });
           await saveTask(tx, task);
         }
-        await saveDate(tx, task, occ);
+        await saveDate(tx, task, occ, was);
       });
     },
 

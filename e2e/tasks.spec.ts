@@ -242,6 +242,50 @@ test('typing over a task that is being saved starts the next one, wherever the c
   await expect(quick(page)).toHaveValue('川');
 });
 
+test('undo takes back everything typed or pasted during a save', async ({ page }) => {
+  await own(page);
+  for (const how of ['type', 'paste']) {
+    await quick(page).fill('Oil the gate');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+c');
+    const letGo = await holdSaves(page);
+    await page.keyboard.press('Enter');
+    if (how === 'type') await page.keyboard.type('Sweep'); else await page.keyboard.press('ControlOrMeta+v');
+    await expect(quick(page)).toHaveValue(how === 'type' ? 'Sweep' : 'Oil the gate');
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ControlOrMeta+z');
+    await expect(quick(page)).toHaveValue('');
+    await page.keyboard.type('Feed');
+    await expect(quick(page)).toHaveValue('Feed');
+    await letGo();
+    await expect(finish(page, 'Oil the gate')).toHaveCount(how === 'type' ? 1 : 2);
+    await expect(quick(page)).toHaveValue('Feed');
+    await quick(page).fill('');
+  }
+});
+
+test('closing or reloading the page during a save asks first, and only then', async ({ page, browserName }) => {
+  await own(page);
+  await add(page, 'Oil the gate');
+  const asked: string[] = [];
+  page.on('dialog', (d) => { asked.push(d.type()); void d.dismiss(); });
+  const letGo = await holdSaves(page);
+  await finish(page, 'Oil the gate').click();
+  await page.evaluate(() => { location.reload(); });
+  await expect.poll(() => asked).toEqual(['beforeunload']);
+  // A test can close a WebKit page only without the question.
+  if (browserName !== 'webkit') {
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => asked).toEqual(['beforeunload', 'beforeunload']);
+  }
+  const before = asked.length;
+  await letGo();
+  await toast(page, 'Finished “Oil the gate”');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(0);
+  expect(asked).toHaveLength(before);
+});
+
 test('a second Enter the instant a task is stored does not add it again', async ({ page }) => {
   await own(page);
   await page.evaluate(() => {

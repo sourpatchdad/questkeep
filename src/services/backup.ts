@@ -3,7 +3,7 @@ import { upgradeFrom1 } from '../data/upgrade.ts';
 import { DomainError } from '../domain/errors.ts';
 import type { Task, TaskOccurrence, User } from '../domain/types.ts';
 import { checkStores, LIMITS } from './backupCheck.ts';
-import { read, type ServiceContext } from './context.ts';
+import { holdPage, read, type ServiceContext } from './context.ts';
 
 /** What a backup holds, shown before anyone agrees to replace their data with it. */
 export interface BackupPreview {
@@ -64,7 +64,11 @@ function openBackup(text: string): { stores: Stores; preview: BackupPreview } {
  * first in the same transaction, next to any copies already there. `copy: 'any'`
  * keeps a demo too, for when the person was told a copy would be made.
  */
-export async function replaceAll(ctx: ServiceContext, fill: (tx: Tx) => Promise<unknown>, { forget = false, onlyIfEmpty = false, copy = 'own' }: { forget?: boolean; onlyIfEmpty?: boolean; copy?: 'own' | 'any' } = {}): Promise<void> {
+export const replaceAll = (ctx: ServiceContext, fill: (tx: Tx) => Promise<unknown>, how: Replacing = {}): Promise<void> => holdPage(() => replace(ctx, fill, how));
+
+interface Replacing { forget?: boolean; onlyIfEmpty?: boolean; copy?: 'own' | 'any' }
+
+async function replace(ctx: ServiceContext, fill: (tx: Tx) => Promise<unknown>, { forget = false, onlyIfEmpty = false, copy = 'own' }: Replacing): Promise<void> {
   const whole = ctx.db.transaction([...STORES, 'recovery' as const], 'readwrite');
   const tx = whole as unknown as Tx;
   try {
