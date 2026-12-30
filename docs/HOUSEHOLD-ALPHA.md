@@ -111,7 +111,7 @@ Two columns are deliberately not foreign keys. An occurrence remembers which one
 | Table | Main columns | Rules the database holds |
 | --- | --- | --- |
 | `character`, `saved_look` | person, name, pronouns, appearance | One character per person |
-| `inventory_item`, `equipment`, `decoration` | person, item, slot | An item is owned once. A slot holds one item. Worn and placed items must be owned |
+| `inventory_item`, `equipment`, `decoration` | person, item, slot | An item is owned once. A slot holds one item. Worn and placed items must be owned. The companion beside someone is the one in the `pet` slot, and what it wears is in `petWear`. An owned pet keeps its name, and its coat when it comes in several |
 | `ledger_entry` | person, kind, coins, XP, key, occurrence, item, request, reverses | `(person, key)` is unique. `reverses` is unique, and `(reverses, person)` must match the payment. The app's database user can add rows and cannot change or delete them |
 
 A balance is still the sum of ledger entries.
@@ -301,6 +301,7 @@ A second identical call answers `{ "changed": false, "reward": { "coins": 0, "xp
 | `PUT /api/me/equipment/{slot}` | One item, or `null`. Says what had to come off |
 | `PUT /api/me/equipment` | A whole outfit in one step |
 | `PUT /api/me/garden/{item}`, `PUT /api/me/pets/{item}` | `placed`, and a pet's `name` |
+| `PUT /api/me/pets/{item}/coat` | One of the coats the companion comes in. Owning a companion includes them all, so this is free |
 
 ### Reminders and devices
 
@@ -462,7 +463,7 @@ The app has a manifest with a name, id, start address, `standalone` display, and
 
 The scene, the sharing switches, and the "here too" line exist in the browser version. The server supplies real members to it.
 
-- Each member who turned sharing on in that space appears with their character, outfit, and pet.
+- Each member who turned sharing on in that space appears with their character, outfit, and pet, in the coat it wears.
 - Level appears only with its own switch.
 - Nobody sees coins, inventory, how much someone finished, or whether they are online. Members appear because they share, and the text stops saying "Here now".
 - Turning sharing off removes the character from other devices at their next check.

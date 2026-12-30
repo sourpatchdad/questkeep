@@ -18,7 +18,7 @@ from rules.schedule import Settled, next_date, occurrence_key, opening_date
 from rules.shapes import CalendarRule, TaskDraft
 
 from . import clock, reminders
-from .belongings import ITEMS, known_appearance
+from .belongings import ITEMS, has_coat, known_appearance
 from .models import Character, Decoration, Equipment, InventoryItem, LedgerEntry, Membership, Occurrence, Reminder, SavedLook, Space, Task
 from .reminders import assignee_of
 from .tasks import FOR_ONE_DATE, RECORDED, draft_of, rule_of
@@ -235,9 +235,12 @@ def _belongings() -> Iterator[str]:
     for e in LedgerEntry.objects.filter(kind=Kind.PURCHASE):
         if e.key != f"purchase:{e.item_id}":
             yield f"purchase {e.pk} is not one the shop makes"
-    pets = [i for i, item in ITEMS.items() if item["category"] == "pets"]
+    pets = [i for i, item in ITEMS.items() if item["slot"] == "pet"]
     for pk in InventoryItem.objects.exclude(nickname=None).exclude(item_id__in=pets).values_list("pk", flat=True):
         yield f"belonging {pk} has a name and is not a pet"
+    for i in InventoryItem.objects.all():
+        if i.item_id in ITEMS and not has_coat(ITEMS[i.item_id], i.coat):
+            yield f"belonging {i.pk} has a coat it does not come in"
     worn: dict[UUID, dict[str, str]] = defaultdict(dict)
     for x in Equipment.objects.all():
         worn[x.person_id][x.slot] = x.item_id

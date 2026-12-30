@@ -31,6 +31,10 @@ describe('who can see what', () => {
   });
   it('shares a character only by choice, and never a level without permission', async () => {
     expect((await k.s.people.party('robin', home)).map((p) => [p.character.name, p.level])).toEqual([['Sam', null]]);
+    await k.db.put('inventory', { id: 'sam:pet-doodle', userId: 'sam', itemId: 'pet-doodle', acquiredAt: 0, nickname: 'Waffles', coat: 'cocoa' });
+    expect((await k.s.people.party('robin', home))[0]!.coat, 'it stayed at home').toBeNull();
+    await k.db.put('equipment', { id: 'sam:pet', userId: 'sam', slot: 'pet', itemId: 'pet-doodle' });
+    expect((await k.s.people.party('robin', home))[0]).toMatchObject({ equipped: { pet: 'pet-doodle' }, coat: 'cocoa' });
     expect(await k.s.people.party('robin', office)).toEqual([]);
     await k.s.people.updateSharing('sam', home, { shareCharacter: false });
     expect(await k.s.people.party('robin', home)).toEqual([]);

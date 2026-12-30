@@ -22,7 +22,7 @@ export function cached(key: string, paint: () => PixelBuffer): HTMLCanvasElement
   return c;
 }
 
-export const wornOnly = ({ pet: _pet, ...rest }: Equipped): Loadout => rest;
+export const wornOnly = ({ pet: _pet, petWear: _petWear, ...rest }: Equipped): Loadout => rest;
 
 export function characterFrame(look: Appearance, loadout: Loadout, frame: Omit<Frame, 'ms'>): HTMLCanvasElement {
   const { legs, body, left, right, face } = frame;

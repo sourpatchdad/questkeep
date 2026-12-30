@@ -46,7 +46,9 @@ def belongings(actor: UUID) -> Wire:
     owned = InventoryItem.objects.filter(person_id=actor).order_by("-acquired_at", "item_id")
     return {
         "wallet": ledger.balance(actor),
-        "inventory": [{"itemId": i.item_id, "acquiredAt": clock.to_ms(i.acquired_at), "nickname": i.nickname} for i in owned],
+        "inventory": [
+            {"itemId": i.item_id, "acquiredAt": clock.to_ms(i.acquired_at), "nickname": i.nickname, "coat": i.coat} for i in owned
+        ],
         "equipped": dict(Equipment.objects.filter(person_id=actor).values_list("slot", "item_id")),
         "placed": list(Decoration.objects.filter(person_id=actor).order_by("item_id").values_list("item_id", flat=True)),
     }
@@ -66,6 +68,8 @@ def character(actor: UUID) -> Wire | None:
 def buy(actor: UUID, item_id: str, use: bool, request_id: str) -> Wire:
     """The coins and the item change hands together or not at all. The server looks up the price."""
     item = _item(item_id)
+    if item["upcoming"]:
+        raise Refused("not-found", f"The {item['name']} is not in the shop yet.")
     with changing(actor, people=[actor]) as work:
         wallet = ledger.balance(actor)
         if InventoryItem.objects.filter(person_id=actor, item_id=item_id).exists():
@@ -75,7 +79,7 @@ def buy(actor: UUID, item_id: str, use: bool, request_id: str) -> Wire:
         if wallet["coins"] < item["price"]:
             raise Refused("insufficient-coins", f"You need {item['price'] - wallet['coins']} more coins for the {item['name']}.")
         ledger.spend(work, item_id, item["price"], request_id, use)
-        InventoryItem.objects.create(person_id=actor, item_id=item_id, acquired_at=clock.now())
+        InventoryItem.objects.create(person_id=actor, item_id=item_id, acquired_at=clock.now(), coat=next(iter(item["coats"]), None))
         if use and item["slot"]:
             _wear(work, item, item["slot"])
         elif use:
@@ -155,10 +159,27 @@ def place(actor: UUID, item_id: str, on: bool) -> Wire:
 def name_pet(actor: UUID, item_id: str, name: str) -> Wire:
     with changing(actor, people=[actor]):
         pet = InventoryItem.objects.filter(person_id=actor, item_id=item_id).first()
-        if not pet or _item(item_id)["category"] != "pets":
+        if not pet or _item(item_id)["slot"] != "pet":
             raise Refused("not-owned", "You can only name a pet you own.")
         pet.nickname = shorten(name.strip(SPACE), 24) or None
         pet.save(update_fields=["nickname"])
+        return belongings(actor)
+
+
+def has_coat(item: Item, coat: str | None) -> bool:
+    """Whether an owned item can have this coat. Most things have none."""
+    return coat in item["coats"] if item["coats"] else coat is None
+
+
+def choose_coat(actor: UUID, item_id: str, coat: str) -> Wire:
+    """Every coat comes with the companion, so changing it is free."""
+    item = _item(item_id)
+    with changing(actor, people=[actor]):
+        owned = _own(actor, item)
+        if not has_coat(item, coat):
+            raise Refused("invalid", f"The {item['name']} does not come in that coat.")
+        owned.coat = coat
+        owned.save(update_fields=["coat"])
         return belongings(actor)
 
 

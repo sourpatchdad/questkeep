@@ -68,6 +68,7 @@ KEEP_TABLE: dict[tuple[str, str], tuple[object, tuple[int, ...]]] = {
     ("PUT", "/me/equipment/{slot}"): ({"itemId": None}, OWN),
     ("PUT", "/me/garden/{item_id}"): ({"placed": False}, (401, 404, 404, 404, 404)),
     ("PUT", "/me/pets/{item_id}"): ({"name": "Biscuit"}, (401, 403, 403, 403, 403)),
+    ("PUT", "/me/pets/{item_id}/coat"): ({"coat": "cream"}, (401, 404, 404, 404, 404)),
 }
 
 
@@ -225,6 +226,78 @@ def test_the_garden_and_a_pets_name(rich: App) -> None:
         assert called() == kept
     for item in ("knit-cap", "pet-cat", "nothing"):
         assert rich.no("PUT", f"/me/pets/{item}", {"name": "Biscuit"}) == ("not-owned", "You can only name a pet you own.")
+
+
+# Companions
+
+COMPANIONS = {i["id"]: i for i in CATALOG["items"] if i["coats"]}
+PET_WEAR = [i for i in CATALOG["items"] if i["slot"] == "petWear"]
+
+
+@pytest.fixture
+def kennel(app: App, monkeypatch: pytest.MonkeyPatch) -> App:  # noqa: F811
+    """The shop as it will be once their art is in it."""
+    for item in belongings.ITEMS.values():
+        monkeypatch.setitem(item, "upcoming", False)
+    earn(app, 600)
+    return app
+
+
+def test_what_has_no_art_yet_is_not_sold(app: App) -> None:  # noqa: F811
+    earn(app, 200)
+    assert [*COMPANIONS] == ["pet-doodle", "pet-shepherd"]
+    for item in (*COMPANIONS.values(), *PET_WEAR):
+        assert item["upcoming"]
+        said = f"The {item['name']} is not in the shop yet."
+        assert app.no("POST", "/me/purchases", {"itemId": item["id"], "use": False}) == ("not-found", said)
+    assert mine(app)["wallet"]["coins"] == 200
+
+
+@pytest.mark.parametrize("pet", COMPANIONS)
+def test_a_companion_comes_with_every_coat(pet: str, kennel: App) -> None:
+    path, coats = f"/me/pets/{pet}/coat", COMPANIONS[pet]["coats"]
+    first = buy(kennel, pet, use=True)
+    assert (first["equipped"], first["inventory"][0]["coat"]) == ({"pet": pet}, coats[0])
+    for coat in (*coats, coats[1], coats[1]):
+        now = kennel.ok("PUT", path, {"coat": coat})
+        assert (now["inventory"][0]["coat"], now["wallet"]) == (coat, first["wallet"]), "free, however often"
+    for wrong in ("tabby", "", coats[0].upper()):
+        assert kennel.no("PUT", path, {"coat": wrong}) == ("invalid", f"The {COMPANIONS[pet]['name']} does not come in that coat.")
+
+
+def test_only_an_owned_companion_changes_its_coat(kennel: App) -> None:
+    buy(kennel, "pet-dog", "pet-doodle")
+    assert kennel.no("PUT", "/me/pets/pet-shepherd/coat", {"coat": "red-tri"})[0] == "not-owned"
+    assert kennel.no("PUT", "/me/pets/pet-dog/coat", {"coat": "golden"})[0] == "invalid"
+    assert {i["itemId"]: i["coat"] for i in mine(kennel)["inventory"]} == {"pet-dog": None, "pet-doodle": "golden"}
+
+
+def test_companions_take_turns_and_keep_what_is_theirs(kennel: App) -> None:
+    buy(kennel, *COMPANIONS, "companion-collar", "companion-bandana")
+    kennel.ok("PUT", "/me/pets/pet-doodle", {"name": "Waffles"})
+    kennel.ok("PUT", "/me/pets/pet-shepherd/coat", {"coat": "blue-tri"})
+    wear = lambda slot, item: kennel.ok("PUT", f"/me/equipment/{slot}", {"itemId": item})  # noqa: E731
+    wear("pet", "pet-doodle")
+    wear("petWear", "companion-collar")
+    assert wear("pet", "pet-shepherd")["removed"] == ["pet-doodle"]
+    after = wear("petWear", "companion-bandana")
+    assert after["removed"] == ["companion-collar"]
+    assert after["belongings"]["equipped"] == {"pet": "pet-shepherd", "petWear": "companion-bandana"}
+    kept = {i["itemId"]: (i["nickname"], i["coat"]) for i in after["belongings"]["inventory"]}
+    assert (kept["pet-doodle"], kept["pet-shepherd"]) == (("Waffles", "golden"), (None, "blue-tri"))
+    assert kennel.no("PUT", "/me/equipment/neck", {"itemId": "companion-collar"})[0] == "wrong-slot"
+    assert kennel.no("PUT", "/me/pets/companion-collar", {"name": "Buckle"})[0] == "not-owned", "a collar is not a pet"
+
+
+def test_a_companion_changes_nothing_but_looks(kennel: App) -> None:
+    def pays(effort: str) -> Any:
+        answer = kennel.finish(kennel.add(effort=effort)["open"])
+        return answer["reward"]
+
+    before = [pays(e) for e in ("small", "medium", "large")]
+    buy(kennel, *COMPANIONS, *(i["id"] for i in PET_WEAR), use=True)
+    assert [pays(e) for e in ("small", "medium", "large")] == before
+    assert all(i["minLevel"] == 1 for i in (*COMPANIONS.values(), *PET_WEAR)), "nobody has to reach a level for one"
 
 
 def test_the_database_lets_nobody_wear_or_place_what_they_do_not_own(app: App) -> None:  # noqa: F811
@@ -431,6 +504,7 @@ def test_the_check_reads_belongings(rich: App) -> None:
         (InventoryItem.objects.filter(item_id="straw-hat"), {"item_id": "gate-helm"}, "never bought"),
         (InventoryItem.objects.filter(item_id="straw-hat"), {"item_id": "gate-helm"}, "is missing something"),
         (InventoryItem.objects.filter(item_id="straw-hat"), {"nickname": "Hat"}, "not a pet"),
+        (InventoryItem.objects.filter(item_id="pet-dog"), {"coat": "golden"}, "a coat it does not come in"),
         (LedgerEntry.objects.filter(item_id="straw-hat"), {"key": "purchase:x"}, "not one the shop makes"),
         (Equipment.objects.filter(slot="head"), {"slot": "neck"}, "does not go there"),
         (Equipment.objects.filter(slot="mainHand"), {"item_id": "fishing-rod"}, "does not go there"),

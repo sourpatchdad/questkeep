@@ -333,6 +333,21 @@
         "title": "CharacterForm",
         "type": "object"
       },
+      "CoatForm": {
+        "additionalProperties": false,
+        "properties": {
+          "coat": {
+            "maxLength": 1000,
+            "title": "Coat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "coat"
+        ],
+        "title": "CoatForm",
+        "type": "object"
+      },
       "CompletionRule": {
         "additionalProperties": false,
         "description": "Counted from the day the previous one was finished.",
@@ -1444,6 +1459,18 @@
             "title": "Acquiredat",
             "type": "integer"
           },
+          "coat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a companion wears now, for one that comes in several coats.",
+            "title": "Coat"
+          },
           "itemId": {
             "title": "Itemid",
             "type": "string"
@@ -1463,7 +1490,8 @@
         "required": [
           "itemId",
           "acquiredAt",
-          "nickname"
+          "nickname",
+          "coat"
         ],
         "title": "Owned",
         "type": "object"
@@ -4030,6 +4058,77 @@
           }
         },
         "summary": "Name Pet"
+      }
+    },
+    "/api/me/pets/{item_id}/coat": {
+      "put": {
+        "operationId": "questkeep_keep_choose_coat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoatForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Belongings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Choose Coat"
       }
     },
     "/api/me/purchases": {

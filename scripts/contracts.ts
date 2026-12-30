@@ -1,5 +1,5 @@
 import { OPTIONS } from '../src/domain/appearance.ts';
-import { CATALOG, SLOTS } from '../src/domain/catalog.ts';
+import { ITEMS, SLOTS } from '../src/domain/catalog.ts';
 import { addDays, addUnits, localParts, toInstant, type ISODate } from '../src/domain/dates.ts';
 import { DomainError, type ErrorCode } from '../src/domain/errors.ts';
 import { refusal, type TaskAction } from '../src/domain/permissions.ts';
@@ -222,7 +222,7 @@ const lines = (value: Record<string, unknown> | unknown[], indent = ''): string 
 
 export const contracts = (): Record<string, string> => Object.fromEntries(Object.entries({
   'rules.json': { errors: STATUS, limits: DRAFT, settings: DEFAULT_SETTINGS, rewards: REWARDS, levelStep: 50, titles: titles(), listColors: LIST_COLORS, listIcons: LIST_ICONS, appearance: Object.fromEntries(Object.entries(OPTIONS).map(([part, ids]) => [part, [...ids]])), permissions: permissions() },
-  'catalog.json': { slots: SLOTS, items: CATALOG.map(({ id, category, slot, alsoUses, price, minLevel, name }) => ({ id, name, category, slot, alsoUses: alsoUses ?? null, price, minLevel })) },
+  'catalog.json': { slots: SLOTS, items: ITEMS.map(({ id, category, slot, alsoUses, price, minLevel, name, coats, upcoming }) => ({ id, name, category, slot, alsoUses: alsoUses ?? null, price, minLevel, coats: coats?.map((c) => c.id) ?? [], upcoming: !!upcoming })) },
   'cases/schedule.json': schedule(),
   'cases/clock.json': clock(),
   'cases/drafts.json': { drafts: drafts() },

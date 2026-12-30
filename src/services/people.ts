@@ -11,7 +11,7 @@ import { syncReminder } from './reminders.ts';
 import type { Equipped } from './shop.ts';
 
 export interface SpaceSummary extends Workspace { role: Role }
-export interface PartyMember { userId: Id; character: Character; equipped: Equipped; level: number | null }
+export interface PartyMember { userId: Id; character: Character; equipped: Equipped; /** The coat of the companion with them. */ coat: string | null; level: number | null }
 
 const clean = (s: string, max: number) => s.trim().replace(/\s+/g, ' ').slice(0, max);
 
@@ -163,8 +163,10 @@ export function peopleService(ctx: ServiceContext) {
         const character = m.userId !== actor && m.shareCharacter ? await tx.objectStore('characters').get(m.userId) : undefined;
         if (!character) continue;
         const worn = await tx.objectStore('equipment').index('byUser').getAll(m.userId);
+        const pet = worn.find((e) => e.slot === 'pet');
+        const coat = (pet && (await tx.objectStore('inventory').get(`${m.userId}:${pet.itemId}`))?.coat) ?? null;
         const xp = m.shareProgress ? (await tx.objectStore('ledger').index('byUser').getAll(m.userId)).reduce((n, e) => n + e.xp, 0) : null;
-        out.push({ userId: m.userId, character: { ...character, looks: [] }, equipped: Object.fromEntries(worn.map((e) => [e.slot, e.itemId])), level: xp === null ? null : levelFor(xp).level });
+        out.push({ userId: m.userId, character: { ...character, looks: [] }, equipped: Object.fromEntries(worn.map((e) => [e.slot, e.itemId])), coat, level: xp === null ? null : levelFor(xp).level });
       }
       return out;
     }),

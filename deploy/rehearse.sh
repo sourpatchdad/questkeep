@@ -48,7 +48,7 @@ add before
 sql "INSERT INTO django_session (session_key, session_data, expire_date) VALUES ('made-up', '', now() + interval '60 days')"
 sql "INSERT INTO household_signin (id, session_id, person_id, device, created_at, last_seen_at) SELECT gen_random_uuid(), 'made-up', id, 'Phone', now(), now() FROM household_person"
 docker compose exec -T web python manage.py recovery_link before </dev/null >/dev/null
-# A repeating task, finished twice, a character, and a hat bought and worn, all by the app itself, so a restore has something to bring back.
+# A repeating task, a character, a hat, and a companion with a name, a coat, and a collar, all by the app itself, so a restore has something to bring back.
 docker compose exec -T web python manage.py shell >/dev/null <<'PYTHON'
 from uuid import uuid4
 from household import belongings, clock, tasks
@@ -66,9 +66,16 @@ tasks.create(me.pk, home.pk, uuid4(), draft, tasks.Shown("2027-01-05", None))
 date = Space.objects.get().task_set.get().dates.get().pk
 press = Asked("rehearsal", ServerState.objects.get().epoch, clock.to_ms(clock.now()))
 once(me.pk, press, {"finish": 1}, lambda: tasks.finish(me.pk, date, 1), space=lambda: home.pk)
-tasks.finish(me.pk, Space.objects.get().task_set.get().dates.get(status="open").pk, 1)
+for _ in range(11):
+    tasks.finish(me.pk, Space.objects.get().task_set.get().dates.get(status="open").pk, 1)
 belongings.save_character(me.pk, "Wren", "", {part: choices[0] for part, choices in RULES["appearance"].items()})
 belongings.buy(me.pk, "knit-cap", True, "rehearsal")
+# Companions are not in the shop until their art is, so this process pretends that it is.
+for item in belongings.ITEMS.values(): item["upcoming"] = False
+belongings.buy(me.pk, "pet-doodle", True, "rehearsal-2")
+belongings.buy(me.pk, "companion-collar", True, "rehearsal-3")
+belongings.name_pet(me.pk, "pet-doodle", "Waffles")
+belongings.choose_coat(me.pk, "pet-doodle", "cocoa")
 belongings.save_look(me.pk, "Winter", {"head": "knit-cap"})
 PYTHON
 # The same press, sent again by a phone that got no answer. Says what the server made of it.
@@ -88,10 +95,10 @@ PYTHON
 }
 # Every row of every table, except what a restore is meant to change: who is signed in, open links, and the epoch.
 rows() { sql "SELECT md5(string_agg(table_name || query_to_xml(format('SELECT * FROM %I t ORDER BY t::text', table_name), true, true, '')::text, '' ORDER BY table_name)) FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'household_%' AND table_name NOT IN ('household_serverstate', 'household_signin', 'household_link')"; }
-work() { sql "SELECT (SELECT string_agg(status || ' ' || due_date, ', ' ORDER BY position) FROM household_occurrence), (SELECT count(*) FROM household_reminder), (SELECT sum(coins) FROM household_ledgerentry), (SELECT string_agg(i.item_id || ' on ' || e.slot, ', ') FROM household_inventoryitem i JOIN household_equipment e USING (person_id, item_id)), (SELECT string_agg(c.name || ' ' || l.name, ', ') FROM household_character c JOIN household_savedlook l ON l.character_id = c.person_id)"; }
+work() { sql "SELECT (SELECT string_agg(status || ' ' || due_date, ', ' ORDER BY position) FROM household_occurrence), (SELECT count(*) FROM household_reminder), (SELECT sum(coins) FROM household_ledgerentry), (SELECT string_agg(concat_ws(' ', i.item_id, 'on', e.slot, i.nickname, i.coat), ', ' ORDER BY e.slot) FROM household_inventoryitem i JOIN household_equipment e USING (person_id, item_id)), (SELECT string_agg(c.name || ' ' || l.name, ', ') FROM household_character c JOIN household_savedlook l ON l.character_id = c.person_id)"; }
 agrees() { docker compose exec -T web python manage.py check_records </dev/null || true; }
 done_so_far=$(work)
-same "a task was finished and paid, and a hat was bought" "$(echo "$done_so_far" | cut -c1-15)$(echo "$done_so_far" | grep -o '|1|10|.*$')" "done 2027-01-05|1|10|knit-cap on head|Wren Winter"
+same "a task was finished and paid, and things were bought" "$(echo "$done_so_far" | cut -c1-15)$(echo "$done_so_far" | grep -o '|1|10|.*$')" "done 2027-01-05|1|10|knit-cap on head, pet-doodle on pet Waffles cocoa, companion-collar on petWear|Wren Winter"
 ways_in() { sql "SELECT (SELECT count(*) FROM django_session), (SELECT count(*) FROM household_signin), (SELECT count(*) FROM household_link)"; }
 same "someone is signed in and has a link" "$(ways_in)" "1|1|1"
 epoch=$(sql "SELECT epoch FROM household_serverstate")

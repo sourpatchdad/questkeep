@@ -270,6 +270,7 @@ class InventoryItem(models.Model):
     item_id = models.CharField(max_length=40)
     acquired_at = models.DateTimeField()
     nickname = models.CharField(max_length=24, null=True, help_text="A pet's name.")
+    coat = models.CharField(max_length=20, null=True, help_text="The coat a companion wears now, for one that comes in several.")
 
     class Meta:
         # What is worn or placed points at this pair, so nobody can wear what they do not own. The migration adds those keys in SQL.

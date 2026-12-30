@@ -61,6 +61,7 @@ export interface SharedServices {
     wearLook(actor: Id, items: Partial<Record<EquipSlot, Id | null>>): Promise<void>;
     setPlaced(actor: Id, itemId: Id, on: boolean): Promise<void>;
     namePet(actor: Id, itemId: Id, name: string): Promise<void>;
+    chooseCoat(actor: Id, itemId: Id, coat: string): Promise<void>;
   };
   reminders: {
     due(actor: Id): Promise<DueReminder[]>;

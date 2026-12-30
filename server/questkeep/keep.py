@@ -88,6 +88,7 @@ class Owned(Shape):
     item_id: str
     acquired_at: int
     nickname: str | None
+    coat: str | None = Field(description="What a companion wears now, for one that comes in several coats.")
 
 
 class Belongings(Shape):
@@ -171,6 +172,10 @@ class PlaceForm(Shape):
 
 class PetForm(Shape):
     name: Typed
+
+
+class CoatForm(Shape):
+    coat: Typed
 
 
 # Reading
@@ -274,3 +279,9 @@ def place(request: HttpRequest, item_id: str, form: PlaceForm, key: Key, epoch: 
 def name_pet(request: HttpRequest, item_id: str, form: PetForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
     me = me_of(request)
     return write(request, (key, epoch, sent), None, form, lambda: belongings.name_pet(me, item_id, form.name))
+
+
+@router.put("/me/pets/{item_id}/coat", response=Belongings, by_alias=True)
+def choose_coat(request: HttpRequest, item_id: str, form: CoatForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: belongings.choose_coat(me, item_id, form.coat))
