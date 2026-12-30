@@ -2,16 +2,16 @@ import 'fake-indexeddb/auto';
 import { openQuestDb, type QuestDb } from '../data/db.ts';
 import { FixedClock } from '../domain/clock.ts';
 import type { TaskDraft } from '../domain/types.ts';
-import { createServices, type Services } from './index.ts';
+import { createServices } from './index.ts';
 import { emptyDraft } from './tasks.ts';
 
 export const ZONE = 'America/Chicago';
 let dbs = 0;
 
 export interface Kit {
-  s: Services;
+  s: ReturnType<typeof createServices>;
   /** A second copy of the app on the same database, like another browser tab. */
-  otherTab: () => Promise<Services>;
+  otherTab: () => Promise<ReturnType<typeof createServices>>;
   clock: FixedClock;
   db: QuestDb;
   me: string;

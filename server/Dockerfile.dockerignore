@@ -1,0 +1,9 @@
+# Only what the image needs, named here. Nothing else in the folder reaches the builder.
+*
+!contracts/*.json
+!server/pyproject.toml
+!server/uv.lock
+!server/*.py
+!server/household/**/*.py
+!server/questkeep/**/*.py
+!server/rules/**/*.py

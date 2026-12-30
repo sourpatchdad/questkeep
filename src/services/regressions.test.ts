@@ -114,12 +114,16 @@ describe('shared tasks', () => {
   it('leaves a finished task alone: no steps, no claiming', async () => {
     const { id } = await shared({ subtasks: [{ id: 's1', title: 'One' }] });
     await k.s.tasks.complete('robin', id);
-    await expect(k.s.tasks.toggleSubtask('robin', id, 's1')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(k.s.tasks.setStep('robin', id, 's1', true)).rejects.toMatchObject({ code: 'conflict' });
     await expect(k.s.tasks.claim('sam', id, true)).rejects.toMatchObject({ code: 'conflict' });
   });
   it('refuses steps that are not on the task', async () => {
     const { id } = await shared({ subtasks: [{ id: 's1', title: 'One' }] });
-    await expect(k.s.tasks.toggleSubtask('robin', id, 'nope')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(k.s.tasks.setStep('robin', id, 'nope', true)).rejects.toMatchObject({ code: 'not-found' });
+    for (const done of [true, true, false, false]) {
+      await k.s.tasks.setStep('robin', id, 's1', done);
+      expect((await k.db.get('occurrences', id))!.doneSubtasks).toEqual(done ? ['s1'] : []);
+    }
   });
   it('does not skip an archived or deleted task', async () => {
     const { id, taskId } = await shared({ recurrence: rule({}) });

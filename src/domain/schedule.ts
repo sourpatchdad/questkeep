@@ -1,4 +1,4 @@
-import { addDays, addUnits, localParts, toInstant, type ISODate, type ISOTime } from './dates.ts';
+import { addDays, addWithin, localParts, toInstant, type ISODate, type ISOTime } from './dates.ts';
 import { calendarDates, dateAfter, firstDate, followingDate, type RecurrenceRule } from './recurrence.ts';
 import type { Id, Membership, Reminder, Task, TaskOccurrence, User } from './types.ts';
 
@@ -84,7 +84,8 @@ export function openingDate(rule: RecurrenceRule, settled: readonly TaskOccurren
   }
   const last = localParts(Math.max(...settled.map((o) => o.settledAt ?? 0)), zone).date;
   if (rule.start > last && !taken.has(rule.start)) return rule.start;
-  const next = addUnits(last, rule.interval, rule.unit);
+  const next = addWithin(last, rule.interval, rule.unit);
+  if (!next) return null;
   const date = next > today ? next : today;
   return rule.end.type === 'until' && date > rule.end.date ? null : date;
 }

@@ -110,9 +110,25 @@ An occurrence keeps its readable key, such as `r2:2027-01-19`, unique within its
 | --- | --- | --- |
 | `character`, `saved_look` | person, name, pronouns, appearance | One character per person |
 | `inventory_item`, `equipment`, `decoration` | person, item, slot | An item is owned once. A slot holds one item. Worn and placed items must be owned |
-| `ledger_entry` | person, kind, coins, XP, key, occurrence, item, request | `(person, key)` is unique. The app's database user can add rows and cannot change or delete them |
+| `ledger_entry` | person, kind, coins, XP, key, occurrence, item, request, reverses | `(person, key)` is unique. `reverses` is unique, and `(reverses, person)` must match the payment. The app's database user can add rows and cannot change or delete them |
 
 A balance is still the sum of ledger entries.
+
+### Taking back a reward
+
+Reopening a finished date returns what it paid, to the coin, from the person it paid. That still holds when they have left the space since, or their account is off. Leaving a space must not turn a mistake into coins, and a ledger with one side of a pair is wrong.
+
+The server does this in one narrow function. Nothing else can touch the coins of someone outside the space.
+
+1. A current admin or owner reopens the date, or a member reopens one they finished. The usual rules for reopening apply. Someone who has left cannot reopen anything.
+2. With the space locked, the server looks up the payment by the date's own key. The request names no person and no amount.
+3. It locks that person's row, whatever their memberships say, and no other person's. Then it reads the payment again, in case the account was erased in between.
+4. It adds one `task-reversal` entry with the same coins and XP, negated. The entry points at the payment. The database allows one per payment, and only for the same person.
+5. The date opens again in the same transaction, assigned to nobody if its holder has left or their account is off.
+
+The former member gets no access from this. They see their balance and an entry that says a reward was returned, without the task or the space. Their balance can go below zero, as it can today. The admin sees the amount returned, which the task's effort already told them, and nothing else about the person.
+
+If the person was erased, their ledger went with them. The date reopens and returns nothing.
 
 ### Running the service
 
@@ -124,14 +140,14 @@ A balance is still the sum of ledger entries.
 | `security_event` | Sign-ins, failures, recovery links, role changes, removals. Never task names, notes, tokens, or passwords. Kept 180 days |
 | `throttle` | Counters for sign-in and token attempts |
 | `import_run` | Who imported which file (by hash), when, and how many of each record |
-| `server_state` | One row: a random `epoch`, the schema version, and the worker's last heartbeat |
+| `server_state` | One row: a random `epoch`, the schema version, the version of the clock rules, and the worker's last heartbeat |
 
 ### Locking
 
-Each write runs in one transaction, in this order:
+Each write runs in one transaction, in this order. A write that carries an `Idempotency-Key` saves the key first, so a second copy waits there.
 
 1. Lock every space it affects, lowest id first.
-2. Lock the person whose coins or character changes.
+2. Lock the person whose coins or character changes. They are the caller or a member of a locked space. [Taking back a reward](#taking-back-a-reward) is the one exception.
 3. Check membership and permission, then versions.
 4. Write, and add one to `rev` on each locked space and person.
 
@@ -150,7 +166,7 @@ Two people who press Finish together queue on step 1. The second sees a finished
 - A space, task, or person the caller may not know about answers `404`, the same as one that does not exist.
 - The client sends its build number. A server that no longer supports it answers `426`, and the app offers a reload without losing what was typed.
 
-Errors use the codes the services already throw, plus three for the network:
+Errors use the codes the services already throw, plus a few that only a server can cause:
 
 ```json
 { "code": "stale", "message": "This task changed since you opened it." }
@@ -165,6 +181,7 @@ Errors use the codes the services already throw, plus three for the network:
 | `conflict`, `stale`, `already-owned` | 409 |
 | `update-needed` | 426 |
 | `slow-down` | 429 |
+| `server-error` | 500 |
 
 ### Repeating a request safely
 
@@ -209,7 +226,7 @@ For people with `is_admin` only.
 
 | Call | Answer |
 | --- | --- |
-| `GET /api/changes` | `{ epoch, me, spaces: { id: rev }, due: [reminder ids] }`. Small and cheap |
+| `GET /api/changes` | `{ epoch, me, today: { zone: date }, spaces: { id: rev }, due: [reminder ids] }`. Small and cheap |
 | `GET /api/state?space={id}` | The `AppData` the app loads today, limited to what this person may see. Open dates, and dates settled in the last 30 days |
 | `GET /api/spaces/{id}/history?before=&query=` | Older settled dates, 50 at a time |
 | `GET /api/tasks/{id}` | One task with the dates it has settled, which the editor needs to preview a new schedule |
@@ -220,8 +237,8 @@ Today the app loads all history at once. Splitting it off keeps the main load th
 
 | Call | Body | Answer |
 | --- | --- | --- |
-| `POST /api/spaces/{id}/tasks` | `id`, draft | The task |
-| `PATCH /api/tasks/{id}` | draft, `scope`, `expect` | The task and its open date, or `stale` |
+| `POST /api/spaces/{id}/tasks` | `id`, draft, `shown` (what the preview showed) | The task, or `stale` |
+| `PATCH /api/tasks/{id}` | draft, `scope`, `expect`, `shown` | The task and its open date, or `stale` |
 | `PUT /api/tasks/{id}/state` | `active`, `archived`, or `deleted` | |
 | `POST /api/tasks/{id}/duplicate` | | The copy |
 | `POST /api/dates/{id}/finish` | `version` | `{ changed, reward, next }` |
@@ -235,7 +252,7 @@ Bodies use the shapes in `src/domain/types.ts`. A draft is today's `TaskDraft`. 
 
 ```
 POST /api/spaces/3f1c.../tasks
-{ "id": "b2a4...",
+{ "id": "b2a4...", "shown": { "date": "2027-01-19", "here": null },
   "draft": {
     "title": "Take out the recycling", "notes": "", "listId": null,
     "dueDate": "2027-01-19", "dueTime": null, "timezone": "America/Chicago",
@@ -245,7 +262,7 @@ POST /api/spaces/3f1c.../tasks
                     "shortMonth": "last-day", "start": "2027-01-19", "end": { "type": "never" } } } }
 ```
 
-Sending it again with the same `id` returns the first task. `expect` in an edit is `{ "task": 4, "occurrence": { "id": "0b6f...", "version": 3 } }`: the versions the form was showing. A form that turns off repeats must send both parts, because it saves whoever it shows as the holder.
+`here` is the date and time in the viewer's zone, when the preview converted one. Sending it again with the same `id` returns the first task. `expect` in an edit is `{ "task": 4, "occurrence": { "id": "0b6f...", "version": 3 } }`: the versions the form was showing. A form that turns off repeats must send both parts, because it saves whoever it shows as the holder.
 
 Finishing one date of a repeating task:
 
@@ -448,11 +465,28 @@ Anyone can edit a backup file, so imported coins cannot be proven. Coins buy onl
 
 `GET /api/me/export` writes the same file format for the personal space, character, and ledger. Dates go out under the browser version's own ids, so its rules keep working on them. A test opens each export in the browser version. Tasks from shared spaces are left out, because they contain other people's names and work.
 
+The export is built from a list of fields that belong in it, so a new column stays out until someone adds it. It never holds a password hash, a session, a link's token, a push key, or any of the server's own secrets. A test plants each of those and searches the file.
+
 ### Keeping the two date engines the same
 
-Before any Python is written, a script exports cases from the TypeScript code to `contracts/schedule-cases.json`: every rule in the current tests, 2,000 random ones from fixed seeds, both clock changes, leap years, short months, and zones more than a day apart. Each case has inputs and the expected dates. Quick add stays in the browser and needs no port.
+Before any Python is written, a script exports cases from the TypeScript code to `contracts/cases/`: every rule in the current tests, 2,000 random ones from fixed seeds, both clock changes, leap years, short months, and zones more than a day apart. Each case has inputs and the expected dates. Quick add stays in the browser and needs no port.
 
-Python uses `python-dateutil`, the library `rrule` was modeled on, and its own time zone data pinned to a version. Both languages run the file in CI, and a mismatch blocks the merge. When time zone rules change, both are updated together.
+Python uses `python-dateutil`, the library `rrule` was modeled on, and its own time zone data pinned to a version. Both languages run the file in CI, and a mismatch blocks the merge.
+
+### Clock rules
+
+Several places changed their clocks in 2026. A browser that has not been updated still has the old rules, and so has a server that has not. The server decides, and no difference may change a saved schedule without someone seeing it.
+
+- **What is saved is what the person chose:** dates, a wall-clock time, the zone's name, and the repeat rule. A request never carries a moment or an offset, and the server refuses one that does. New clock rules therefore cannot move a saved date or time. 9:00 stays 9:00.
+- **Dates never consult a clock.** Which dates a rule names depends on the calendar alone. The shared cases prove that a preview and the server agree, and a test works them out with the clock rules taken away.
+- **The server says which day is today.** `GET /api/state` and `GET /api/changes` carry today's date in the signed-in person's zone, and in each zone a visible timed task uses, because a timed schedule goes by its own zone. Previews start from those dates, not from the device's clock.
+- **A save says what the preview showed.** Adding a task, or changing its schedule, sends the first date the person saw. If the preview converted a time to the viewer's zone, it sends that too. When the server works out something else for either, it saves nothing and answers `stale` with its own dates. The form keeps everything typed, shows the new dates, and asks again.
+- **The server converts saved times.** Each open date comes with its moment and with the date and time in the viewer's zone. The app shows those and does not work them out. Only the preview of a task that is not saved yet converts in the browser.
+- **An unknown zone is never guessed.** The server refuses a zone it does not know, and the form keeps its text. A browser that does not know a zone still shows what the server sent.
+
+A release can bring new clock rules. `migrate` then works out again when each waiting reminder rings, from its saved date, time, and zone, and logs how many moved. A snoozed reminder keeps the moment the person picked. It touches no date, no time, no rule, and nothing already delivered or dismissed. `server_state` holds the version it last did this for.
+
+A backup file from a browser does hold moments. An import keeps the dates and times, works out every waiting reminder again the same way, and keeps only a snooze that is still ahead.
 
 ### Changing the server's own schema
 
@@ -470,21 +504,21 @@ Python uses `python-dateutil`, the library `rrule` was modeled on, and its own t
 | Secrets: database password, Django key, push keys | With the host's other secrets, apart from the dumps | |
 | App | The image version, recorded with each dump | None |
 
-The Compose file has an optional `backup` service that writes dated dumps to a folder and deletes old ones. A host with its own backup job can call the same command instead.
+[Backups, secrets, and recovery](BACKUP.md) is the guide. Its scripts work today, and CI practices the recoveries on every change. There is no backup service. The host's own scheduler runs one script, which writes a dump for the host to encrypt and keep.
 
-Dumps hold every private list in readable form. The guide says to limit who can read the folder and to encrypt the copy that leaves the machine.
+Dumps hold every private list, so the guide encrypts them before they reach a disk. The server keeps only the public half of the key.
 
-Losing the push keys means each person turns notifications on again. Losing the Django key signs everyone out. Neither loses tasks.
+The dumps and the secrets are kept apart. Database passwords can be made again at any time. Losing the Django key signs everyone out, and losing the push keys means each person turns notifications on again. Neither loses tasks.
 
-To restore:
+`deploy/restore.sh` does the first five steps below. The parts about sessions, links, reminders, and `questkeep check` arrive with the features they protect.
 
-1. Stop `web` and `worker`.
-2. Restore the dump into an empty database.
-3. Run `questkeep after-restore`. It puts back database permissions, ends all sessions, cancels unused links, sets a new `epoch`, and marks reminders already past as shown, so old ones do not all ring.
+1. Restore the dump into a new, empty database beside the current one.
+2. Upgrade it if it is from an older version, and put back database permissions. A backup from a newer version is refused.
+3. Run `after_restore`. It ends all sessions, cancels unused links, sets a new `epoch`, and marks reminders already past as shown, so old ones do not all ring.
 4. Run `questkeep check`, which applies the rules in [What must always be true](INVARIANTS.md) to the whole database and lists any that fail.
-5. Start the app version recorded with the dump, then upgrade if needed.
+5. Stop `web` and `worker`, let the two databases trade places, and start again. The old one is kept until someone deletes it. If an earlier step fails, nothing has changed.
 
-Sessions end because an old dump can hold one that was cancelled later. A restore also brings back older passwords and memberships. `questkeep after-restore` prints the time of the dump, and an admin repeats any password reset or removal made since.
+Every restore ends every session, whichever signing key is in use, because an old dump can hold one that was cancelled later. A restore also brings back older passwords and memberships. `after_restore` prints the time of the dump, and an admin repeats any password reset or removal made since.
 
 The restore is practiced before real data goes in, and then every quarter. The first practice measures how long it takes. The target is under one hour. A practice counts only when someone signs in to the restored copy and `questkeep check` passes.
 
@@ -586,10 +620,13 @@ The shared contracts, the Python schedule rules, the empty Django project, Compo
 - An admin invites a person, who joins, signs in on two devices, and signs one out from the other.
 - The whole personal task loop works against the server: quick add, repeats, reminders inside the app, history, characters, shop, coins.
 - A person moves their browser data over. Task, history, and coin totals match the preview.
-- An export opens in the browser version with the same totals.
+- An export opens in the browser version with the same totals, and holds no secret of the person's or the server's.
 - A recovery link works once, expires, and ends old sessions. The command line does the same with no admin available.
 - One person's private tasks appear in no answer to another person, or to a server admin.
 - A dump restores into an empty database by following the written steps, and `questkeep check` passes.
+- With a browser whose clock rules differ from the server's, no saved date, time, or rule changes. A preview that disagrees with the server is shown again before anything is saved.
+- New clock rules on the server move only reminders that have not rung.
+- Reopening takes back exactly what was paid, once, also when two devices ask together.
 
 ### Phase 2: shared tasks and staying in step
 
@@ -597,6 +634,7 @@ The shared contracts, the Python schedule rules, the empty Django project, Compo
 - A change on one device shows on another within 10 seconds, while both are open.
 - Two people finish one task at the same moment. One is paid, and the other sees who finished it.
 - The permission table passes for every endpoint.
+- An admin reopens a date finished by someone who has left. The payment is reversed once, and the former member still gets `404` for the space and everything in it.
 - When a form meets someone else's change, the warning names what changed. "Save mine instead" never removes another person's claim unless the form showed it. Today "Only this date" edits can, and in the browser version that takes two tabs.
 - Losing the connection at any point in a save neither loses nor doubles a task. The app says it is not connected within 10 seconds, and typed text survives a reload and an expired session.
 - Two households on one server see nothing of each other, including names.
@@ -650,6 +688,13 @@ The owner settled these on December 30, 2026.
 5. **Privacy.** Private means private from other people in the app. The app explains what the person who runs the server can reach.
 6. **Offline.** The alpha saves only while connected. It makes a lost connection obvious and never drops typed text without saying so.
 7. **One household first.** The data model holds many separate households. Setup and the first screens assume one.
+
+The owner settled these after Phase 0.
+
+8. **Clocks.** The server decides. A difference in clock rules never changes a saved schedule unseen. See [Clock rules](#clock-rules).
+9. **Rewards after someone leaves.** Reopening still takes the reward back, through one narrow function that gives the former member no access. See [Taking back a reward](#taking-back-a-reward).
+10. **Secrets and backups.** Encrypted, off the machine, kept apart from each other, and practiced. See [Backups, secrets, and recovery](BACKUP.md).
+11. **Infrastructure.** PostgreSQL is the only service Questkeep depends on. Another one needs a demonstrated requirement first.
 
 ## Sources
 

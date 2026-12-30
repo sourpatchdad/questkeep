@@ -1,6 +1,6 @@
 # Architecture
 
-Questkeep is a React app built with Vite. It has no server. IndexedDB holds the data.
+Questkeep is a React app built with Vite. IndexedDB holds the data. The app has no server yet. The start of one is in `server/`, and the app does not use it. [Household alpha](HOUSEHOLD-ALPHA.md) is its design.
 
 ```
 src/domain     Rules as plain functions: dates, recurrence, rewards, catalog, views
@@ -10,7 +10,7 @@ src/art        Pixel art drawn in code
 src/ui         Pages, components, and the scene
 ```
 
-The domain imports nothing from the other layers except the types that describe a character's look. The interface goes through the services and never touches IndexedDB. The demo data also goes through the services, so every demo coin has a real ledger entry behind it. A server could replace `src/services` without changes to the domain or most of the interface.
+The domain imports nothing from the other layers except the types that describe a character's look. The interface goes through the services and never touches IndexedDB. The demo data also goes through the services, so every demo coin has a real ledger entry behind it. The pages are written against `src/services/api.ts`. `SharedServices` is what a server will answer too, and `DeviceServices` is what only makes sense in one browser.
 
 ## Data model
 

@@ -2,6 +2,7 @@ import { DB_NAME, openQuestDb, type DbEvents, type Meta, type QuestDb, type Tx }
 import { seedDemo, seedOwn } from '../data/seed.ts';
 import { systemClock, type Clock } from '../domain/clock.ts';
 import type { Id, UserSettings } from '../domain/types.ts';
+import type { Services } from './api.ts';
 import { backupService, replaceAll } from './backup.ts';
 import { write, type ServiceContext } from './context.ts';
 import { load } from './load.ts';
@@ -11,8 +12,9 @@ import { shopService } from './shop.ts';
 import { taskService } from './tasks.ts';
 
 /**
- * The app's whole back end. Every method takes the acting person first and
- * checks what they may do, so a server can stand behind the same calls later.
+ * The browser build's whole back end. Every method takes the acting person
+ * first and checks what they may do. The screens see only what `api.ts` names.
+ * The few extra reads here serve `load` and the tests.
  */
 export function createServices(db: QuestDb, clock: Clock = systemClock, changed: () => void = () => undefined, newId: () => Id = () => crypto.randomUUID()) {
   const ctx: ServiceContext = { db, clock, newId, changed };
@@ -48,7 +50,7 @@ export function createServices(db: QuestDb, clock: Clock = systemClock, changed:
   };
 }
 
-export type Services = ReturnType<typeof createServices>;
+export type { Services };
 
 /** Open the real browser database and keep other tabs in step. */
 export async function openServices(onChange: () => void, on: DbEvents = {}): Promise<Services> {

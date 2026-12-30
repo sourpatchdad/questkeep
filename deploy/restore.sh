@@ -1,0 +1,76 @@
+#!/bin/sh
+# Replace the database with a backup read from standard input. docs/BACKUP.md has the full command.
+#
+# Nothing starts until the whole backup has arrived, because a pipe cannot tell this script that the step before it
+# failed. The backup is then loaded and upgraded beside the current data. Only when that has worked do the two trade
+# places, so a wrong key, a damaged file, or a failed upgrade leaves everything as it was. The old data is kept.
+set -eu
+cd "$(dirname "$0")"
+. ./one-at-a-time.sh
+new=questkeep_restoring
+old=questkeep_before_$(date -u +%Y%m%d_%H%M%S)
+arrived=/tmp/questkeep-restore
+stopped=
+trading=
+
+db() { docker compose exec -T postgres "$@"; }
+sql() { apart docker compose exec -T postgres psql -U questkeep -d "$1" -v ON_ERROR_STOP=1 -qAt -c "$2" </dev/null; }
+job() { docker compose run --rm -T --no-deps -e QUESTKEEP_DB_NAME="$new" migrate "$@" </dev/null; }
+finish() {
+  code=$?
+  wind_down
+  # Without this database the trade can no longer happen, so a no below stays true.
+  cleaned=
+  apart docker compose exec -T postgres dropdb -U questkeep --if-exists --force "$new" </dev/null >/dev/null 2>&1 && cleaned=yes
+  replaced=no
+  [ -z "$trading" ] || replaced=$(sql postgres "SELECT CASE WHEN EXISTS (SELECT FROM pg_database WHERE datname = '$old') THEN 'yes' ELSE 'no' END" 2>/dev/null)
+  [ -z "$trading" ] || [ "$replaced" != no ] || [ -n "$cleaned" ] || replaced=unknown
+  apart docker compose exec -T postgres rm -f "$arrived" </dev/null >/dev/null 2>&1 || cleaned=
+  # Before any message, because whoever would read it may have been cut off.
+  running=yes
+  [ -z "$stopped" ] || web_answers >/dev/null 2>&1 || running=no
+  done_here
+  case "$replaced" in
+    yes)
+      echo "Restored. The data from before is still there, as $old. When you are sure, remove it with:"
+      echo "  docker compose exec postgres dropdb -U questkeep $old"
+      ;;
+    no)
+      echo "The restore did not finish. The current data was not replaced." >&2
+      [ "$code" -ne 0 ] || code=1
+      ;;
+    *)
+      echo "The database stopped answering, so it is not known whether the data was replaced. Once it runs, look for $old in:" >&2
+      echo "  docker compose exec postgres psql -U questkeep -l" >&2
+      code=1
+      ;;
+  esac
+  if [ -z "$cleaned" ]; then
+    echo "A private copy of the backup may still be in the database container. The next restore removes it, or do it now with:" >&2
+    echo "  docker compose exec postgres sh -c 'rm -f $arrived; dropdb -U questkeep --if-exists $new'" >&2
+  fi
+  if [ "$running" = no ]; then
+    echo "The server is not running. Find out why, then start it with: docker compose up -d" >&2
+    [ "$code" -ne 0 ] || code=1
+  fi
+  exit "$code"
+}
+begin "a restore"
+
+db sh -c "umask 077; cat >$arrived"
+if [ "$(db tail -c 26 "$arrived" </dev/null | tr -d '\0')" != questkeep-backup-complete ]; then
+  echo "This is not a whole Questkeep backup. Check the key, the file, and any message above." >&2
+  exit 1
+fi
+db dropdb -U questkeep --if-exists --force "$new" </dev/null
+db createdb -U questkeep "$new" </dev/null
+db pg_restore -U questkeep -d "$new" --no-owner --no-acl --exit-on-error --single-transaction "$arrived" </dev/null
+sql "$new" "SELECT 'The backup is a Questkeep database.' FROM household_serverstate"
+job
+job python manage.py after_restore
+
+no_way_back
+stopped=yes
+apart docker compose stop web </dev/null
+trading=yes
+sql postgres "BEGIN; ALTER DATABASE questkeep RENAME TO $old; ALTER DATABASE $new RENAME TO questkeep; REVOKE CONNECT ON DATABASE $old FROM PUBLIC, questkeep_app; COMMIT;"

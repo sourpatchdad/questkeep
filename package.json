@@ -17,6 +17,7 @@
     "test:e2e": "playwright test",
     "art": "node scripts/art-sheet.ts",
     "licenses": "node scripts/licenses.ts",
+    "contracts": "vitest run src/contracts.test.ts --update",
     "screenshots": "playwright test --config playwright.screenshots.config.ts"
   },
   "dependencies": {

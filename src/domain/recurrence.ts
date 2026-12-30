@@ -1,5 +1,5 @@
 import { RRule } from 'rrule';
-import { addUnits, dayOf, daysBetween, isDate, monthOf, weekdayOf, type ISODate, type Unit } from './dates.ts';
+import { addUnits, addWithin, dayOf, daysBetween, isDate, monthOf, weekdayOf, type ISODate, type Unit } from './dates.ts';
 
 export type Weekday = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
 export const WEEKDAYS: readonly Weekday[] = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
@@ -124,8 +124,10 @@ export function calendarDates(rule: CalendarRule, limit: number, from: ISODate =
 export const firstDate = (rule: RecurrenceRule): ISODate | null =>
   rule.kind === 'after-completion' ? rule.start : (calendarDates(rule, 1)[0] ?? null);
 
-export const dateAfter = (rule: CalendarRule, date: ISODate): ISODate | null =>
-  calendarDates(rule, 1, addUnits(date, 1, 'day'))[0] ?? null;
+export function dateAfter(rule: CalendarRule, date: ISODate): ISODate | null {
+  const from = addWithin(date, 1, 'day');
+  return from && (calendarDates(rule, 1, from)[0] ?? null);
+}
 
 /** True when two rules name the same dates and end the same way, however they were written. */
 export function sameRule(a: RecurrenceRule | null, b: RecurrenceRule | null): boolean {
@@ -139,7 +141,7 @@ export function previewDates(rule: RecurrenceRule, n = 5, first: ISODate = rule.
   if (rule.kind === 'calendar') return calendarDates(rule, n, first);
   const out: ISODate[] = [];
   const max = rule.end.type === 'count' ? Math.min(n, rule.end.count) : n;
-  for (let d = first; out.length < max; d = addUnits(d, rule.interval, rule.unit)) {
+  for (let d: ISODate | null = first; d && out.length < max; d = addWithin(d, rule.interval, rule.unit)) {
     if (rule.end.type === 'until' && d > rule.end.date) break;
     out.push(d);
   }
@@ -160,8 +162,8 @@ export function followingDate(
 ): ISODate | null {
   if (rule.kind === 'after-completion') {
     if (rule.end.type === 'count' && settled.position >= rule.end.count) return null;
-    const next = addUnits(settled.on, rule.interval, rule.unit);
-    return rule.end.type === 'until' && next > rule.end.date ? null : next;
+    const next = addWithin(settled.on, rule.interval, rule.unit);
+    return next && rule.end.type === 'until' && next > rule.end.date ? null : next;
   }
   const floor = settled.how === 'done' ? settled.on : addUnits(settled.on, -1, 'day');
   return dateAfter(rule, settled.scheduled > floor ? settled.scheduled : floor);

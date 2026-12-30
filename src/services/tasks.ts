@@ -45,10 +45,11 @@ export function checkDraft(d: TaskDraft): TaskDraft {
   if (d.dueTime && !isTime(d.dueTime)) bad('Enter a valid time.');
   if (![0, 1, 2, 3].includes(d.priority) || !(d.effort in REWARDS)) bad('Choose a listed priority and effort.');
   if (d.recurrence) {
-    const problem = validateRule(d.recurrence);
+    // A date box takes "27" as the year 27, and dates that early do not repeat correctly.
+    const problem = validateRule(d.recurrence) ?? (d.recurrence.start < '0100' ? 'Enter the year in full, such as 2027.' : null);
     if (problem) bad(problem);
   }
-  const dated = d.recurrence ? d.recurrence.start : d.dueDate;
+  const dated = d.recurrence ? d.recurrence.start : d.dueDate || null;
   const r = d.reminder;
   if (r?.type === 'exact') {
     if (d.recurrence) bad('A repeating task needs a reminder relative to its due date.');
@@ -347,9 +348,10 @@ export function taskService(ctx: ServiceContext) {
     },
 
     /** Move one date. The series keeps its dates. */
-    reschedule(actor: Id, occurrenceId: Id, date: ISODate | null, time?: ISOTime | null): Promise<void> {
+    /** Leaving `time` undefined keeps the time it has. */
+    reschedule(actor: Id, occurrenceId: Id, date: ISODate | null, time?: ISOTime | null, version?: number): Promise<void> {
       return write(ctx, async (tx) => {
-        const { occ, task } = await loadOpen(tx, actor, occurrenceId, 'edit');
+        const { occ, task } = await loadOpen(tx, actor, occurrenceId, 'edit', version);
         if (date !== null && !isDate(date)) throw new DomainError('invalid', 'Enter a valid date.');
         if (time && !isTime(time)) throw new DomainError('invalid', 'Enter a valid time.');
         if (date === null && task.recurrence) throw new DomainError('invalid', 'A repeating task needs a date.');
@@ -376,11 +378,14 @@ export function taskService(ctx: ServiceContext) {
       });
     },
 
-    toggleSubtask(actor: Id, occurrenceId: Id, subtaskId: Id): Promise<void> {
+    /** Says what the step should be, not "the other way round", so sending it twice changes nothing. */
+    setStep(actor: Id, occurrenceId: Id, subtaskId: Id, done: boolean): Promise<void> {
       return write(ctx, async (tx) => {
         const { occ, task } = await loadOpen(tx, actor, occurrenceId, 'finish');
         if (!(occ.override?.subtasks ?? task.subtasks).some((s) => s.id === subtaskId)) throw new DomainError('not-found', 'That step is no longer on this task.');
-        occ.doneSubtasks = occ.doneSubtasks.includes(subtaskId) ? occ.doneSubtasks.filter((x) => x !== subtaskId) : [...occ.doneSubtasks, subtaskId];
+        const others = occ.doneSubtasks.filter((x) => x !== subtaskId);
+        if (done === (others.length < occ.doneSubtasks.length)) return;
+        occ.doneSubtasks = done ? [...others, subtaskId] : others;
         // Steps are not part of any form, so checking one does not make an open editor out of date.
         await tx.objectStore('occurrences').put(occ);
       });

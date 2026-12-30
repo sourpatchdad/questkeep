@@ -22,6 +22,6 @@ For a repeating task, the assignee of one date may finish, move, or change that 
 
 Nobody finishes a task on another person's behalf, admins included, because finishing pays the person who does it. An admin who needs to step in reassigns the task first.
 
-When someone leaves a space, their assigned tasks and claims become unassigned. A date they finished is also unassigned if someone reopens it.
+When someone leaves a space, their assigned tasks and claims become unassigned. A date they finished is also unassigned if someone reopens it, and the reward still goes back from the person it was paid to.
 
 These rules hold inside one browser. Anyone who can open the browser's storage can change it. A server has to enforce the same table before separate people can rely on it.

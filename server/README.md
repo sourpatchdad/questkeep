@@ -1,0 +1,68 @@
+# The household server
+
+This is the start of the server described in [Household alpha](../docs/HOUSEHOLD-ALPHA.md). It has the date and permission rules, the first tables, safe writes, and a way to run it. It has no accounts, no tasks, and no app yet. Do not put it where other people can reach it.
+
+## Run it
+
+You need Docker with Compose. From the top of the repository:
+
+```
+cd deploy
+docker compose up -d --build --wait
+```
+
+Open http://localhost:8080. The page says the server is running. The first start makes the passwords and prepares the database.
+
+```
+docker compose logs
+docker compose down
+```
+
+`down` keeps the database and the secrets. `down -v` deletes both for good. [Backups, secrets, and recovery](../docs/BACKUP.md) covers the rest of looking after a server.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `QUESTKEEP_PUBLIC_URL` | `http://localhost:8080` | The one address people open. Anything but localhost must use `https` |
+| `QUESTKEEP_BIND` | `127.0.0.1` | The address on this machine that accepts connections |
+| `QUESTKEEP_PORT` | `8080` | The port on this machine. If you change it for local use, change the public address to match |
+| `QUESTKEEP_VERSION` | `local` | The image tag |
+
+Put them in `deploy/.env`, one `NAME=value` per line. Compose and the scripts read it wherever they are started from, and Git ignores it. None of these is a secret, and no secret belongs in that file. Put anything else that belongs to one machine in `deploy/compose.override.yml`, which Git ignores and Compose reads by itself. The server speaks plain HTTP and expects a proxy in front of it for HTTPS.
+
+| Service | What it does |
+| --- | --- |
+| `secrets` | Makes two database passwords and a signing key on the first start. Each service gets only the ones it uses |
+| `postgres` | Holds the data. It has no port on your machine and no way out to the internet |
+| `migrate` | Upgrades the database, then stops |
+| `web` | Answers requests, as a database user who cannot change tables. It will not start on a database that still needs an upgrade |
+
+`/healthz` answers while the process is up. `/readyz` answers when the database is there and matches this version.
+
+## Work on it
+
+You need [uv](https://docs.astral.sh/uv/) 0.10 or newer, which fetches Python 3.14, and a throwaway PostgreSQL:
+
+```
+docker run -d --name questkeep-test-db -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=made-up postgres:18
+cd server
+uv sync
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest
+```
+
+`QUESTKEEP_DB_PORT` points the tests at another port.
+
+```
+rules/       Dates, repeats, permissions, and checks as plain functions. No Django, no database
+household/   Tables, and writing.py, which every change goes through
+questkeep/   Settings, the API, and health
+tests/       Run against a real PostgreSQL, because the locks and constraints are the point
+```
+
+- Every read starts from `Space.objects.visible_to(person)`. Every write goes through `changing()`, which locks, checks that the person is active and in every space named, and saves all of it or none.
+- A request that would act twice goes through `once()` with the key the app sent and the spaces it is about.
+- Refuse with `Refused(code, message)`. The message is for the person using the app.
+- Never log what someone typed.
+- After a change to the models: `uv run python manage.py makemigrations --settings=tests.settings`. After a change to the API: `uv run python manage.py contract --settings=tests.settings`.
