@@ -133,6 +133,21 @@ test('a restore shows what it holds first, sets the old data aside, and can be p
   await coins(page, 10);
 });
 
+test('the settings page holds still while it loads', async ({ page }) => {
+  await demo(page);
+  await page.evaluate(() => {
+    const seen = new Set<number>();
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      const data = document.querySelector('#set-data');
+      if (data) seen.add(Math.round(data.getBoundingClientRect().top + scrollY));
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await go(page, 'settings/data');
+  await expect(page.getByRole('radio', { name: 'Sam' })).toBeAttached();
+  expect(await page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen])).toHaveLength(1);
+});
+
 test('a damaged backup is refused with a reason before anything changes', async ({ page }) => {
   await own(page);
   await add(page, 'Still here');

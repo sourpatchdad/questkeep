@@ -23,7 +23,8 @@ export function SettingsPage() {
   const { id } = useRoute();
   const [permission, setPermission] = useState(notificationPermission);
   const [confirm, setConfirm] = useState<'demo' | 'own' | null>(null);
-  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  // Starts with you, so the row has its full height and nothing below it moves under a finger when the others load.
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([{ id: me, name: user.name }]);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [copies, setCopies] = useState<Omit<RecoveryCopy, 'text'>[]>([]);
   useEffect(() => { s.backup.copies().then(setCopies, () => setCopies([])); }, [s, app]);
