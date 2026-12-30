@@ -8,6 +8,7 @@ import uuid
 from typing import ClassVar
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
+from django.contrib.sessions.models import Session
 from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Lower
@@ -93,6 +94,74 @@ class Membership(models.Model):
             models.UniqueConstraint(fields=["space"], condition=Q(role="owner"), name="membership_one_owner"),
             models.CheckConstraint(condition=Q(role__in=["owner", "admin", "member"]), name="membership_role_known"),
         ]
+
+
+class SignIn(models.Model):
+    """One device where someone is signed in. It lives and dies with its session, so ending one is deleting that session."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    session = models.OneToOneField(Session, on_delete=models.CASCADE)
+    person = models.ForeignKey(Person, on_delete=models.CASCADE)
+    device = models.CharField(max_length=60)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(auto_now_add=True)
+
+
+class Link(models.Model):
+    """A link that works once, to join or to choose a new password. Using or cancelling it deletes it.
+
+    Only a hash is kept, so the database cannot be used to open one.
+    """
+
+    class Kind(models.TextChoices):
+        JOIN = "join"
+        RECOVER = "recover"
+
+    kind = models.CharField(max_length=7, choices=Kind)
+    token_hash = models.CharField(max_length=64, unique=True)
+    person = models.OneToOneField(Person, null=True, on_delete=models.CASCADE, related_name="recovery_link")
+    makes_admin = models.BooleanField(default=False)
+    made_by = models.ForeignKey(
+        Person, null=True, on_delete=models.CASCADE, related_name="links_made", help_text="Empty from the command line."
+    )
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints: ClassVar = [
+            models.CheckConstraint(
+                condition=Q(kind="join", person=None) | Q(kind="recover", person__isnull=False, makes_admin=False), name="link_kind_fits"
+            ),
+        ]
+
+
+class SecurityEvent(models.Model):
+    """What happened to accounts, for 180 days. Never a name, a token, a password, or anything typed."""
+
+    class Kind(models.TextChoices):
+        JOINED = "joined"
+        SIGNED_IN = "signed-in"
+        REFUSED = "sign-in-refused"
+        PASSWORD_CHANGED = "password-changed"  # noqa: S105
+        RECOVERED = "recovered"
+        INVITED = "invited"
+        RECOVERY_LINK = "recovery-link-made"
+        TURNED_OFF = "turned-off"
+        TURNED_ON = "turned-on"
+        MADE_ADMIN = "made-admin"
+        NO_LONGER_ADMIN = "no-longer-admin"
+
+    at = models.DateTimeField(auto_now_add=True, db_index=True)
+    kind = models.CharField(max_length=20, choices=Kind)
+    person = models.ForeignKey(Person, null=True, on_delete=models.SET_NULL, related_name="+", help_text="Whose account it is about.")
+    actor = models.ForeignKey(Person, null=True, on_delete=models.SET_NULL, related_name="+", help_text="Empty from the command line.")
+
+
+class Tries(models.Model):
+    """Failed tries for one username or one address. The key is a hash, because people type passwords into the wrong box."""
+
+    key = models.CharField(primary_key=True, max_length=64)
+    count = models.PositiveIntegerField()
+    until = models.DateTimeField(db_index=True)
 
 
 class RepeatRequest(models.Model):

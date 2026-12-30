@@ -83,8 +83,8 @@ Ids are UUIDs, made by the server except where a call says the client picks one.
 | Table | Main columns | Rules the database holds |
 | --- | --- | --- |
 | `person` | username, password hash, display name, time zone, settings, `is_admin`, `is_active`, `rev` | Username unique, ignoring case. No email column |
-| `session` | person, device label, created, last seen, expires | Django's session table plus one row per session that a person can see and end |
-| `access_token` | kind (invitation or recovery), hash, person or none, space or none, made by, expires, used at | Only a SHA-256 hash of the random 256-bit token is stored |
+| `sign_in` | person, device label, created, last seen | One row per session in Django's own table. It goes when the session goes |
+| `link` | kind (join or recover), hash, person or none, makes an admin, made by, expires | Only a SHA-256 hash of the random 256-bit token is stored. Using or cancelling a link deletes it. A person has at most one to recover with |
 | `space` | name, kind (personal, household, team, group), `plain`, `personal_for`, `rev`, deleted | `personal_for` is unique, and set exactly when the kind is personal |
 | `membership` | space, person, role, share character, share level | One per person and space. One owner per space, by a partial unique index |
 | `space_invitation` | space, person, invited by, expires | One waiting invitation per person and space |
@@ -138,7 +138,7 @@ If the person was erased, their ledger went with them. The date reopens and retu
 | `push_send` | One reminder event for one device: state, tries, next try, lease. Unique by reminder, moment, and device |
 | `repeat_request` | The answer already given for a request id, kept 24 hours |
 | `security_event` | Sign-ins, failures, recovery links, role changes, removals. Never task names, notes, tokens, or passwords. Kept 180 days |
-| `throttle` | Counters for sign-in and token attempts |
+| `tries` | Failed tries for each username and address, as hashes |
 | `import_run` | Who imported which file (by hash), when, and how many of each record |
 | `server_state` | One row: a random `epoch`, the schema version, the version of the clock rules, and the worker's last heartbeat |
 
@@ -190,7 +190,8 @@ A phone can lose its connection after the server has saved and before the answer
 - Adding a task carries an id the client picks once per press of Add.
 - Finish, skip, and edits carry the version the person saw.
 - Purchases carry a request id, as now.
-- Everything else that would act twice (duplicate, new space, invitation) carries an `Idempotency-Key`, and the first answer is returned again.
+- Everything else that would act twice (duplicate, new space) carries an `Idempotency-Key`, and the first answer is returned again.
+- A link to join or recover carries none, because returning it again would mean storing it. If the answer is lost, nobody has the link. The admin makes another, and the lost one expires.
 
 The client retries once with the same ids. After that it says the change was not saved and keeps the text.
 
@@ -200,11 +201,11 @@ Two calls change because the browser version did not need this. Checking a step 
 
 | Call | Body | Answer |
 | --- | --- | --- |
-| `GET /api/session` | | The signed-in person or `null`, server name, CSRF token |
+| `GET /api/session` | | The signed-in person or `null`, CSRF token |
 | `POST /api/session` | username, password, device label | Signs in. The same message and timing for a wrong name and a wrong password |
 | `DELETE /api/session` | | Signs out and removes this device's push address |
-| `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}` | | See and end sessions |
-| `PUT /api/me/password` | current, new | Ends every other session |
+| `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}` | | See and end sessions, and see when a link was used to choose a new password |
+| `PUT /api/me/password` | current, new | Ends every other session, and cancels an open recovery link |
 | `POST /api/join` | token, username, name, password, zone | Uses an invitation to make an account |
 | `POST /api/recover` | token, new password | Ends every session, then signs in |
 | `PATCH /api/me` | name, zone, settings | |
@@ -217,10 +218,10 @@ For people with `is_admin` only.
 
 | Call | Notes |
 | --- | --- |
-| `GET /api/admin/people` | Username, name, active, last sign-in day. No spaces, tasks, or balances |
+| `GET /api/admin/people` | Username, name, active, admin, last sign-in day. No spaces, tasks, or balances |
 | `POST /api/admin/invitations` | Returns a link once. Works once, for 7 days |
 | `POST /api/admin/people/{id}/recovery` | Returns a link once. Works once, for 1 hour. A new one cancels the last |
-| `PATCH /api/admin/people/{id}` | Deactivate, reactivate, or make an admin. The last admin cannot be removed |
+| `PATCH /api/admin/people/{id}` | Deactivate, reactivate, or make an admin. The last admin cannot be removed. The links that a former admin made stop working |
 
 ### Reading
 
@@ -363,12 +364,12 @@ It is a plain fact beside the other account facts, not a warning. A child or a c
 
 - Django sessions in a cookie named with the `__Host-` prefix: secure, HTTP-only, `SameSite=Lax`. A session lasts 60 days from last use.
 - Passwords use Argon2, take at least 10 characters, and are checked against Django's list of common ones.
-- Sign-in slows down after 5 failures for one username, and after 20 from one address, for 15 minutes. It slows and never locks for good, so nobody can lock someone else out for long.
+- Sign-in slows down after 5 failures for one username, and after 20 from one address, until 15 minutes after the last one that counted. Tries while waiting do not count, so nobody can lock someone else out for good. The address comes from the proxy only when the proxy is listed as trusted.
 - Links for joining and recovery carry the token after `#`, which browsers do not send to servers. It stays out of proxy and server logs.
 
 To recover, the person asks an admin. The admin makes a link and passes it on in person or by message. The person opens it, picks a password, and every old session ends.
 
-If the only admin is locked out, someone with access to the machine runs `questkeep recovery-link <username>`. The first admin is made the same way, so a new install never shows an open setup page. The setup guide recommends two admins.
+If the only admin is locked out, someone with access to the machine runs `manage.py recovery_link <username>`. The first admin joins with a link from `manage.py invite --admin`, so a new install never shows an open setup page. The setup guide recommends two admins.
 
 Email can be added later as another way to deliver the same link. Nothing in the data model assumes it.
 
@@ -510,7 +511,7 @@ Dumps hold every private list, so the guide encrypts them before they reach a di
 
 The dumps and the secrets are kept apart. Database passwords can be made again at any time. Losing the Django key signs everyone out, and losing the push keys means each person turns notifications on again. Neither loses tasks.
 
-`deploy/restore.sh` does the first five steps below. The parts about sessions, links, reminders, and `questkeep check` arrive with the features they protect.
+`deploy/restore.sh` does the first five steps below. Every session and link ends. The parts about reminders and `questkeep check` arrive with the features they protect.
 
 1. Restore the dump into a new, empty database beside the current one.
 2. Upgrade it if it is from an older version, and put back database permissions. A backup from a newer version is refused.

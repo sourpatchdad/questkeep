@@ -71,6 +71,7 @@ services:
     restart: unless-stopped
     environment:
       QUESTKEEP_PUBLIC_URL: ${QUESTKEEP_PUBLIC_URL:-http://localhost:8080}
+      QUESTKEEP_TRUSTED_PROXIES: ${QUESTKEEP_TRUSTED_PROXIES:-}
       QUESTKEEP_DB_HOST: postgres
       QUESTKEEP_DB_PASSWORD_FILE: /secrets/app-password
       QUESTKEEP_SECRET_KEY_FILE: /secrets/secret-key

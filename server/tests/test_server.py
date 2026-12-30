@@ -201,6 +201,7 @@ def test_no_migration_is_missing() -> None:
         ({"QUESTKEEP_PUBLIC_URL": "https://me:pw@questkeep.example"}, "must look like"),
         ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example:x"}, "must look like"),
         ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example:8443/"}, None),
+        ({"QUESTKEEP_TRUSTED_PROXIES": "my-proxy"}, "QUESTKEEP_TRUSTED_PROXIES must list"),
         ({"QUESTKEEP_SECRET_KEY_FILE": "nowhere"}, "QUESTKEEP_SECRET_KEY_FILE must name"),
         ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example"}, None),
     ],
@@ -222,7 +223,8 @@ def test_django_finds_nothing_unsafe_in_the_settings_for_a_real_address() -> Non
 
 
 def test_a_wrong_host_name_is_refused_quietly(caplog: pytest.LogCaptureFixture) -> None:
-    assert ask.get("/api/version", headers={"host": "elsewhere.example"}).status_code == 400
+    answer = ask.get("/api/version", headers={"host": "elsewhere.example"})
+    assert (answer.status_code, answer.json()["code"]) == (422, "invalid")
     assert "elsewhere" not in caplog.text
 
 

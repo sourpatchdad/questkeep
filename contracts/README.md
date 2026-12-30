@@ -4,7 +4,7 @@ These files are what the app and the household server agree on. Programs write t
 
 | File | Written by | Holds |
 | --- | --- | --- |
-| `rules.json` | The app | Error codes, length limits, rewards, levels, and the answer for every combination in the permission table |
+| `rules.json` | The app | Error codes, length limits, a new person's settings, rewards, levels, and the answer for every combination in the permission table |
 | `catalog.json` | The app | Every item, its slot, price, and level |
 | `cases/schedule.json` | The app | Repeat rules with the dates they give, and tasks lived through one date at a time |
 | `cases/clock.json` | The app | Wall-clock times and the moments they name, reminder times, and which day counts as today |

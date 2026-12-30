@@ -1,5 +1,6 @@
 """Made-up people and spaces, and a way to do two things at the same moment."""
 
+import json
 import threading
 import time
 from collections.abc import Callable
@@ -7,8 +8,9 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from django.db import connection, connections
+from django.test import Client
 
-from household.models import Membership, Person, Space
+from household.models import Membership, Person, SignIn, Space
 
 
 def person(username: str = "") -> Person:
@@ -59,3 +61,19 @@ def together(*jobs: Callable[[], Any], wait: float = 20) -> list[Any]:
         t.join(wait)
     assert not any(t.is_alive() for t in threads), "a write never finished"
     return results
+
+
+def device(who: Person | None = None, label: str = "Phone", csrf: bool = False) -> Client:
+    """A browser, already signed in if someone is named. Quicker than typing a password, which is slow on purpose."""
+    browser = Client(enforce_csrf_checks=csrf, headers={"accept": "application/json"})
+    if who:
+        browser.force_login(who)
+        SignIn.objects.create(session_id=browser.session.session_key, person=who, device=label)
+    return browser
+
+
+def send(browser: Client, method: str, path: str, body: object = None, **headers: str) -> tuple[int, Any]:
+    answer = browser.generic(
+        method, f"/api{path}", "" if body is None else json.dumps(body), content_type="application/json", headers=headers
+    )
+    return answer.status_code, answer.json()

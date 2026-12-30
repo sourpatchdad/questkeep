@@ -1,4 +1,4 @@
-"""The API and how it says no. Endpoints arrive with accounts, in the next phase."""
+"""The API and how it says no."""
 
 import logging
 import traceback
@@ -9,12 +9,15 @@ from django.http import Http404, HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError, ValidationError
 
+from household import accounts
 from rules.errors import STATUS, Refused
 
 log = logging.getLogger("questkeep")
 
+# Every endpoint needs someone signed in unless it says `auth=None`. `request.auth` is their SignIn.
 # The generated page and file are for developers, so a running server does not offer them. See `manage.py contract`.
-api = NinjaAPI(title="Questkeep", version="1", docs_url=None, openapi_url=None)
+api = NinjaAPI(title="Questkeep", version="1", docs_url=None, openapi_url=None, auth=accounts.current)
+api.add_router("", "questkeep.accounts.router")
 
 # What the framework itself refuses, in our words.
 HTTP = {
@@ -65,6 +68,6 @@ class Version(Schema):
     version: str
 
 
-@api.get("/version", response=Version)
+@api.get("/version", auth=None, response=Version)
 def version(request: HttpRequest) -> dict[str, str]:
     return {"version": settings.VERSION}
