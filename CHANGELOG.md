@@ -10,10 +10,12 @@
 - Restoring a backup checks the whole file, shows what is in it, and asks before it replaces anything. Your previous data is set aside and can be put back. Setting data aside again keeps the earlier copies.
 - When stored data cannot be opened, Questkeep says why and offers a copy to download. Where it can, it also offers a restore or a fresh start that keeps the old data.
 - Data from the first version is upgraded when you open the app.
+- A backup made after finishing or skipping a date that the first version had mixed up can be restored.
 
 ### Tasks
 
 - If a task changed while you had it open, Questkeep tells you and keeps what you typed.
+- Quick add keeps your text until the task is saved, and you can type the next one meanwhile. Text that could not be saved is offered back.
 - Quick add leaves a phrase it cannot use, such as "13pm", in the name and says why.
 - Reminders accept any time before a task is due. They follow the task to whoever takes it, and a failed notification is tried again.
 - Holding one date of someone else's series no longer lets you change or delete the series.

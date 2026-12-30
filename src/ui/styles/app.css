@@ -256,6 +256,8 @@ progress::-moz-progress-bar { background: var(--amber); }
 .quick { margin-bottom: var(--s5) !important; border: 1.5px solid var(--line-strong); border-radius: var(--r2); background: var(--surface); }
 .quick:focus-within { border-color: var(--forest); box-shadow: 0 0 0 1px var(--forest); }
 .quick-line { display: flex; align-items: center; gap: var(--s1); min-height: 52px; padding: 0 5px 0 14px; color: var(--ink); }
+/* Only a slow save shows. A normal one is over first. */
+.quick[aria-busy='true'] { opacity: .6; transition: opacity .1s .3s; }
 .quick-line > .icon { color: var(--forest); }
 .quick-line input { flex: 1; min-width: 0; border: 0 !important; background: none !important; padding-inline: 8px !important; }
 .quick-line input:focus-visible { outline: none; }

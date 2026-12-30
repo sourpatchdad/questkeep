@@ -142,6 +142,9 @@ export function checkStores(stores: Stores): CheckResult {
   const open = new Set<string>(), places = new Set<string>(), latest = new Map<string, number>();
   const paid = new Map<string, number>();
   for (const e of ledger) if (e.kind === 'task-reward' || e.kind === 'task-reversal') paid.set(e.occurrenceId ?? '', (paid.get(e.occurrenceId ?? '') ?? 0) + (e.kind === 'task-reward' ? 1 : -1));
+  // The first version could write over a finished date and leave its reward behind. Those coins are kept, so a date may hold rewards besides its own.
+  const returned = new Set(ledger.filter((e) => e.kind === 'task-reversal').map((e) => e.key.slice('reversal:'.length)));
+  const standing = new Set(ledger.filter((e) => e.kind === 'task-reward').map((e) => e.key.slice('reward:'.length)).filter((k) => !returned.has(k)));
   let extra = 0;
   for (const o of occurrences) {
     const t = taskById.get(o.taskId);
@@ -164,12 +167,14 @@ export function checkStores(stores: Stores): CheckResult {
     } else {
       if (o.settledAt === null || !o.record || !o.settledBy || !people.has(o.settledBy)) bad(`A finished date of ${name} does not say who finished it or when.`);
       if (o.revision === t.revision && o.successorId && !occById.has(o.successorId)) bad(`A finished date of ${name} is followed by one that is missing.`);
-      if ((paid.get(o.id) ?? 0) !== (o.status === 'done' ? 1 : 0)) bad(`The reward for ${name} does not match its history.`);
+      const due = o.status === 'done' ? 1 : 0, net = paid.get(o.id) ?? 0;
+      if (net < due || (due && !standing.has(`${o.id}:${o.completions}`))) bad(`The reward for ${name} does not match its history.`);
+      else extra += net - due;
     }
     latest.set(o.taskId, 1);
   }
   if (tasks.some((t) => !latest.has(t.id))) bad('A task has no dates at all.');
-  if (extra) warnings.push(`${extra} ${extra === 1 ? 'reward belongs' : 'rewards belong'} to a date that is open again, because of a fault in an earlier version. The coins are kept.`);
+  if (extra) warnings.push(`${extra} ${extra === 1 ? 'reward was' : 'rewards were'} paid for a finished date that an earlier version opened again by mistake. The coins are kept.`);
 
   for (const r of reminders) {
     const o = occById.get(r.id);

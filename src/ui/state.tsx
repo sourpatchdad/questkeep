@@ -10,7 +10,7 @@ import type { DueReminder } from '../services/reminders.ts';
 import { browserChannel } from './notify.ts';
 import { celebrate } from './events.ts';
 
-export interface Toast { id: number; text: string; tone: 'plain' | 'reward' | 'error'; action?: { label: string; run: () => void } }
+export interface Toast { id: number; /** Stays until someone closes it. */ stay?: boolean; text: string; tone: 'plain' | 'reward' | 'error'; action?: { label: string; run: () => void } }
 
 interface AppValue extends AppData {
   s: Services;
@@ -100,8 +100,8 @@ export function useToasts() {
   const drop = useCallback((id: number) => setList((l) => l.filter((t) => t.id !== id)), []);
   const toast = useCallback<AppValue['toast']>((text, { fresh, ...opts } = {}) => {
     const id = nextId.current++;
-    setList((l) => [...(fresh ? [] : l.slice(-1)), { id, text, tone: 'plain', ...opts }]);
-    setTimeout(() => drop(id), opts.action ? 9000 : 5000);
+    setList((l) => [...(fresh ? [] : l.filter((t, i) => t.stay || i === l.length - 1)), { id, text, tone: 'plain', ...opts }]);
+    if (!opts.stay) setTimeout(() => drop(id), opts.action ? 9000 : 5000);
   }, [drop]);
   return { list, drop, toast };
 }

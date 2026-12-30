@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { add, coins, demo, finish, go, own, quick, task, toast } from './helpers.ts';
 
 const QUARTER = ['Tue, Jan 19, 2027', 'Tue, Apr 20, 2027', 'Tue, Jul 20, 2027', 'Tue, Oct 19, 2027', 'Tue, Jan 18, 2028'];
@@ -139,4 +139,125 @@ test('a reminder arrives, snoozes, and goes away when dismissed', async ({ page 
   await expect(page.getByText('Nothing waiting.')).toBeVisible();
   await page.clock.fastForward('11:00');
   await expect(page.getByRole('button', { name: 'Reminders, 1 waiting' })).toBeVisible();
+});
+
+/** Hold every save up, as another tab in the middle of a write would, until the result is called. */
+async function holdSaves(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => new Promise<void>((held) => {
+    const w = window as unknown as { letGo: boolean };
+    const r = indexedDB.open('questkeep');
+    r.onsuccess = () => {
+      const store = r.result.transaction([...r.result.objectStoreNames], 'readwrite').objectStore('meta');
+      const hold = () => { if (!w.letGo) store.count().onsuccess = hold; else r.result.close(); };
+      store.count().onsuccess = () => { held(); hold(); };
+    };
+  }));
+  return () => page.evaluate(() => { (window as unknown as { letGo: boolean }).letGo = true; });
+}
+
+test('a new task keeps its text until it is stored, and is added once', async ({ page }) => {
+  await own(page);
+  const letGo = await holdSaves(page);
+  await quick(page).fill('Oil the gate');
+  await quick(page).press('Enter');
+  await expect(page.locator('.quick')).toHaveAttribute('aria-busy', 'true');
+  await quick(page).press('Enter');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Add details' }).click();
+  await quick(page).press('Escape');
+  await expect(quick(page)).toHaveValue('Oil the gate');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(finish(page, 'Oil the gate')).toHaveCount(0);
+
+  await letGo();
+  await expect(quick(page)).toHaveValue('');
+  // Empty means stored, so leaving at once loses nothing.
+  await page.reload();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(1);
+});
+
+test('typing goes on through a slow save, and no letter is lost', async ({ page }) => {
+  await own(page);
+  const letGo = await holdSaves(page);
+  await quick(page).fill('Oil the gate');
+  await quick(page).press('Enter');
+  await page.keyboard.type('Sweep the porch');
+  await expect(quick(page)).toHaveValue('Sweep the porch');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Feed');
+  await letGo();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(1);
+  await expect(finish(page, 'Sweep the porch')).toHaveCount(1);
+  await expect(quick(page)).toHaveValue('Feed');
+});
+
+test('tasks that fail after the next one was started are all offered back', async ({ page }) => {
+  await own(page);
+  await page.evaluate(() => {
+    const real = IDBObjectStore.prototype.add;
+    let left = 2;
+    IDBObjectStore.prototype.add = function (...a) { const r = real.apply(this, a); if (this.name === 'tasks' && left-- > 0) this.transaction.abort(); return r; };
+  });
+  const letGo = await holdSaves(page);
+  await quick(page).fill('Oil the gate');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Sweep the porch');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Feed the cat');
+  await letGo();
+  await toast(page, '“Oil the gate” was not added.');
+  await toast(page, '“Sweep the porch” was not added.');
+  await expect(quick(page)).toHaveValue('Feed the cat');
+  await page.keyboard.press('Enter');
+  await expect(finish(page, 'Feed the cat')).toHaveCount(1);
+  // Long after other messages have gone, the text can still be had.
+  await page.clock.fastForward(60_000);
+  for (const name of ['Oil the gate', 'Sweep the porch']) {
+    await page.locator('.toast', { hasText: name }).getByRole('button', { name: 'Open it' }).click();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await expect(finish(page, name)).toHaveCount(1);
+  }
+});
+
+test('a task that fails to save stays in the box, and trying again adds it once', async ({ page }) => {
+  await own(page);
+  await page.evaluate(() => {
+    const real = IDBObjectStore.prototype.add;
+    let left = 1;
+    // The browser takes the task, then cancels the whole write.
+    IDBObjectStore.prototype.add = function (...a) { const r = real.apply(this, a); if (this.name === 'tasks' && left-- > 0) this.transaction.abort(); return r; };
+  });
+  await quick(page).fill('Oil the gate tomorrow #garden');
+  await quick(page).press('Enter');
+  await toast(page, /did not save/);
+  await expect(quick(page)).toHaveValue('Oil the gate tomorrow #garden');
+  await expect(quick(page)).toBeFocused();
+  await expect(page.locator('.quick')).toHaveAttribute('aria-busy', 'false');
+  await quick(page).press('Enter');
+  await expect(quick(page)).toHaveValue('');
+  await go(page, 'all');
+  await expect(finish(page, 'Oil the gate')).toHaveCount(1);
+});
+
+test('a save that fails after leaving the page offers the text back', async ({ page }) => {
+  await own(page);
+  await page.evaluate(() => {
+    const real = IDBObjectStore.prototype.add;
+    let left = 1;
+    IDBObjectStore.prototype.add = function (...a) {
+      const r = real.apply(this, a);
+      if (this.name === 'tasks' && left-- > 0) { const store = this; const wait = () => { if (document.querySelector('.quick')) store.count().onsuccess = wait; else store.transaction.abort(); }; wait(); }
+      return r;
+    };
+  });
+  await quick(page).fill('Oil the gate');
+  await quick(page).press('Enter');
+  await go(page, 'settings');
+  await toast(page, '“Oil the gate” was not added.');
+  await page.getByRole('button', { name: 'Open it' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Oil the gate');
+  await page.getByRole('button', { name: 'Add task' }).click();
+  await go(page, 'all');
+  await expect(finish(page, 'Oil the gate')).toHaveCount(1);
 });

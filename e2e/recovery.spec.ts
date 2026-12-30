@@ -76,7 +76,6 @@ test('blocked storage says so and tries again', async ({ page }) => {
 test('a read that fails is an error with a retry, not an empty app', async ({ page }) => {
   await own(page);
   await add(page, 'Keep me');
-  // The box empties before the save is done. The row shows that it is.
   await expect(finish(page, 'Keep me')).toBeVisible();
   await page.addInitScript(() => { const real = IDBObjectStore.prototype.get; let left = 1; IDBObjectStore.prototype.get = function (...a) { if (this.name === 'meta' && left-- > 0) throw new DOMException('no', 'UnknownError'); return real.apply(this, a); }; });
   await page.reload();

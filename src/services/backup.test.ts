@@ -89,6 +89,30 @@ describe('upgrading version 1 data', () => {
     expect((await s.tasks.reopen('me', open.id)).returned.coins).toBe(10);
   });
 
+  it.each(['finishing', 'skipping', 'finishing twice'] as const)('writes a backup it can restore after %s a repaired date', async (how) => {
+    const { db, s } = await upgraded(fixture('v1-edited'));
+    const t = (await db.getAll('tasks')).find((x) => x.title === 'Overwritten')!;
+    const open = (await db.getAllFromIndex('occurrences', 'byTask', t.id)).find((o) => o.status === 'open')!;
+    const coins = async () => (await db.getAll('ledger')).reduce((n, e) => n + e.coins, 0);
+    const before = await coins();
+    if (how === 'skipping') await s.tasks.skip('me', open.id);
+    else await s.tasks.complete('me', open.id);
+    if (how === 'finishing twice') { await s.tasks.reopen('me', open.id); await s.tasks.complete('me', open.id); }
+    expect(await coins()).toBe(before + (how === 'skipping' ? 0 : 10));
+
+    const text = await s.backup.exportAll();
+    expect(s.backup.inspect(text).warnings.join(' ')).toMatch(/coins are kept/);
+    const k = await kit();
+    await k.s.backup.importAll(text);
+    expect(parse(await k.s.backup.exportAll()).stores).toEqual(parse(text).stores);
+
+    // The kept reward does not stand in for the one this finish paid.
+    if (how === 'skipping') return;
+    const file = parse(text), done = file.stores.occurrences!.find((o) => o.id === open.id)!;
+    file.stores.ledger = file.stores.ledger!.filter((e) => e.key !== `reward:${open.id}:${done.completions}`);
+    expect(() => s.backup.inspect(JSON.stringify(file))).toThrow(/does not match its history/);
+  });
+
   it('sets an untouched copy aside first, and only for a real account', async () => {
     const own = await upgraded(fixture('v1-edited'));
     expect(await own.s.backup.copies()).toMatchObject([{ id: 'upgrade', schema: 1 }]);

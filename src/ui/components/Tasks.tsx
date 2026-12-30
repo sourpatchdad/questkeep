@@ -159,9 +159,12 @@ export function Section({ title, icon, count, tone = 'forest', children, collaps
  * shows exactly what it understood before anything is saved.
  */
 export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraft>; where: string }) {
-  const { s, me, space, today, user, attempt, toast, edit } = useApp();
+  const { s, me, space, today, user, attempt, toast, edit, setSpace } = useApp();
   const [text, setText] = useState('');
   const [literal, setLiteral] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // What the box shows while it is being saved. Typing starts the next task and lets go of it.
+  const sent = useRef<{ text: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const hintId = useId();
   const read = useMemo(() => parseQuickAdd(text, today), [text, today]);
@@ -184,23 +187,42 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
   }, []);
 
   const clear = () => { setText(''); setLiteral(false); };
+  const type = (value: string) => {
+    const held = sent.current;
+    if (held) {
+      if (held.text.startsWith(value)) return;
+      sent.current = null;
+      setSaving(false);
+      setLiteral(false);
+      if (value.startsWith(held.text)) value = value.slice(held.text.length);
+    }
+    setText(value);
+  };
   const submit = async () => {
-    if (!text.trim()) return;
-    // Clear at once so the next task can be typed while this one saves. Put the text back if it fails.
-    const typed = text;
-    clear();
+    if (!text.trim() || sent.current) return;
+    // The text stays until the task is stored. A failed save leaves it ready to try again.
+    const mine = { text };
+    sent.current = mine;
+    setSaving(true);
     const saved = await attempt(() => s.tasks.create(me, space.space.id, draft));
-    if (!saved) return setText((now) => now || typed);
+    const here = sent.current === mine && !!input.current;
+    if (here) { sent.current = null; setSaving(false); }
+    if (!saved) {
+      // The box is gone or holds the next task, so hand the text back another way.
+      if (!here) toast(`“${draft.title}” was not added.`, { tone: 'error', stay: true, action: { label: 'Open it', run: () => { setSpace(space.space.id); edit({ kind: 'new', draft, spaceId: space.space.id }); } } });
+      return;
+    }
+    if (here) clear();
     const date = draft.recurrence ? previewDates(draft.recurrence, 1)[0] : draft.dueDate;
     if ((date ?? null) !== (defaults.dueDate ?? null)) toast(date ? `Added for ${relativeDay(date, today) === 'Today' ? 'today' : formatShort(date, today)}.` : 'Added to your inbox.');
   };
 
   return (
-    <form className="quick" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form className="quick" aria-busy={saving} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <div className="quick-line">
         <Icon name="plus" />
-        <input ref={input} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { clear(); input.current?.blur(); } }} placeholder={`Add a task ${where}`} aria-label={`Add a task ${where}`} aria-describedby={text ? hintId : undefined} maxLength={400} enterKeyHint="done" autoComplete="off" />
-        {text.trim() && <><button type="button" className="button quiet quick-details" aria-label="Add details" onClick={() => edit({ kind: 'new', draft, onSaved: clear })}><Icon name="settings" size={18} /><span>Details</span></button><button type="submit" className="button primary">Add</button></>}
+        <input ref={input} value={text} onChange={(e) => type(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && !sent.current) { clear(); input.current?.blur(); } }} placeholder={`Add a task ${where}`} aria-label={`Add a task ${where}`} aria-describedby={text ? hintId : undefined} maxLength={400} enterKeyHint="done" autoComplete="off" />
+        {text.trim() && <><button type="button" className="button quiet quick-details" aria-label="Add details" onClick={() => { if (!sent.current) edit({ kind: 'new', draft, onSaved: clear }); }}><Icon name="settings" size={18} /><span>Details</span></button><button type="submit" className="button primary">Add</button></>}
       </div>
       {text.trim() && (
         <div className="quick-read" id={hintId}>
