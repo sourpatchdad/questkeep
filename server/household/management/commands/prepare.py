@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand, CommandParser
 from django.db import connection, transaction
 from psycopg import sql
 
+from household import reminders
 from household.models import ServerState
 
 
@@ -25,6 +26,7 @@ def allow_app(role: str, password: str) -> None:
             sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}").format(who),
             sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(who),
             sql.SQL("REVOKE INSERT, UPDATE, DELETE ON django_migrations FROM {}").format(who),
+            sql.SQL("REVOKE UPDATE, DELETE, TRUNCATE ON household_ledgerentry FROM {}").format(who),
         ):
             cursor.execute(statement)
 
@@ -44,4 +46,6 @@ class Command(BaseCommand):
         call_command("migrate", interactive=False, verbosity=options["verbosity"])
         ServerState.objects.get_or_create(pk=1)
         allow_app(options["app_user"], password)
+        if moved := reminders.follow_clock_rules():
+            self.stdout.write(f"New clock rules moved {moved} waiting reminders. No date or time changed.")
         self.stdout.write("The database is ready.")

@@ -16,3 +16,6 @@ os.environ.setdefault("QUESTKEEP_DB_USER", "postgres")
 os.environ.setdefault("QUESTKEEP_DB_HOST", "127.0.0.1")
 
 from questkeep.settings import *  # noqa: E402, F403
+
+# Parts of the suite can run at the same time when each names its own database.
+DATABASES["default"]["TEST"] = {"NAME": f"test_questkeep{os.environ.get('QUESTKEEP_TEST_PART', '')}"}  # noqa: F405

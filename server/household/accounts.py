@@ -35,7 +35,7 @@ from rules.draft import one_line
 from rules.errors import Refused
 from rules.shapes import SettingsChange
 
-from . import limits
+from . import limits, reminders
 from .models import Link, Membership, Person, RepeatRequest, SecurityEvent, ServerState, SignIn, Space, Tries
 from .writing import changing
 
@@ -263,7 +263,10 @@ def recover(request: HttpRequest, token: str, password: str, device: str) -> Per
 
 
 def change_me(person: Person, name: str | None, zone: str | None, change: SettingsChange | None) -> Person:
-    with changing(person.pk, people=[person.pk]) as work:
+    # Reminders for all-day tasks follow the person, so changing either of these changes something in each of their spaces.
+    moves = zone is not None or (change is not None and "all_day_reminder_time" in change.model_fields_set)
+    spaces = Space.objects.visible_to(person.pk).values_list("pk", flat=True) if moves else ()
+    with changing(person.pk, spaces=spaces, people=[person.pk]) as work:
         me = work.people[person.pk]
         if name is not None:
             me.name = _name(name)
@@ -275,6 +278,8 @@ def change_me(person: Person, name: str | None, zone: str | None, change: Settin
                 raise Refused("invalid", "Enter a valid time.")
             me.settings = {**me.settings, **wanted}
         me.save(update_fields=["name", "timezone", "settings"])
+        if moves:
+            reminders.refresh(me.pk)
     return me
 
 

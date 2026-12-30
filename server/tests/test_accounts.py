@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from datetime import timedelta
@@ -24,6 +25,7 @@ from rules.contracts import RULES
 from rules.errors import Refused
 
 from .kit import device, person, send, space, together, until_someone_waits
+from .test_tasks import TASK_TABLE
 
 PASSWORD = "seven quiet herons"
 OTHER = "eight loud geese"
@@ -101,7 +103,7 @@ TABLE: dict[tuple[str, str], tuple[object, tuple[int, int, int, int]]] = {
 
 def test_every_endpoint_has_a_row() -> None:
     paths = api.get_openapi_schema(path_prefix="/")["paths"]
-    assert {(method.upper(), path) for path, methods in paths.items() for method in methods} == set(TABLE)
+    assert {(method.upper(), path) for path, methods in paths.items() for method in methods} == TABLE.keys() | TASK_TABLE.keys()
 
 
 @pytest.mark.django_db
@@ -127,19 +129,20 @@ def test_who_may_ask_for_what(endpoint: tuple[str, str], kind: str) -> None:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("endpoint", [e for e in TABLE if e[0] != "GET"], ids=lambda e: " ".join(e))
+@pytest.mark.parametrize("endpoint", [e for e in (*TABLE, *TASK_TABLE) if e[0] != "GET"], ids=lambda e: " ".join(e))
 def test_a_write_from_another_site_is_refused(endpoint: tuple[str, str]) -> None:
     method, path = endpoint
-    path = path.format(person_id=uuid4(), sign_in_id=uuid4())
+    path = re.sub(r"\{\w+\}", str(uuid4()), path)
+    body = TABLE[endpoint][0] if endpoint in TABLE else None
     browser = device(someone(admin=True), csrf=True)
-    assert send(browser, method, path, TABLE[endpoint][0]) == (
+    assert send(browser, method, path, body) == (
         403, {"code": "forbidden", "message": "This page is out of date. Reload it and try again. Nothing was saved."},
     )  # fmt: skip
     token = send(browser, "GET", "/session")[1]["csrf"]
     elsewhere = {"X-CSRFToken": token, "Origin": "https://elsewhere.example"}
-    assert send(browser, method, path, TABLE[endpoint][0], **elsewhere)[1]["code"] == "forbidden"
+    assert send(browser, method, path, body, **elsewhere)[1]["code"] == "forbidden"
     assert who_is(browser) == "robin"
-    status, answer = send(browser, method, path, TABLE[endpoint][0], **{"X-CSRFToken": token, "Origin": "http://localhost:8080"})
+    status, answer = send(browser, method, path, body, **{"X-CSRFToken": token, "Origin": "http://localhost:8080"})
     assert (status, "out of date" in str(answer)) != (403, True)
 
 

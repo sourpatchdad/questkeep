@@ -48,6 +48,25 @@ add before
 sql "INSERT INTO django_session (session_key, session_data, expire_date) VALUES ('made-up', '', now() + interval '60 days')"
 sql "INSERT INTO household_signin (id, session_id, person_id, device, created_at, last_seen_at) SELECT gen_random_uuid(), 'made-up', id, 'Phone', now(), now() FROM household_person"
 docker compose exec -T web python manage.py recovery_link before </dev/null >/dev/null
+# A repeating task, finished once by the app itself, so a restore has dates, a reminder, and coins to bring back.
+docker compose exec -T web python manage.py shell >/dev/null <<'PYTHON'
+from uuid import uuid4
+from household import tasks
+from household.models import Membership, Person, Space
+from rules.shapes import TaskDraft
+me = Person.objects.get(username="before")
+home = Space.objects.create(name="Mine", kind="personal", personal_for=me)
+Membership.objects.create(space=home, person=me, role="owner")
+day = {"kind": "calendar", "freq": "day", "interval": 1, "shortMonth": "last-day", "start": "2027-01-05", "end": {"type": "never"}}
+draft = TaskDraft.model_validate({"title": "Walk", "notes": "", "listId": None, "dueDate": "2027-01-05", "dueTime": None, "timezone": "UTC",
+    "reminder": {"type": "at-due"}, "priority": 0, "tags": [], "assigneeId": None, "effort": "medium", "subtasks": [], "recurrence": day})
+tasks.create(me.pk, home.pk, uuid4(), draft, tasks.Shown("2027-01-05", None))
+tasks.finish(me.pk, Space.objects.get().task_set.get().dates.get().pk, 1)
+PYTHON
+work() { sql "SELECT (SELECT string_agg(status || ' ' || due_date, ', ' ORDER BY position) FROM household_occurrence), (SELECT count(*) FROM household_reminder), (SELECT sum(coins) FROM household_ledgerentry)"; }
+agrees() { docker compose exec -T web python manage.py check_records </dev/null || true; }
+done_so_far=$(work)
+same "a task was finished and paid" "$(echo "$done_so_far" | cut -c1-15)$(echo "$done_so_far" | grep -o '|1|10$')" "done 2027-01-05|1|10"
 ways_in() { sql "SELECT (SELECT count(*) FROM django_session), (SELECT count(*) FROM household_signin), (SELECT count(*) FROM household_link)"; }
 same "someone is signed in and has a link" "$(ways_in)" "1|1|1"
 epoch=$(sql "SELECT epoch FROM household_serverstate")
@@ -155,6 +174,8 @@ prune
 restore "$saved"
 ready
 same "a restore brings back the day of the backup" "$(names)" "before"
+same "tasks and coins come back" "$(work)" "$done_so_far"
+same "everything restored agrees" "$(agrees)" "Everything stored agrees."
 same "a restore ends every session and link" "$(ways_in)" "0|0|0"
 differ "devices notice the restore" "$(sql "SELECT epoch FROM household_serverstate")" "$epoch"
 old=$(sql "SELECT datname FROM pg_database WHERE datname LIKE 'questkeep_before_%'")
@@ -201,6 +222,7 @@ same "a new machine starts empty" "$(names)" "nobody"
 restore "$saved"
 ready
 same "a new machine with only the database backup" "$(names)" "before"
+same "tasks and coins are on it" "$(work) $(agrees)" "$done_so_far Everything stored agrees."
 same "nobody is signed in on it" "$(ways_in)" "0|0|0"
 same "the app still cannot change tables" "$(sql "SELECT has_schema_privilege('questkeep_app', 'public', 'CREATE')")" "f"
 echo "Every recovery worked."

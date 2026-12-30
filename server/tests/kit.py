@@ -10,7 +10,9 @@ from uuid import UUID, uuid4
 from django.db import connection, connections
 from django.test import Client
 
-from household.models import Membership, Person, SignIn, Space
+from household import clock
+from household.models import Membership, Person, ServerState, SignIn, Space
+from household.writing import Asked
 
 
 def person(username: str = "") -> Person:
@@ -27,6 +29,16 @@ def space(*members: tuple[Person, str], kind: str = "household", personal_for: P
 
 def missing() -> UUID:
     return uuid4()
+
+
+def asked(key: str | None = None) -> Asked:
+    """How a request made just now, by an app that has the current data, names itself."""
+    return Asked(str(uuid4()) if key is None else key, ServerState.objects.get_or_create(pk=1)[0].epoch, clock.to_ms(clock.now()))
+
+
+def headers(key: str | None = None) -> dict[str, str]:
+    a = asked(key)
+    return {"Idempotency-Key": a.key, "Questkeep-Epoch": str(a.epoch), "Questkeep-First-Sent": str(a.first_sent)}
 
 
 def until_someone_waits() -> None:

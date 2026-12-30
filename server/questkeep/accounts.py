@@ -10,8 +10,8 @@ from django.middleware.csrf import get_token
 from ninja import Router
 from pydantic import Field
 
-from household import accounts
-from household.models import Person
+from household import accounts, clock
+from household.models import Person, ServerState
 from rules.shapes import SettingsChange, Shape, Text
 
 router = Router()
@@ -40,6 +40,8 @@ class Me(Shape):
 class SessionAnswer(Shape):
     me: Me | None
     csrf: str
+    epoch: str = Field(description="Which data this is. Every change sends it back, and a restore makes a new one.")
+    now: int = Field(description="The server's time. Every change says when it was first sent, by this clock.")
 
 
 class SignInForm(Shape):
@@ -111,7 +113,8 @@ def _me(p: Person) -> Me:
 
 
 def _session(request: HttpRequest, person: Person | None) -> SessionAnswer:
-    return SessionAnswer(me=_me(person) if person else None, csrf=get_token(request))
+    epoch = str(ServerState.objects.get().epoch)
+    return SessionAnswer(me=_me(person) if person else None, csrf=get_token(request), epoch=epoch, now=clock.to_ms(clock.now()))
 
 
 def _given(form: Shape, field: str) -> Any:

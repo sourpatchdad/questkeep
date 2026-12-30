@@ -10,7 +10,7 @@ from household.models import Membership, Person, RepeatRequest, Space
 from household.writing import changing, once
 from rules.errors import Refused
 
-from .kit import missing, person, space, together, until_someone_waits
+from .kit import asked, missing, person, space, together, until_someone_waits
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -127,7 +127,7 @@ def test_someone_who_left_gets_no_old_answer() -> None:
     home = space((owner, "owner"), (leaver, "member"))
 
     def ask() -> str:
-        return once(leaver.pk, "k", {}, lambda: "what the space said", spaces=[home.pk])
+        return once(leaver.pk, asked("k"), {}, lambda: "what the space said", space=lambda: home.pk)
 
     assert ask() == ask()
     Membership.objects.filter(person=leaver).delete()
@@ -203,7 +203,7 @@ def _new_space(who: Person, key: str, name: str = "Garden club") -> str:
         Membership.objects.create(space=made, person=who, role="owner")
         return str(made.pk)
 
-    return once(who.pk, key, {"name": name}, work)
+    return once(who.pk, asked(key), {"name": name}, work)
 
 
 def test_the_same_request_sent_twice_at_once_acts_once() -> None:
@@ -232,7 +232,7 @@ def test_a_request_that_failed_can_be_sent_again() -> None:
         raise Refused("invalid", "Not like that.")
 
     with pytest.raises(Refused):
-        once(a.pk, "k", {"name": "Garden club"}, fail)
+        once(a.pk, asked("k"), {"name": "Garden club"}, fail)
     assert (Space.objects.count(), RepeatRequest.objects.count()) == (0, 0)
     assert _new_space(a, "k")
 
@@ -240,7 +240,7 @@ def test_a_request_that_failed_can_be_sent_again() -> None:
 def test_an_empty_answer_is_still_an_answer() -> None:
     a, calls = person(), []
     for _ in range(3):
-        assert once(a.pk, "k", {}, lambda: calls.append(1)) is None
+        assert once(a.pk, asked("k"), {}, lambda: calls.append(1)) is None
     assert calls == [1]
 
 
@@ -255,7 +255,7 @@ def test_two_different_requests_from_one_person_cannot_deadlock() -> None:
             with changing(a.pk, spaces=[home.pk], people=[a.pk]):
                 pass
 
-        once(a.pk, key, {}, work)
+        once(a.pk, asked(key), {}, work)
 
     for i in range(ROUNDS):
         assert together(lambda k=f"a{i}": pay(k), lambda k=f"b{i}": pay(k)) == [None, None]

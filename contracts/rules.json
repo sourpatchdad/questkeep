@@ -1,5 +1,5 @@
 {
-  "errors": {"invalid":422,"wrong-slot":422,"signed-out":401,"forbidden":403,"not-owned":403,"level-too-low":403,"insufficient-coins":403,"not-found":404,"conflict":409,"stale":409,"already-owned":409,"update-needed":426,"slow-down":429,"server-error":500},
+  "errors": {"invalid":422,"wrong-slot":422,"signed-out":401,"forbidden":403,"not-owned":403,"level-too-low":403,"insufficient-coins":403,"not-found":404,"conflict":409,"stale":409,"already-owned":409,"restored":409,"too-old":409,"update-needed":426,"slow-down":429,"server-error":500},
   "limits": {"title":300,"notes":10000,"steps":200,"step":500,"tags":12,"tag":60},
   "settings": {"theme":"system","game":true,"reduceMotion":false,"allDayReminderTime":"09:00","browserNotifications":false},
   "rewards": {"small":{"coins":5,"xp":5},"medium":{"coins":10,"xp":10},"large":{"coins":20,"xp":20}},

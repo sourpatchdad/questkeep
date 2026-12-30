@@ -9,6 +9,7 @@ import json
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -18,8 +19,13 @@ from django.db.models import F
 from rules.errors import Refused
 from rules.permissions import RANK, Role
 
-from .models import Membership, Person, RepeatRequest, Space
+from . import clock
+from .models import Membership, Person, RepeatRequest, ServerState, Space
 
+# Answers are kept for longer than this, so none is gone while its request is still accepted.
+ACCEPT_FOR = timedelta(hours=24)
+# A phone works out the server's time from its last answer, so it can be a little ahead.
+AHEAD = timedelta(minutes=5)
 NO_SPACE = "That space no longer exists."
 
 
@@ -79,24 +85,49 @@ def changing(actor: UUID, *, spaces: Iterable[UUID] = (), people: Iterable[UUID]
         Person.objects.filter(pk__in=whose).update(rev=F("rev") + 1)
 
 
-def once(actor: UUID, key: str, request: object, work: Callable[[], Any], *, spaces: Iterable[UUID] = ()) -> Any:
+@dataclass(frozen=True)
+class Asked:
+    """How a request says which one it is. The app picks these when a person presses, and sends the same ones again."""
+
+    key: str
+    epoch: UUID
+    first_sent: int
+
+
+def _still_welcome(asked: Asked) -> None:
+    """A request from before a restore, or older than the answers kept here, could do again what was already done."""
+    if ServerState.objects.get().epoch != asked.epoch:
+        raise Refused("restored", "This server was restored from a backup. Look at what is here now before you make this change again.")
+    age = clock.now() - clock.from_ms(asked.first_sent)
+    if age > ACCEPT_FOR:
+        raise Refused("too-old", "This change waited too long to be sent. Look at what is here now before you make it again.")
+    if age < -AHEAD:
+        raise Refused("invalid", "That request could not be read.")
+
+
+def once(actor: UUID, asked: Asked, request: object, work: Callable[[], Any], *, space: Callable[[], UUID] | None = None) -> Any:
     """Do something at most once per key, however often a phone sends it.
 
     The answer is saved in the same transaction as the work. A second copy that
     arrives early waits for the first. If the first failed, nothing was saved and
-    the second does the work. Name the spaces the request is about: someone who
-    has left one gets no old answer from it.
+    the second does the work. `space` finds the space the request is about: someone
+    who has left it gets no old answer from it. It is looked up once and kept, so a
+    repeat still gets its answer after the date it was about is gone.
     """
+    key = asked.key
     if not 1 <= len(key) <= RepeatRequest.KEY_LENGTH:
         raise Refused("invalid", "That request could not be read.")
     fingerprint = hashlib.sha256(json.dumps(request, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     with transaction.atomic():
         RepeatRequest.objects.bulk_create([RepeatRequest(person_id=actor, key=key, fingerprint=fingerprint)], ignore_conflicts=True)
         row = RepeatRequest.objects.select_for_update().get(person_id=actor, key=key)
-        _may_enter(actor, set(spaces))
+        if row.answer is None and space:
+            row.space_id = space()
+        _may_enter(actor, {row.space_id} if row.space_id else set())
+        _still_welcome(asked)
         if row.fingerprint != fingerprint:
             raise Refused("conflict", "That request was already used for something else.")
         if row.answer is None:
             row.answer = {"value": work()}
-            row.save(update_fields=["answer"])
+            row.save(update_fields=["answer", "space"])
         return row.answer["value"]

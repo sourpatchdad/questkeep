@@ -65,11 +65,13 @@ uv run mypy
 uv run pytest
 ```
 
-`QUESTKEEP_DB_PORT` points the tests at another port.
+`QUESTKEEP_DB_PORT` points the tests at another port. Parts of the suite can run at the same time when each has its own `QUESTKEEP_TEST_PART`, such as `_a`. `QUESTKEEP_ROUNDS=200` runs the two-at-once tests as often as CI does.
+
+`manage.py check_records` reads the whole database and lists anything that does not agree with [What must always be true](../docs/INVARIANTS.md). It changes nothing.
 
 ```
 rules/       Dates, repeats, permissions, and checks as plain functions. No Django, no database
-household/   Tables, accounts, and writing.py, which every change to a space goes through
+household/   Tables, accounts, tasks, reminders, coins, and writing.py, which every change to a space goes through
 questkeep/   Settings, the API, and health
 tests/       Run against a real PostgreSQL, because the locks and constraints are the point
 ```
@@ -77,6 +79,6 @@ tests/       Run against a real PostgreSQL, because the locks and constraints ar
 - Every read starts from `Space.objects.visible_to(person)`. Every write goes through `changing()`, which locks, checks that the person is active and in every space named, and saves all of it or none.
 - A request that would act twice goes through `once()` with the key the app sent and the spaces it is about.
 - Refuse with `Refused(code, message)`. The message is for the person using the app.
-- An endpoint needs someone signed in unless it says `auth=None`. `request.auth` is their `SignIn`. Add a row for every kind of person to the table in `tests/test_accounts.py`, or the tests fail.
+- An endpoint needs someone signed in unless it says `auth=None`. `request.auth` is their `SignIn`. Add a row for every kind of person to the table in `tests/test_accounts.py` or `tests/test_tasks.py`, or the tests fail.
 - Never log what someone typed.
 - After a change to the models: `uv run python manage.py makemigrations --settings=tests.settings`. After a change to the API: `uv run python manage.py contract --settings=tests.settings`.
