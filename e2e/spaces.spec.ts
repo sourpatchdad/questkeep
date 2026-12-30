@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { demo, finish, go, own, space, toast } from './helpers.ts';
+import { demo, finish, go, own, saved, space, toast } from './helpers.ts';
 
 test('switching spaces shows only what belongs there', async ({ page }) => {
   await demo(page);
@@ -55,9 +55,7 @@ test('create a space, change its rules, and leave no trace in the personal one',
 test('back up, start over, restore, and reset the demo', async ({ page }) => {
   await demo(page);
   await go(page, 'settings/data');
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup' }).click()]);
-  let saved = '';
-  for await (const part of await file.createReadStream()) saved += part;
+  const text = await saved(page, () => page.getByRole('button', { name: 'Download backup' }).click());
   await page.getByRole('button', { name: 'Start your own' }).click();
   await page.getByRole('button', { name: 'Erase and start' }).click();
   await expect(page.getByRole('heading', { name: 'Create your character' })).toBeVisible();
@@ -65,7 +63,9 @@ test('back up, start over, restore, and reset the demo', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   await expect(page.getByText('Book a dental cleaning')).toHaveCount(0);
   await go(page, 'settings/data');
-  await page.getByLabel('Backup file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(saved) });
+  await page.getByLabel('Backup file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  await page.getByRole('button', { name: 'Replace my data' }).click();
+  await toast(page, 'Backup restored.');
   await go(page, 'today');
   await finish(page, 'Book a dental cleaning').check();
   await go(page, 'settings/data');
@@ -78,7 +78,8 @@ test('a bad backup file is refused and nothing changes', async ({ page }) => {
   await own(page);
   await go(page, 'settings/data');
   await page.getByLabel('Backup file').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"not":"a backup"}') });
-  await expect(page.locator('.toast-error')).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+  await page.keyboard.press('Escape');
   await go(page, 'today');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
 });

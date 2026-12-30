@@ -1,14 +1,22 @@
+import { availableParallelism } from 'node:os';
 import { defineConfig } from '@playwright/test';
 import { PATH, PORT } from './e2e/one-browser.ts';
 
-/** Browser tests run against the production build. Workers run side by side but share one headless browser. */
+/**
+ * Browser tests run against the production build. Workers run side by side but
+ * share one headless browser. E2E_WORKERS sets how many. By default it is half
+ * the processors, from two to eight.
+ */
+const workers = Number(process.env.E2E_WORKERS) || Math.min(8, Math.max(2, Math.floor(availableParallelism() / 2)));
+
 export default defineConfig({
   testDir: 'e2e',
   testIgnore: 'screenshots.spec.ts',
   outputDir: 'test-results',
   globalSetup: './e2e/one-browser.ts',
   fullyParallel: true,
-  workers: 8,
+  workers,
+  forbidOnly: !!process.env.CI,
   timeout: 25_000,
   expect: { timeout: 4_000 },
   reporter: [['list']],

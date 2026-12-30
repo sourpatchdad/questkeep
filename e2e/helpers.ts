@@ -27,6 +27,14 @@ export async function own(page: Page): Promise<string[]> {
   return problems;
 }
 
+/** What the page saves to the downloads folder when `click` runs. */
+export async function saved(page: Page, click: () => Promise<void>): Promise<string> {
+  const [file] = await Promise.all([page.waitForEvent('download'), click()]);
+  let text = '';
+  for await (const part of await file.createReadStream()) text += part;
+  return text;
+}
+
 export const go = async (page: Page, path: string) => { await page.evaluate((h) => { location.hash = h; }, `#/${path}`); };
 export const quick = (page: Page) => page.getByRole('textbox', { name: /^Add a task/ });
 export const add = async (page: Page, text: string) => { await quick(page).fill(text); await quick(page).press('Enter'); await expect(quick(page)).toHaveValue(''); };
