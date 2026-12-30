@@ -201,6 +201,7 @@ def test_no_migration_is_missing() -> None:
         ({"QUESTKEEP_PUBLIC_URL": "https://me:pw@questkeep.example"}, "must look like"),
         ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example:x"}, "must look like"),
         ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example:8443/"}, None),
+        ({"QUESTKEEP_TRUSTED_PROXIES": "my-proxy"}, "QUESTKEEP_TRUSTED_PROXIES must list"),
         ({"QUESTKEEP_SECRET_KEY_FILE": "nowhere"}, "QUESTKEEP_SECRET_KEY_FILE must name"),
         ({"QUESTKEEP_PUBLIC_URL": "https://questkeep.example"}, None),
     ],
@@ -222,7 +223,8 @@ def test_django_finds_nothing_unsafe_in_the_settings_for_a_real_address() -> Non
 
 
 def test_a_wrong_host_name_is_refused_quietly(caplog: pytest.LogCaptureFixture) -> None:
-    assert ask.get("/api/version", headers={"host": "elsewhere.example"}).status_code == 400
+    answer = ask.get("/api/version", headers={"host": "elsewhere.example"})
+    assert (answer.status_code, answer.json()["code"]) == (422, "invalid")
     assert "elsewhere" not in caplog.text
 
 
@@ -285,3 +287,24 @@ def test_a_saved_signing_key_goes_back_whole_or_not_at_all(tmp_path: Path) -> No
     assert put_back(saved + "\n") == 0
     assert (tmp_path / "web" / "secret-key").read_text() == (tmp_path / "migrate" / "secret-key").read_text() == saved
     assert (tmp_path / "web" / "app-password").read_text() != saved
+
+
+def test_a_broken_request_leaves_its_kind_in_the_log_and_not_its_content(caplog: pytest.LogCaptureFixture) -> None:
+    """gunicorn itself writes these, before the app sees the request. Its own messages repeat what was sent."""
+    import runpy
+
+    log = logging.getLogger("gunicorn.error")
+    before = list(log.filters)
+    runpy.run_path(str(Path(__file__).parents[1] / "gunicorn.conf.py"))
+    try:
+        raise ValueError("Invalid HTTP request line: 'marsh lantern 42'")
+    except ValueError as e:
+        log.warning(f"Invalid request from ip=2001:db8::1: {e}")
+        log.exception("Error handling request %s %s", "GET", "/marsh lantern 42")
+        log.warning("Something else entirely")
+    finally:
+        log.filters = before
+    assert "marsh lantern" not in caplog.text
+    assert "Invalid request from ip=2001:db8::1: ValueError" in caplog.text
+    assert "Error handling request: ValueError at test_server.py:" in caplog.text
+    assert "Something else entirely" in caplog.text

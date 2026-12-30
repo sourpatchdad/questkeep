@@ -110,6 +110,16 @@ class Step(Shape):
     title: Text
 
 
+class SettingsChange(Shape):
+    """Only what is sent changes. Leaving something out is not the same as sending null, which is refused."""
+
+    theme: Literal["system", "light", "dark"] = "system"
+    game: bool = True
+    reduce_motion: bool = False
+    all_day_reminder_time: Text = ""
+    browser_notifications: bool = False
+
+
 class TaskDraft(Shape):
     """What a person fills in. A one-off task and a repeating one share this shape."""
 

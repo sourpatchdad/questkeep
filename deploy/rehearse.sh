@@ -44,6 +44,12 @@ sed -n 's/^# public key: //p' "$kept/key.txt" >"$kept/backups/recipients.txt"
 restore() { age -d -i "$kept/key.txt" "$1" | sh ./restore.sh; }
 
 add before
+# Signed in on the day of the backup, with a link still open.
+sql "INSERT INTO django_session (session_key, session_data, expire_date) VALUES ('made-up', '', now() + interval '60 days')"
+sql "INSERT INTO household_signin (id, session_id, person_id, device, created_at, last_seen_at) SELECT gen_random_uuid(), 'made-up', id, 'Phone', now(), now() FROM household_person"
+docker compose exec -T web python manage.py recovery_link before </dev/null >/dev/null
+ways_in() { sql "SELECT (SELECT count(*) FROM django_session), (SELECT count(*) FROM household_signin), (SELECT count(*) FROM household_link)"; }
+same "someone is signed in and has a link" "$(ways_in)" "1|1|1"
 epoch=$(sql "SELECT epoch FROM household_serverstate")
 first_key=$(secret web secret-key) first_app=$(secret web app-password) first_owner=$(secret postgres owner-password)
 saved=$(bash ./nightly-backup.sh "$kept/backups")
@@ -149,6 +155,7 @@ prune
 restore "$saved"
 ready
 same "a restore brings back the day of the backup" "$(names)" "before"
+same "a restore ends every session and link" "$(ways_in)" "0|0|0"
 differ "devices notice the restore" "$(sql "SELECT epoch FROM household_serverstate")" "$epoch"
 old=$(sql "SELECT datname FROM pg_database WHERE datname LIKE 'questkeep_before_%'")
 same "the data from before the restore is kept" "$(docker compose exec -T postgres psql -U questkeep -d "$old" -qAtc "SELECT count(*) FROM household_person" </dev/null)" "2"
@@ -194,5 +201,6 @@ same "a new machine starts empty" "$(names)" "nobody"
 restore "$saved"
 ready
 same "a new machine with only the database backup" "$(names)" "before"
+same "nobody is signed in on it" "$(ways_in)" "0|0|0"
 same "the app still cannot change tables" "$(sql "SELECT has_schema_privilege('questkeep_app', 'public', 'CREATE')")" "f"
 echo "Every recovery worked."

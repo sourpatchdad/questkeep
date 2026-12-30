@@ -1,6 +1,6 @@
 # The household server
 
-This is the start of the server described in [Household alpha](../docs/HOUSEHOLD-ALPHA.md). It has the date and permission rules, the first tables, safe writes, and a way to run it. It has no accounts, no tasks, and no app yet. Do not put it where other people can reach it.
+This is the start of the server described in [Household alpha](../docs/HOUSEHOLD-ALPHA.md). It has accounts, the date and permission rules, safe writes, and a way to run it. It has no tasks and no app yet, so there is nothing to use it for. Do not put it where other people can reach it.
 
 ## Run it
 
@@ -12,6 +12,18 @@ docker compose up -d --build --wait
 ```
 
 Open http://localhost:8080. The page says the server is running. The first start makes the passwords and prepares the database.
+
+There is no open setup page. The first person to look after the server gets a link from the command line, and invites everyone else from the app once it has pages for that:
+
+```
+docker compose exec web python manage.py invite --admin
+```
+
+If nobody who looks after the server can sign in, this makes a link to choose a new password. It works once, for an hour:
+
+```
+docker compose exec web python manage.py recovery_link their-username
+```
 
 ```
 docker compose logs
@@ -25,6 +37,7 @@ docker compose down
 | `QUESTKEEP_PUBLIC_URL` | `http://localhost:8080` | The one address people open. Anything but localhost must use `https` |
 | `QUESTKEEP_BIND` | `127.0.0.1` | The address on this machine that accepts connections |
 | `QUESTKEEP_PORT` | `8080` | The port on this machine. If you change it for local use, change the public address to match |
+| `QUESTKEEP_TRUSTED_PROXIES` | None | The address of your proxy, such as `172.18.0.5`. Give the proxy a fixed address and name only that one. A whole Docker network includes its gateway, and then anyone who reaches the server past the proxy can claim any address. Sign-in slows down after many wrong tries from one address. Without this, everyone behind the proxy counts as one address |
 | `QUESTKEEP_VERSION` | `local` | The image tag |
 
 Put them in `deploy/.env`, one `NAME=value` per line. Compose and the scripts read it wherever they are started from, and Git ignores it. None of these is a secret, and no secret belongs in that file. Put anything else that belongs to one machine in `deploy/compose.override.yml`, which Git ignores and Compose reads by itself. The server speaks plain HTTP and expects a proxy in front of it for HTTPS.
@@ -56,7 +69,7 @@ uv run pytest
 
 ```
 rules/       Dates, repeats, permissions, and checks as plain functions. No Django, no database
-household/   Tables, and writing.py, which every change goes through
+household/   Tables, accounts, and writing.py, which every change to a space goes through
 questkeep/   Settings, the API, and health
 tests/       Run against a real PostgreSQL, because the locks and constraints are the point
 ```
@@ -64,5 +77,6 @@ tests/       Run against a real PostgreSQL, because the locks and constraints ar
 - Every read starts from `Space.objects.visible_to(person)`. Every write goes through `changing()`, which locks, checks that the person is active and in every space named, and saves all of it or none.
 - A request that would act twice goes through `once()` with the key the app sent and the spaces it is about.
 - Refuse with `Refused(code, message)`. The message is for the person using the app.
+- An endpoint needs someone signed in unless it says `auth=None`. `request.auth` is their `SignIn`. Add a row for every kind of person to the table in `tests/test_accounts.py`, or the tests fail.
 - Never log what someone typed.
 - After a change to the models: `uv run python manage.py makemigrations --settings=tests.settings`. After a change to the API: `uv run python manage.py contract --settings=tests.settings`.

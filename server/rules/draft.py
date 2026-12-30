@@ -21,6 +21,11 @@ def _length(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
+def one_line(text: str) -> str:
+    """No space at either end, and never more than one between words."""
+    return _RUN.sub(" ", text.strip(SPACE))
+
+
 def _tag(text: str) -> str:
     return _RUN.sub("-", text.strip(SPACE).lower().removeprefix("#"))
 
@@ -30,7 +35,7 @@ def _bad(message: str) -> NoReturn:
 
 
 def check_draft(d: TaskDraft) -> TaskDraft:
-    title = _RUN.sub(" ", d.title.strip(SPACE))
+    title = one_line(d.title)
     if not title:
         _bad("Give the task a name.")
     if _length(title) > LIMITS["title"]:

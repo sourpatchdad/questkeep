@@ -4,6 +4,7 @@ server/README.md lists every setting.
 """
 
 import os
+from ipaddress import ip_network
 from pathlib import Path
 from urllib.parse import SplitResult, urlsplit
 
@@ -44,17 +45,26 @@ def _public(url: str) -> SplitResult:
 PUBLIC_URL = os.environ.get("QUESTKEEP_PUBLIC_URL", "http://localhost:8080").rstrip("/")
 _at = _public(PUBLIC_URL)
 
+# Whose word to take for where a request came from. Without it, everyone behind a proxy counts as one address.
+try:
+    TRUSTED_PROXIES = [ip_network(at) for at in os.environ.get("QUESTKEEP_TRUSTED_PROXIES", "").replace(",", " ").split()]
+except ValueError as e:
+    raise ImproperlyConfigured(f"QUESTKEEP_TRUSTED_PROXIES must list addresses or networks, such as 172.18.0.5. {e}") from None
+
 DEBUG = False
 SECRET_KEY = _secret("QUESTKEEP_SECRET_KEY")
 # The container asks itself for its own health by address.
 ALLOWED_HOSTS = [_at.hostname, "localhost", "127.0.0.1"]
 CSRF_TRUSTED_ORIGINS = [PUBLIC_URL]
 
-INSTALLED_APPS = ["django.contrib.auth", "django.contrib.contenttypes", "household"]
+INSTALLED_APPS = ["django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions", "household"]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "questkeep.guard.keep_nothing",
+    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    "django.middleware.csrf.CsrfViewMiddleware",
+    "questkeep.guard.CheckEveryWrite",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 ROOT_URLCONF = "questkeep.urls"
@@ -95,12 +105,15 @@ SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = SECURE
 SESSION_COOKIE_NAME = "__Host-questkeep" if SECURE else "questkeep"
 CSRF_COOKIE_NAME = "__Host-questkeep-csrf" if SECURE else "questkeep-csrf"
 SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_AGE = 60 * 24 * 60 * 60  # From the last use. See `current` in household/accounts.py.
+CSRF_FAILURE_VIEW = "questkeep.urls.forged"
 SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
-# Sending people to HTTPS, and telling browsers to insist on it, is the proxy's job.
-SILENCED_SYSTEM_CHECKS = ["security.W004", "security.W008"]
+# Sending people to HTTPS, and telling browsers to insist on it, is the proxy's job. W003 looks for Django's own forgery
+# check by name. `CheckEveryWrite` is that check without a way around it.
+SILENCED_SYSTEM_CHECKS = ["security.W003", "security.W004", "security.W008"]
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 
 # Request lines never carry names or task text, and errors name only where they happened.

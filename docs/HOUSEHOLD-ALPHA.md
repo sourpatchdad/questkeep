@@ -83,8 +83,8 @@ Ids are UUIDs, made by the server except where a call says the client picks one.
 | Table | Main columns | Rules the database holds |
 | --- | --- | --- |
 | `person` | username, password hash, display name, time zone, settings, `is_admin`, `is_active`, `rev` | Username unique, ignoring case. No email column |
-| `session` | person, device label, created, last seen, expires | Django's session table plus one row per session that a person can see and end |
-| `access_token` | kind (invitation or recovery), hash, person or none, space or none, made by, expires, used at | Only a SHA-256 hash of the random 256-bit token is stored |
+| `sign_in` | person, device label, created, last seen | One row per session in Django's own table. It goes when the session goes |
+| `link` | kind (join or recover), hash, person or none, makes an admin, made by, expires | Only a SHA-256 hash of the random 256-bit token is stored. Using or cancelling a link deletes it. A person has at most one to recover with |
 | `space` | name, kind (personal, household, team, group), `plain`, `personal_for`, `rev`, deleted | `personal_for` is unique, and set exactly when the kind is personal |
 | `membership` | space, person, role, share character, share level | One per person and space. One owner per space, by a partial unique index |
 | `space_invitation` | space, person, invited by, expires | One waiting invitation per person and space |
@@ -136,15 +136,15 @@ If the person was erased, their ledger went with them. The date reopens and retu
 | --- | --- |
 | `push_device` | One browser's push address and keys, its person and session, a label, whether task names may be shown, last success, failures |
 | `push_send` | One reminder event for one device: state, tries, next try, lease. Unique by reminder, moment, and device |
-| `repeat_request` | The answer already given for a request id, kept 24 hours |
+| `repeat_request` | The answer already given for a request id, kept 48 hours |
 | `security_event` | Sign-ins, failures, recovery links, role changes, removals. Never task names, notes, tokens, or passwords. Kept 180 days |
-| `throttle` | Counters for sign-in and token attempts |
+| `tries` | Failed tries for each username and address, as hashes |
 | `import_run` | Who imported which file (by hash), when, and how many of each record |
 | `server_state` | One row: a random `epoch`, the schema version, the version of the clock rules, and the worker's last heartbeat |
 
 ### Locking
 
-Each write runs in one transaction, in this order. A write that carries an `Idempotency-Key` saves the key first, so a second copy waits there.
+Each write runs in one transaction, in this order. A write that carries a request id saves the id first, so a second copy waits there.
 
 1. Lock every space it affects, lowest id first.
 2. Lock the person whose coins or character changes. They are the caller or a member of a locked space. [Taking back a reward](#taking-back-a-reward) is the one exception.
@@ -187,12 +187,14 @@ Errors use the codes the services already throw, plus a few that only a server c
 
 A phone can lose its connection after the server has saved and before the answer arrives. Each write is therefore safe to send twice:
 
-- Adding a task carries an id the client picks once per press of Add.
+- Every change to tasks, spaces, characters, and belongings carries a request id, which the app picks once per press. The server saves its answer in the same transaction as the change, and gives that answer again to a second copy.
+- Adding a task also carries the task's own id, picked by the app, so the app can look for it later.
 - Finish, skip, and edits carry the version the person saw.
-- Purchases carry a request id, as now.
-- Everything else that would act twice (duplicate, new space, invitation) carries an `Idempotency-Key`, and the first answer is returned again.
+- Each request also carries the `epoch` the app loaded, and the server's own time when it was first sent. Inside the transaction, the server refuses one from before a restore, one first sent more than 24 hours ago, or one stamped more than a few minutes in the future. Answers are kept twice that long, so none is gone while its request is still accepted.
+- A link to join or recover carries none, because returning it again would mean storing it. If the answer is lost, nobody has the link. The admin makes another, and the lost one expires.
+- Changing a password carries none either. If the answer is lost, the device may be signed out. The person signs in with the new password, or with the old one if the change was not saved.
 
-The client retries once with the same ids. After that it says the change was not saved and keeps the text.
+What the app does when no answer comes is under [When a save gets no answer](#when-a-save-gets-no-answer).
 
 Two calls change because the browser version did not need this. Checking a step sends `done: true` or `false` instead of flipping it. Moving a date sends the version it was moved from.
 
@@ -200,11 +202,11 @@ Two calls change because the browser version did not need this. Checking a step 
 
 | Call | Body | Answer |
 | --- | --- | --- |
-| `GET /api/session` | | The signed-in person or `null`, server name, CSRF token |
+| `GET /api/session` | | The signed-in person or `null`, CSRF token |
 | `POST /api/session` | username, password, device label | Signs in. The same message and timing for a wrong name and a wrong password |
 | `DELETE /api/session` | | Signs out and removes this device's push address |
-| `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}` | | See and end sessions |
-| `PUT /api/me/password` | current, new | Ends every other session |
+| `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}` | | See and end sessions, and see when a link was used to choose a new password |
+| `PUT /api/me/password` | current, new | Ends every other session, and cancels an open recovery link |
 | `POST /api/join` | token, username, name, password, zone | Uses an invitation to make an account |
 | `POST /api/recover` | token, new password | Ends every session, then signs in |
 | `PATCH /api/me` | name, zone, settings | |
@@ -217,10 +219,10 @@ For people with `is_admin` only.
 
 | Call | Notes |
 | --- | --- |
-| `GET /api/admin/people` | Username, name, active, last sign-in day. No spaces, tasks, or balances |
+| `GET /api/admin/people` | Username, name, active, admin, last sign-in day. No spaces, tasks, or balances |
 | `POST /api/admin/invitations` | Returns a link once. Works once, for 7 days |
 | `POST /api/admin/people/{id}/recovery` | Returns a link once. Works once, for 1 hour. A new one cancels the last |
-| `PATCH /api/admin/people/{id}` | Deactivate, reactivate, or make an admin. The last admin cannot be removed |
+| `PATCH /api/admin/people/{id}` | Deactivate, reactivate, or make an admin. The last admin cannot be removed. The links that a former admin made stop working |
 
 ### Reading
 
@@ -353,7 +355,7 @@ A personal space has one member, its owner. Nobody can be invited to it, and it 
 
 A server admin has no special rights inside a space. They are a member there or they are not.
 
-What this cannot promise: whoever runs the machine can read the database and its backups. An admin can also make a recovery link and use it themselves. That ends the person's sessions and stops their old password, and the account page keeps the date of each reset, so it cannot happen without a trace. The app says this once when a person joins, and keeps it on the account page:
+What this cannot promise: whoever runs the machine can read the database and its backups. An admin can also make a recovery link and use it themselves. That ends the person's sessions and stops their old password, and the account page shows the date of each reset for 180 days, so it cannot happen without a trace. The app says this once when a person joins, and keeps it on the account page:
 
 > Other people here cannot open your private lists. Questkeep runs on a computer that someone you know looks after. Like the owner of any computer, they could reach what is stored on it, including backups. If they reset your password, you will see the date here.
 
@@ -363,12 +365,12 @@ It is a plain fact beside the other account facts, not a warning. A child or a c
 
 - Django sessions in a cookie named with the `__Host-` prefix: secure, HTTP-only, `SameSite=Lax`. A session lasts 60 days from last use.
 - Passwords use Argon2, take at least 10 characters, and are checked against Django's list of common ones.
-- Sign-in slows down after 5 failures for one username, and after 20 from one address, for 15 minutes. It slows and never locks for good, so nobody can lock someone else out for long.
+- Sign-in slows down after 5 failures for one username from one address, 20 from one address, or 50 for one username from everywhere. Each count ends 15 minutes after its first failure, and tries while waiting do not count. A guesser at another address therefore does not keep the person out, unless they guess from many addresses. One at the same address can, for as long as they go on. Devices that are signed in keep working, and a recovery link ends the wait. The address comes from the proxy only when the proxy is listed as trusted.
 - Links for joining and recovery carry the token after `#`, which browsers do not send to servers. It stays out of proxy and server logs.
 
 To recover, the person asks an admin. The admin makes a link and passes it on in person or by message. The person opens it, picks a password, and every old session ends.
 
-If the only admin is locked out, someone with access to the machine runs `questkeep recovery-link <username>`. The first admin is made the same way, so a new install never shows an open setup page. The setup guide recommends two admins.
+If the only admin is locked out, someone with access to the machine runs `manage.py recovery_link <username>`. The first admin joins with a link from `manage.py invite --admin`, so a new install never shows an open setup page. Have two admins from the start, so that this stays rare.
 
 Email can be added later as another way to deliver the same link. Nothing in the data model assumes it.
 
@@ -377,6 +379,8 @@ Email can be added later as another way to deliver the same link. Nothing in the
 While the app is on screen it calls `GET /api/changes` every 5 seconds. It also calls when the app comes to the front, when the network returns, and right after its own writes. When a number differs from what it holds, it fetches the state again. A hidden tab stops asking.
 
 `rev` changes inside the lock, so a reader never sees a newer number with older data. `epoch` changes only when a database is restored. The app then drops what it holds and loads again, since numbers may have gone backward.
+
+If polling proves too slow or too chatty, PostgreSQL notifications and a streaming response can carry the same numbers. Nothing else changes.
 
 An open form keeps what is being typed when new data arrives, and warns on save if the task changed, as it does now.
 
@@ -387,11 +391,27 @@ A lost connection has to be obvious, and typed text has to survive it:
 - A bar across the top says "Not connected. Changes cannot be saved right now." It stays until the server answers again, and a screen reader announces both changes.
 - Actions that save are turned off and say why when pressed. Nothing looks saved when it is not.
 - Quick add and open forms stay usable. Their text is kept in this tab, survives a reload, and is offered back after signing in again. It is removed once saved, when the person discards it, and on sign-out after asking.
-- A save that gets no answer is sent again with the same ids once the connection returns. Until the server confirms it, the app says "Not saved yet".
 - Leaving with unsaved text asks first, where the browser allows it.
 
-If polling proves too slow or too chatty, PostgreSQL notifications and a streaming response can carry the same numbers. Nothing else changes.
+### When a save gets no answer
 
+A save ends in one of three ways, and the app never shows one as another.
+
+| Outcome | When | What the person sees |
+| --- | --- | --- |
+| Saved | The server said so | The change |
+| Not saved | The server refused the first copy sent and gave a reason. Or the app was not connected and never sent it | "Not saved", the reason, and what they typed |
+| Not known | It was sent, and no answer came. A server error or an answer from a proxy counts too, because the change may have been saved first | "Checking whether this was saved", until it is known |
+
+An unknown save never appears as saved or as failed, and the app offers no plain "Try again" for it, because that would do it twice.
+
+1. **Written down first.** Before sending, the app stores the request on the device: its id, who asked, what it says, the `epoch`, and the server's time. It survives a reload and a phone that closes the app. It is removed when the outcome is known.
+2. **Asked again with the same id.** When the server answers again, the app sends the same request with the same id. If the first copy was saved, the server gives its answer and does nothing more. If not, it is done now, once. Another change to the same task waits until then. Only an answer that says it was saved settles a repeat. A refusal of the repeat says nothing about the first copy, because the person may have lost access, or the task may have changed, after the first was saved. If the refusal asks the person to sign in, wait, or update, the app does that and asks again. After any other refusal it compares, as in step 3. When a save is still unknown after a minute, the app offers to compare at once, so a server that keeps failing blocks nobody.
+3. **Too old to ask.** After 24 hours the server no longer promises to remember, so the app does not send it again. It loads what is there now and compares. If the change is there, it is done. If it is not, or the app cannot tell, it shows the change beside what is there now, and the person chooses to make it again or drop it. Making it again is a new request with a new id.
+4. **After a restore.** A new `epoch` means that the server went back to an earlier day. The app sends nothing it had waiting. It says that the server was restored, loads everything, and shows each waiting change for the person to make again or drop. The server refuses an old `epoch` too, so an app that has not noticed yet cannot slip one in.
+5. **Only for the person who asked.** After a session ends, a waiting change stays until the same person signs in on that device. Someone else never sees or sends it. Signing out with one waiting asks first.
+
+This is the only private text that the app keeps on a device, and only until the outcome is known. Text that was never sent stays in its tab. The browser-only version saves to the device itself, so none of this applies there.
 ## Notifications
 
 ### Sending
@@ -510,7 +530,7 @@ Dumps hold every private list, so the guide encrypts them before they reach a di
 
 The dumps and the secrets are kept apart. Database passwords can be made again at any time. Losing the Django key signs everyone out, and losing the push keys means each person turns notifications on again. Neither loses tasks.
 
-`deploy/restore.sh` does the first five steps below. The parts about sessions, links, reminders, and `questkeep check` arrive with the features they protect.
+`deploy/restore.sh` does the first five steps below. Every session and link ends. The parts about reminders and `questkeep check` arrive with the features they protect.
 
 1. Restore the dump into a new, empty database beside the current one.
 2. Upgrade it if it is from an older version, and put back database permissions. A backup from a newer version is refused.
@@ -592,7 +612,7 @@ This design suits people who know each other on a private network. Before a publ
 | Contract | The OpenAPI file matches the server, and the TypeScript types come from it |
 | One suite, two builds | The existing browser tests run against both builds, where the feature exists in both |
 | Two devices | Two browsers in one test: a finish on one appears on the other |
-| Lost connections | Answers dropped after saving, slow answers, and a server restart in the middle of a save. No task lost or doubled |
+| Lost connections | Answers dropped before and after saving, slow answers, a proxy's error page, and a server restart in the middle of a save. Then a reload, 24 hours, a restore, and another person, each before the answer is known. No task lost or doubled, and no wrong claim about what was saved |
 | Push | A stand-in push service that accepts, refuses, delays, and says "gone" |
 | Upgrade and restore | From every released version, then `questkeep check` |
 | Accessibility | The current checks, on the new pages |
@@ -627,6 +647,9 @@ The shared contracts, the Python schedule rules, the empty Django project, Compo
 - With a browser whose clock rules differ from the server's, no saved date, time, or rule changes. A preview that disagrees with the server is shown again before anything is saved.
 - New clock rules on the server move only reminders that have not rung.
 - Reopening takes back exactly what was paid, once, also when two devices ask together.
+- Losing the connection at any point in a save neither loses nor doubles a task. The app says that it is not connected within 10 seconds, and typed text survives a reload and an expired session.
+- A save that failed and a save that got no answer look different. An unknown save is settled with its first request id, also after a reload.
+- After a restore, or after 24 hours, no waiting change is sent until the person has seen it beside the current data and chosen.
 
 ### Phase 2: shared tasks and staying in step
 
@@ -636,7 +659,6 @@ The shared contracts, the Python schedule rules, the empty Django project, Compo
 - The permission table passes for every endpoint.
 - An admin reopens a date finished by someone who has left. The payment is reversed once, and the former member still gets `404` for the space and everything in it.
 - When a form meets someone else's change, the warning names what changed. "Save mine instead" never removes another person's claim unless the form showed it. Today "Only this date" edits can, and in the browser version that takes two tabs.
-- Losing the connection at any point in a save neither loses nor doubles a task. The app says it is not connected within 10 seconds, and typed text survives a reload and an expired session.
 - Two households on one server see nothing of each other, including names.
 - A team space with the game hidden shows no trace of it.
 
@@ -686,7 +708,7 @@ The owner settled these on December 30, 2026.
 3. **First real use.** After Phase 2, so nobody moves their tasks before shared lists work.
 4. **Browser data.** Personal spaces move. Spaces with one member are offered. Shared spaces start fresh.
 5. **Privacy.** Private means private from other people in the app. The app explains what the person who runs the server can reach.
-6. **Offline.** The alpha saves only while connected. It makes a lost connection obvious and never drops typed text without saying so.
+6. **Offline.** The alpha saves only while connected. It makes a lost connection obvious, never drops typed text without saying so, and tells a failed save from one whose outcome is not known. See [When a save gets no answer](#when-a-save-gets-no-answer).
 7. **One household first.** The data model holds many separate households. Setup and the first screens assume one.
 
 The owner settled these after Phase 0.

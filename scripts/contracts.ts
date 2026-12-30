@@ -6,6 +6,7 @@ import { calendarDates, dateAfter, firstDate, sameRule, toRRules, validateRule, 
 import { levelFor, REWARDS } from '../src/domain/rewards.ts';
 import { copyOccurrence, firstOccurrence, nextOccurrence, openingDate, reminderTime, settlingDay } from '../src/domain/schedule.ts';
 import type { ReminderSpec, Role, Task, TaskDraft, TaskOccurrence, User } from '../src/domain/types.ts';
+import { DEFAULT_SETTINGS } from '../src/data/seed.ts';
 import { checkDraft, DRAFT, emptyDraft } from '../src/services/tasks.ts';
 
 /*
@@ -219,7 +220,7 @@ const lines = (value: Record<string, unknown> | unknown[], indent = ''): string 
 };
 
 export const contracts = (): Record<string, string> => Object.fromEntries(Object.entries({
-  'rules.json': { errors: STATUS, limits: DRAFT, rewards: REWARDS, levelStep: 50, titles: titles(), permissions: permissions() },
+  'rules.json': { errors: STATUS, limits: DRAFT, settings: DEFAULT_SETTINGS, rewards: REWARDS, levelStep: 50, titles: titles(), permissions: permissions() },
   'catalog.json': { slots: SLOTS.map((s) => s.id), items: CATALOG.map(({ id, category, slot, alsoUses, price, minLevel, name }) => ({ id, name, category, slot, alsoUses: alsoUses ?? null, price, minLevel })) },
   'cases/schedule.json': schedule(),
   'cases/clock.json': clock(),

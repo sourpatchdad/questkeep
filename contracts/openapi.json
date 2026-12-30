@@ -1,6 +1,415 @@
 {
   "components": {
     "schemas": {
+      "Device": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "title": "Createdat",
+            "type": "integer"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "here": {
+            "title": "Here",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "title": "Lastseenat",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "device",
+          "createdAt",
+          "lastSeenAt",
+          "here"
+        ],
+        "title": "Device",
+        "type": "object"
+      },
+      "Devices": {
+        "additionalProperties": false,
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "recoveredAt": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Recoveredat",
+            "type": "array"
+          }
+        },
+        "required": [
+          "devices",
+          "recoveredAt"
+        ],
+        "title": "Devices",
+        "type": "object"
+      },
+      "Done": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "title": "Done",
+        "type": "object"
+      },
+      "JoinForm": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 1000,
+            "title": "Device",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1000,
+            "title": "Password",
+            "type": "string"
+          },
+          "timezone": {
+            "maxLength": 1000,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 1000,
+            "title": "Token",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 1000,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "username",
+          "name",
+          "password",
+          "timezone",
+          "device"
+        ],
+        "title": "JoinForm",
+        "type": "object"
+      },
+      "Me": {
+        "additionalProperties": false,
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "title": "Settings",
+            "type": "object"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "name",
+          "timezone",
+          "settings",
+          "admin"
+        ],
+        "title": "Me",
+        "type": "object"
+      },
+      "MeChange": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "settings": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            ],
+            "default": {
+              "allDayReminderTime": "",
+              "browserNotifications": false,
+              "game": true,
+              "reduceMotion": false,
+              "theme": "system"
+            }
+          },
+          "timezone": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "title": "MeChange",
+        "type": "object"
+      },
+      "OneTimeLink": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "integer"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "expiresAt"
+        ],
+        "title": "OneTimeLink",
+        "type": "object"
+      },
+      "PasswordForm": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "maxLength": 1000,
+            "title": "Current",
+            "type": "string"
+          },
+          "new": {
+            "maxLength": 1000,
+            "title": "New",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current",
+          "new"
+        ],
+        "title": "PasswordForm",
+        "type": "object"
+      },
+      "PersonChange": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "default": true,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "admin": {
+            "default": false,
+            "title": "Admin",
+            "type": "boolean"
+          }
+        },
+        "title": "PersonChange",
+        "type": "object"
+      },
+      "PersonRow": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lastSignIn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsignin"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "name",
+          "active",
+          "admin",
+          "lastSignIn"
+        ],
+        "title": "PersonRow",
+        "type": "object"
+      },
+      "RecoverForm": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 1000,
+            "title": "Device",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1000,
+            "title": "Password",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 1000,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "password",
+          "device"
+        ],
+        "title": "RecoverForm",
+        "type": "object"
+      },
+      "SessionAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "csrf": {
+            "title": "Csrf",
+            "type": "string"
+          },
+          "me": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Me"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "me",
+          "csrf"
+        ],
+        "title": "SessionAnswer",
+        "type": "object"
+      },
+      "SettingsChange": {
+        "additionalProperties": false,
+        "description": "Only what is sent changes. Leaving something out is not the same as sending null, which is refused.",
+        "properties": {
+          "allDayReminderTime": {
+            "default": "",
+            "title": "Alldayremindertime",
+            "type": "string"
+          },
+          "browserNotifications": {
+            "default": false,
+            "title": "Browsernotifications",
+            "type": "boolean"
+          },
+          "game": {
+            "default": true,
+            "title": "Game",
+            "type": "boolean"
+          },
+          "reduceMotion": {
+            "default": false,
+            "title": "Reducemotion",
+            "type": "boolean"
+          },
+          "theme": {
+            "default": "system",
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "title": "Theme",
+            "type": "string"
+          }
+        },
+        "title": "SettingsChange",
+        "type": "object"
+      },
+      "SignInForm": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 1000,
+            "title": "Device",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1000,
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 1000,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password",
+          "device"
+        ],
+        "title": "SignInForm",
+        "type": "object"
+      },
       "Version": {
         "properties": {
           "version": {
@@ -23,6 +432,347 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/invitations": {
+      "post": {
+        "operationId": "questkeep_accounts_invite",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OneTimeLink"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Invite"
+      }
+    },
+    "/api/admin/people": {
+      "get": {
+        "description": "Only the day of the last sign-in. The hour would say when someone was up.",
+        "operationId": "questkeep_accounts_people",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonRow"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "People"
+      }
+    },
+    "/api/admin/people/{person_id}": {
+      "patch": {
+        "operationId": "questkeep_accounts_change_person",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Person Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change Person"
+      }
+    },
+    "/api/admin/people/{person_id}/recovery": {
+      "post": {
+        "operationId": "questkeep_accounts_recovery_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Person Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OneTimeLink"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Recovery Link"
+      }
+    },
+    "/api/join": {
+      "post": {
+        "operationId": "questkeep_accounts_join",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Join"
+      }
+    },
+    "/api/me": {
+      "patch": {
+        "operationId": "questkeep_accounts_change_me",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change Me"
+      }
+    },
+    "/api/me/password": {
+      "put": {
+        "operationId": "questkeep_accounts_change_password",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change Password"
+      }
+    },
+    "/api/me/sessions": {
+      "get": {
+        "operationId": "questkeep_accounts_devices",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Devices"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Devices"
+      }
+    },
+    "/api/me/sessions/{sign_in_id}": {
+      "delete": {
+        "operationId": "questkeep_accounts_end_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sign_in_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Sign In Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "End Session"
+      }
+    },
+    "/api/recover": {
+      "post": {
+        "operationId": "questkeep_accounts_recover",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Recover"
+      }
+    },
+    "/api/session": {
+      "delete": {
+        "operationId": "questkeep_accounts_sign_out",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Sign Out"
+      },
+      "get": {
+        "operationId": "questkeep_accounts_session",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Session"
+      },
+      "post": {
+        "operationId": "questkeep_accounts_sign_in",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Sign In"
+      }
+    },
     "/api/version": {
       "get": {
         "operationId": "questkeep_api_version",
