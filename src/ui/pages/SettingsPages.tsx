@@ -23,7 +23,8 @@ export function SettingsPage() {
   const { id } = useRoute();
   const [permission, setPermission] = useState(notificationPermission);
   const [confirm, setConfirm] = useState<'demo' | 'own' | null>(null);
-  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  // Starts with you, so the row has its full height and nothing below it moves under a finger when the others load.
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([{ id: me, name: user.name }]);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [copies, setCopies] = useState<Omit<RecoveryCopy, 'text'>[]>([]);
   useEffect(() => { s.backup.copies().then(setCopies, () => setCopies([])); }, [s, app]);
@@ -77,6 +78,11 @@ export function SettingsPage() {
             <button type="button" className="button" onClick={download}>Download backup</button>
             <BackupPicker label="Restore from backup" onPick={setRestoring} />
           </div>
+          <div className="actions">
+            <button type="button" className="button" onClick={() => setConfirm('demo')}>{session.mode === 'demo' ? 'Reset the demo' : 'Load the demo'}</button>
+            <button type="button" className="button danger" onClick={() => setConfirm('own')}>{session.mode === 'demo' ? 'Start your own' : 'Erase and start over'}</button>
+          </div>
+          {/* Last, because it loads after the page and would push the buttons down. */}
           {copies.length > 0 && (
             <ul className="copies">
               {copies.map((c) => (
@@ -91,10 +97,6 @@ export function SettingsPage() {
               ))}
             </ul>
           )}
-          <div className="actions">
-            <button type="button" className="button" onClick={() => setConfirm('demo')}>{session.mode === 'demo' ? 'Reset the demo' : 'Load the demo'}</button>
-            <button type="button" className="button danger" onClick={() => setConfirm('own')}>{session.mode === 'demo' ? 'Start your own' : 'Erase and start over'}</button>
-          </div>
         </section>
         <section>
           <h2>Keyboard</h2>

@@ -8,7 +8,7 @@
 
 **Nobody finishes a task for someone else.** Finishing pays the person who does it. An admin reassigns the task first, which leaves a clear record.
 
-**Claims survive edits.** A person who took a chore keeps it when someone fixes its name.
+**Claims survive edits.** A person who took a chore keeps it when someone fixes its name. Turning a repeating task into a one-off is the one edit that shows who holds the open date and saves whoever the form names.
 
 **Saving over a newer version takes a second, deliberate press.** Merging two edits field by field would hide the conflict from both people.
 

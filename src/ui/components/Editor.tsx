@@ -5,7 +5,7 @@ import { sameRule } from '../../domain/recurrence.ts';
 import { holderOf, refusal } from '../../domain/permissions.ts';
 import { REWARDS, type Effort } from '../../domain/rewards.ts';
 import type { Priority, ReminderSpec, TaskDraft } from '../../domain/types.ts';
-import { openingDate, settlingDay } from '../../domain/schedule.ts';
+import { assigneeOf, openingDate, settlingDay } from '../../domain/schedule.ts';
 import { toRow } from '../../domain/views.ts';
 import { DRAFT, emptyDraft } from '../../services/tasks.ts';
 import { useApp, type EditTarget } from '../state.tsx';
@@ -66,6 +66,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
   // One id for the life of this form, so pressing Add twice adds one task.
   const [newId] = useState(() => crypto.randomUUID());
   const [expect, setExpect] = useState(() => start?.task ? { task: start.task.version, ...(start.row?.occ.status === 'open' ? { occurrence: { id: start.row.occ.id, version: start.row.occ.version } } : {}) } : null);
+  const [named, setNamed] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
   if (!start) return null;
@@ -78,6 +79,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
   // Only the Discard button discards, so pressing Escape twice loses nothing.
   const close = () => (dirty ? setLeaving(true) : onClose());
   const other = single ? JSON.stringify([series, tags.series]) !== JSON.stringify([start.series, start.series.tags.join(', ')]) : JSON.stringify([one, tags.one]) !== JSON.stringify([start.one, (start.one?.tags ?? []).join(', ')]);
+  const held = start.task?.recurrence && start.row?.occ.status === 'open' ? start.row : null;
   const dated = !!(d.recurrence ? d.recurrence.start : d.dueDate);
 
   // The first dates to preview: what is open now for an unchanged schedule, or where a changed one would begin.
@@ -86,15 +88,21 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
     : start.row?.occ.status === 'open' && start.task?.recurrence && sameRule(d.recurrence, start.task.recurrence) ? start.row.occ.scheduledDate
       : openingDate(d.recurrence, settled, settlingDay(d, user, now), user.timezone);
 
+  // What the task looks like now, for saving on top of it after a warning.
+  const current = start.task ? space.tasks.find((t) => t.id === start.task!.id) : undefined;
+  const openNow = start.task ? space.occurrences.find((o) => o.taskId === start.task!.id && o.status === 'open') : undefined;
+  // Someone may have taken or handed back the date since. The warning is the moment to show it, unless a person was picked here.
+  const assigneeId = stale && held && !named && !single && !d.recurrence && current && openNow ? assigneeOf(current, openNow) : d.assigneeId;
+
   const save = async (over = expect) => {
     const draft: TaskDraft = {
-      ...d, tags: tags[single ? 'one' : 'series'].split(/[,\s]+/),
+      ...d, assigneeId, tags: tags[single ? 'one' : 'series'].split(/[,\s]+/),
       subtasks: step.trim() ? [...d.subtasks, { id: crypto.randomUUID(), title: step.trim() }] : d.subtasks,
     };
     setSaving(true);
     try {
       if (start.task) {
-        const saved = await s.tasks.update(me, start.task.id, draft, { scope: single ? 'one' : 'series', ...(over ? { expect: single ? over : { task: over.task } } : {}) });
+        const saved = await s.tasks.update(me, start.task.id, draft, { scope: single ? 'one' : 'series', ...(over ? { expect: single || (start.task.recurrence && !draft.recurrence) ? over : { task: over.task } } : {}) });
         toast(!saved.open && saved.task.recurrence && start.row?.occ.status === 'open' ? 'Saved. This schedule has no dates left, so nothing is open now.' : 'Saved.');
       } else {
         await s.tasks.create(me, space.space.id, draft, newId);
@@ -110,12 +118,10 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
     }
   };
 
-  // What the task looks like now, for saving on top of it after a warning.
-  const current = start.task ? space.tasks.find((t) => t.id === start.task!.id) : undefined;
-  const openNow = start.task ? space.occurrences.find((o) => o.taskId === start.task!.id && o.status === 'open') : undefined;
   const canOverwrite = !!current && !current.deletedAt && (!single || openNow?.id === expect?.occurrence?.id);
   const overwrite = () => {
     const next = { task: current!.version, ...(openNow ? { occurrence: { id: openNow.id, version: openNow.version } } : {}) };
+    if (assigneeId !== d.assigneeId) set({ assigneeId });
     setExpect(next); setStale(false); void save(next);
   };
 
@@ -142,7 +148,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
           {!single && (
             <RecurrenceFields value={d.recurrence} today={today} base={d.dueDate ?? today}
               first={firstDate} restarts={!!start.task?.recurrence && !sameRule(d.recurrence, start.task.recurrence)} stops={!!start.task?.recurrence && settled.length > 0}
-              onChange={(recurrence) => set({ recurrence, dueDate: recurrence ? recurrence.start : (start.task?.recurrence && start.row?.occ.dueDate) || d.dueDate, reminder: recurrence && d.reminder?.type === 'exact' ? null : d.reminder })} />
+              onChange={(recurrence) => set({ recurrence, /* A one-off belongs to whoever holds the open date, unless someone was picked here. */ ...(held && !named ? { assigneeId: recurrence ? start.series.assigneeId : held.assigneeId } : {}), dueDate: recurrence ? recurrence.start : (start.task?.recurrence && start.row?.occ.dueDate) || d.dueDate, reminder: recurrence && d.reminder?.type === 'exact' ? null : d.reminder })} />
           )}
 
           {!single && (
@@ -171,7 +177,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
           )}
           {space.members.length > 1 && (
             <Field label="Assigned to">
-              <select value={d.assigneeId ?? ''} onChange={(e) => set({ assigneeId: e.target.value || null })}>
+              <select value={assigneeId ?? ''} onChange={(e) => { if (!single) setNamed(true); set({ assigneeId: e.target.value || null }); }}>
                 <option value="">Anyone</option>
                 {space.members.map((m) => <option key={m.userId} value={m.userId}>{m.userId === me ? `${m.name} (you)` : m.name}</option>)}
               </select>

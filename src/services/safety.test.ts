@@ -145,6 +145,28 @@ describe('a claimed series that becomes a one-off', () => {
     await k.s.tasks.update('sam', t.id, draft({ dueDate: '2027-01-05' }));
     id = await open();
   });
+  /** A series Sam owns, with its open date in someone else's hands or nobody's, and what a form shows after turning the repeats off. */
+  const form = async (holder: 'jo' | null) => {
+    if (holder) await k.s.people.addMember('robin', home, holder);
+    const t = await k.s.tasks.create('robin', home, draft({ recurrence: daily(), dueDate: '2027-01-05', assigneeId: 'sam' }));
+    const open = async () => (await k.db.getAllFromIndex('occurrences', 'byTask', t.id)).find((o) => o.status === 'open')!;
+    await k.s.tasks.claim('sam', (await open()).id, false);
+    if (holder) await k.s.tasks.claim(holder, (await open()).id, true);
+    const seen = await open();
+    const save = (assigneeId: string | null) => k.s.tasks.update('robin', t.id, draft({ dueDate: '2027-01-05', assigneeId }), { expect: { task: t.version, occurrence: { id: seen.id, version: seen.version } } });
+    return { t, open, save };
+  };
+  it.each([[null, null], [null, 'sam'], ['jo', 'jo'], ['jo', 'sam'], ['jo', null]] as const)('held by %s and saved as %s goes to the person the form named', async (holder, picked) => {
+    const { save, open } = await form(holder);
+    const { task } = await save(picked);
+    expect(task.assigneeId).toBe(picked);
+    expect((await open()).override).toBeNull();
+  });
+  it('does not take the date from someone who claimed it while the form was open', async () => {
+    const { save, open } = await form(null);
+    await k.s.tasks.claim('robin', (await open()).id, true);
+    await expect(save(null)).rejects.toMatchObject({ code: 'stale' });
+  });
   it('can be handed back', async () => {
     await k.s.tasks.claim('sam', id, false);
     expect((await k.s.tasks.complete('robin', id)).changed).toBe(true);
@@ -172,6 +194,50 @@ describe('changing when all-day reminders ring', () => {
     expect((await k.s.reminders.due(k.me)).map((r) => r.reminder.id)).toEqual([waiting]);
     await k.s.tasks.update(k.me, (await k.db.get('occurrences', id))!.taskId, draft({ title: 'Call', notes: 'n', dueDate: '2027-01-05', reminder: { type: 'at-due' } }));
     expect((await k.s.reminders.due(k.me)).map((r) => r.reminder.id)).toEqual([waiting]);
+  });
+});
+
+describe('a reminder whose moment was moved by the setting after it rang', () => {
+  const allDay = { dueDate: '2027-01-05', reminder: { type: 'at-due' as const } };
+  const settled = async (how: 'dismiss' | 'snooze') => {
+    const t = await k.add('Call', allDay), id = await t.occ();
+    k.clock.advance(3_600_000);
+    if (how === 'dismiss') await k.s.reminders.dismiss(k.me, id); else await k.s.reminders.snooze(k.me, id, 'tomorrow');
+    await k.s.people.updateSettings(k.me, { allDayReminderTime: '18:00' });
+    return { ...t, id };
+  };
+  const evening = async () => { k.clock.advance(8 * 3_600_000); return (await k.s.reminders.due(k.me)).length; };
+  it.each(['dismiss', 'snooze'] as const)('rings when the task is then given exactly that time (%s)', async (how) => {
+    const { taskId } = await settled(how);
+    await k.s.tasks.update(k.me, taskId, draft({ title: 'Call', ...allDay, dueTime: '18:00' }));
+    expect(await k.s.reminders.due(k.me)).toEqual([]);
+    expect(await evening()).toBe(1);
+  });
+  it('rings when the date is moved to that time, or the reminder is set to it', async () => {
+    const a = await settled('dismiss'), b = await settled('dismiss');
+    await k.s.tasks.reschedule(k.me, a.id, '2027-01-05', '18:00');
+    await k.s.tasks.update(k.me, b.taskId, draft({ title: 'Call', dueDate: '2027-01-05', reminder: { type: 'exact', date: '2027-01-05', time: '18:00' } }));
+    expect(await evening()).toBe(2);
+  });
+  it('stays quiet through edits that leave its time alone', async () => {
+    const { taskId, id } = await settled('dismiss');
+    await k.s.tasks.update(k.me, taskId, draft({ title: 'Call the bank', notes: 'n', ...allDay }));
+    await k.s.tasks.setState(k.me, taskId, 'archived');
+    await k.s.tasks.setState(k.me, taskId, 'active');
+    await k.s.tasks.reschedule(k.me, id, '2027-01-05');
+    expect(await evening()).toBe(0);
+  });
+  it('stays quiet when only the zone of an all-day task changes', async () => {
+    const { taskId } = await settled('dismiss');
+    await k.s.tasks.update(k.me, taskId, draft({ title: 'Call', ...allDay, timezone: 'Europe/Paris' }));
+    expect(await evening()).toBe(0);
+  });
+  it('stays dismissed when a task is given the time it already rang at', async () => {
+    const t = await k.add('Call', allDay);
+    k.clock.advance(3_600_000);
+    await k.s.reminders.dismiss(k.me, await t.occ());
+    await k.s.tasks.update(k.me, t.taskId, draft({ title: 'Call', ...allDay, dueTime: '09:00' }));
+    expect(await evening()).toBe(0);
   });
 });
 

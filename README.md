@@ -41,11 +41,11 @@ Open http://localhost:5181. Each port keeps its own data.
 | `npx playwright install chromium` | One-time browser download for the next command |
 | `npm run test:e2e` | The main flows in Chromium at 1440 by 900 and 390 by 844. [Contributing](CONTRIBUTING.md) covers Firefox and WebKit |
 
-Results on December 29, 2026: typecheck clean, 333 of 333 unit and integration tests passed, 150 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium, Firefox, and WebKit on Linux, and in Chromium and Firefox on Windows 11. No test needs a secret or a network service.
+Results on December 30, 2026: typecheck clean, 346 of 346 unit and integration tests passed, 160 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium and Firefox on Windows 11, and in WebKit on Linux. No test needs a secret or a network service.
 
 The browser tests also run axe on every page in both themes, drive the core loop from the keyboard, hold the scene still under reduced motion, and check seven widths from 320 to 1440 pixels at normal and double text size.
 
-`npm run screenshots` redraws `docs/screenshots`. `npm run art` redraws `docs/art` and the app icon.
+`npm run screenshots` redraws `docs/screenshots`. `npm run art` redraws `docs/art` and the app icon. `npm run licenses` rewrites the notices for bundled libraries and fonts, and a test fails when they are out of date.
 
 ## Known limitations
 
@@ -59,11 +59,11 @@ The browser tests also run axe on every page in both themes, drive the core loop
 - Characters face the viewer in every direction they walk.
 - Quick add reads English phrases only.
 - Browser tests run in Chromium, Firefox, and WebKit, the engine inside Safari. Nobody has tested Safari itself, a physical phone, or a screen reader.
-- A change is saved a moment after you make it, usually within a few hundredths of a second and up to about half a second with thousands of finished dates. Closing or reloading the page before then loses that one change. The box for a new task keeps your text until the task is saved, so an empty box means it is stored.
+- A change is saved a moment after you make it, usually within a few hundredths of a second and up to about half a second with thousands of finished dates. If you close or reload the page before then, the browser asks first. Leaving anyway loses that one change, and so does closing the page in a phone browser that never asks. The box for a new task keeps your text until the task is saved, so an empty box means it is stored.
 
 ## License
 
-No license has been chosen. Until the owner picks one, the code and art are not licensed for reuse. Bundled fonts and libraries keep their own licenses, listed in [Art](docs/ART.md) and `package-lock.json`.
+Questkeep's own code and art are under the [MIT License](LICENSE). The fonts and libraries in the build keep their own licenses. Every build carries their notices in `third-party-licenses.txt`, and the source is [here](public/third-party-licenses.txt).
 
 ## More
 

@@ -200,8 +200,11 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
       if (!sent.current || e.inputType === 'insertLineBreak') return;
       if (!e.inputType.startsWith('insert')) return e.preventDefault();
       letGo();
-      // Safari drops the letter when the box changes under it, so put it in here.
-      if (e.cancelable && e.data) { e.preventDefault(); setText(e.data.replace(/[\r\n]+/g, ' ').slice(0, box.maxLength)); }
+      // Safari drops the letter when the box changes under it, so put it in here, as typing that Undo can take back.
+      if (!e.cancelable || !e.data) return;
+      e.preventDefault();
+      const next = e.data.replace(/[\r\n]+/g, ' ').slice(0, box.maxLength);
+      if (!document.execCommand('insertText', false, next)) setText(next);
     };
     // An input method must find the box empty before it starts to compose. 229 is the key code it sends.
     const compose = (e: KeyboardEvent) => { if (e.keyCode === 229) letGo(); };

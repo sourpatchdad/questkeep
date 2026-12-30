@@ -1,6 +1,6 @@
 # Contributing
 
-The project has no license yet, so please open an issue before you write code.
+Questkeep is under the [MIT License](LICENSE), and what you contribute is shared under it too. Send only code and art you made or may share this way. For anything larger than a small fix, please open an issue first.
 
 ## Set up
 
@@ -27,4 +27,5 @@ npm run test:e2e
 - Change stored records only with a new schema version, an upgrade step, and a fixture written by the old version.
 - The interface goes through `src/services`. Rules go in `src/domain`, as plain functions.
 - New art comes from the code in `src/art`. See [Art](docs/ART.md) for where everything came from.
+- Run `npm run licenses` after you add or update a library the app ships.
 - Use made-up data in tests, screenshots, and issues.

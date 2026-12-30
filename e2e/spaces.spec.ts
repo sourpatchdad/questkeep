@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { demo, finish, go, own, saved, space, toast } from './helpers.ts';
+import { demo, finish, go, own, saved, space, task, toast } from './helpers.ts';
 
 test('switching spaces shows only what belongs there', async ({ page }) => {
   await demo(page);
@@ -50,6 +50,58 @@ test('create a space, change its rules, and leave no trace in the personal one',
   await expect(page.locator('.members')).toContainText('Jo');
   await page.getByLabel('Tasks only').click();
   await expect(page.locator('.coins')).toHaveCount(0);
+});
+
+test('turning off repeats shows who will have the task, and saves that', async ({ page }) => {
+  await demo(page);
+  await space(page, 'Maple Street');
+  await go(page, 'all');
+  const open = async () => { await page.getByRole('button', { name: /^Pay the electric bill/ }).click(); await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Pay the electric bill'); };
+  const who = page.getByRole('dialog').getByLabel('Assigned to');
+  await page.getByRole('button', { name: 'Actions for Pay the electric bill' }).click();
+  await page.getByRole('menuitem', { name: 'Hand back' }).click();
+  await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveCount(0);
+  await open();
+  await page.getByRole('radio', { name: 'Every date' }).check();
+  await expect(who).toHaveValue('robin');
+  await page.getByRole('radio', { name: 'Never' }).check();
+  await expect(who).toHaveValue('');
+  await page.getByRole('radio', { name: 'After I finish it' }).check();
+  await expect(who).toHaveValue('robin');
+  await who.selectOption('robin');
+  await page.getByRole('radio', { name: 'Never' }).check();
+  await expect(who).toHaveValue('robin');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await toast(page, 'Saved.');
+  await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveAttribute('title', 'Assigned to Robin');
+});
+
+test('turning off repeats over a claim made meanwhile shows it and keeps it', async ({ page, context }) => {
+  await demo(page);
+  await space(page, 'Maple Street');
+  await go(page, 'all');
+  const actions = page.getByRole('button', { name: 'Actions for Pay the electric bill' });
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Hand back' }).click();
+  await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Pay the electric bill/ }).click();
+  const who = page.getByRole('dialog').getByLabel('Assigned to');
+  await page.getByRole('radio', { name: 'Never' }).check();
+  await expect(who).toHaveValue('');
+
+  const other = await context.newPage();
+  await other.goto('/#/all');
+  await other.getByRole('button', { name: 'Actions for Pay the electric bill' }).click();
+  await other.getByRole('menuitem', { name: 'Take this on' }).click();
+  await expect(task(other, 'Pay the electric bill').locator('.person')).toHaveCount(1);
+  await other.close();
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('This task changed since you opened it.')).toBeVisible();
+  await expect(who).toHaveValue('robin');
+  await page.getByRole('button', { name: 'Save mine instead' }).click();
+  await toast(page, 'Saved.');
+  await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveAttribute('title', 'Assigned to Robin');
 });
 
 test('back up, start over, restore, and reset the demo', async ({ page }) => {

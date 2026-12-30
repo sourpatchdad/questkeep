@@ -69,6 +69,5 @@ Imported coins cannot be proven, because anyone can edit a file. In one househol
 1. Whether to build this stage, and whether Django and PostgreSQL are the right choice.
 2. Where it runs and at what address.
 3. How a person gets back in after losing a password, given that email needs a provider.
-4. The license, before anyone outside is asked to run or contribute to it.
 
 Notifications with the app closed come after this, because they need the worker and the accounts.
