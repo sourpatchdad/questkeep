@@ -227,6 +227,11 @@ describe('a reminder whose moment was moved by the setting after it rang', () =>
     await k.s.tasks.reschedule(k.me, id, '2027-01-05');
     expect(await evening()).toBe(0);
   });
+  it('stays quiet when only the zone of an all-day task changes', async () => {
+    const { taskId } = await settled('dismiss');
+    await k.s.tasks.update(k.me, taskId, draft({ title: 'Call', ...allDay, timezone: 'Europe/Paris' }));
+    expect(await evening()).toBe(0);
+  });
   it('stays dismissed when a task is given the time it already rang at', async () => {
     const t = await k.add('Call', allDay);
     k.clock.advance(3_600_000);

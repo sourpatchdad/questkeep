@@ -67,8 +67,9 @@ export interface Expected {
   occurrence?: { id: Id; version: number };
 }
 
-/** Everything a person can set that decides when a date's reminder rings. */
-const timing = (task: Task, occ: TaskOccurrence) => JSON.stringify([occ.dueDate, occ.dueTime, task.timezone, task.reminder]);
+/** Everything a person can set that decides when a date's reminder rings. An all-day one follows the person's own zone, not the task's. */
+const timing = (task: Task, occ: TaskOccurrence) =>
+  JSON.stringify([occ.dueDate, occ.dueTime, occ.dueTime || task.reminder?.type === 'exact' ? task.timezone : null, task.reminder]);
 
 const stale = () => new DomainError('stale', 'This task changed since you opened it.');
 

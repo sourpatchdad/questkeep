@@ -19,7 +19,7 @@ Dates are plain calendar dates. The `rrule` library expands them under RFC 5545,
 ## Edits
 
 - "Only this date" changes one occurrence.
-- "Every date" changes the series. It clears a one-date change only for the fields you edited. Claims stay.
+- "Every date" changes the series. It clears a one-date change only for the fields you edited. Claims stay. Turning off repeats is the exception: the form then shows who holds the open date, and saves whoever it names.
 - Changing the name, notes, time, or time zone keeps the same schedule. The open date takes the new time.
 - Changing the repeat rule, start, or end begins a new schedule. A fixed schedule opens today or later, on a date you have not already settled. One that counts from completion opens on its start date when that is after the last date you settled, even if the start has passed. Otherwise it counts from the day you last settled one. Duplicating a series that is already under way opens the copy today or later.
 - If the new schedule has no dates left, the task closes and Questkeep says so.
@@ -46,7 +46,7 @@ A series can end on a date, which is included, or after a number of times. On a 
 
 A reminder fires when the task is due, a set time before, or at an exact date and time. All-day tasks count from the time in Settings. It goes to the assignee, or else to the person who added the task, or to the space's owner if that person has left. You can snooze for 10 minutes, an hour, or until tomorrow, or dismiss it.
 
-An edit that does not move the reminder keeps its snooze, dismissal, or delivery. Claiming, releasing, or leaving a space moves it to the right person. An exact date and time stays put when the due date moves.
+An edit that does not move the reminder keeps its snooze, dismissal, or delivery. Giving a task a new date, time, or reminder that is still ahead makes it ring then. Claiming, releasing, or leaving a space moves it to the right person. An exact date and time stays put when the due date moves.
 
 One tab at a time tries to show a browser notification. If that fails, Questkeep waits 1, 2, 4, then 8 minutes between tries and stops after five. The reminder stays in the list inside the app the whole time.
 

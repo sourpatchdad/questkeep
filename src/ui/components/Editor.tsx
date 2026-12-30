@@ -5,7 +5,7 @@ import { sameRule } from '../../domain/recurrence.ts';
 import { holderOf, refusal } from '../../domain/permissions.ts';
 import { REWARDS, type Effort } from '../../domain/rewards.ts';
 import type { Priority, ReminderSpec, TaskDraft } from '../../domain/types.ts';
-import { openingDate, settlingDay } from '../../domain/schedule.ts';
+import { assigneeOf, openingDate, settlingDay } from '../../domain/schedule.ts';
 import { toRow } from '../../domain/views.ts';
 import { DRAFT, emptyDraft } from '../../services/tasks.ts';
 import { useApp, type EditTarget } from '../state.tsx';
@@ -88,9 +88,15 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
     : start.row?.occ.status === 'open' && start.task?.recurrence && sameRule(d.recurrence, start.task.recurrence) ? start.row.occ.scheduledDate
       : openingDate(d.recurrence, settled, settlingDay(d, user, now), user.timezone);
 
+  // What the task looks like now, for saving on top of it after a warning.
+  const current = start.task ? space.tasks.find((t) => t.id === start.task!.id) : undefined;
+  const openNow = start.task ? space.occurrences.find((o) => o.taskId === start.task!.id && o.status === 'open') : undefined;
+  // Someone may have taken or handed back the date since. The warning is the moment to show it, unless a person was picked here.
+  const assigneeId = stale && held && !named && !single && !d.recurrence && current && openNow ? assigneeOf(current, openNow) : d.assigneeId;
+
   const save = async (over = expect) => {
     const draft: TaskDraft = {
-      ...d, tags: tags[single ? 'one' : 'series'].split(/[,\s]+/),
+      ...d, assigneeId, tags: tags[single ? 'one' : 'series'].split(/[,\s]+/),
       subtasks: step.trim() ? [...d.subtasks, { id: crypto.randomUUID(), title: step.trim() }] : d.subtasks,
     };
     setSaving(true);
@@ -112,12 +118,10 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
     }
   };
 
-  // What the task looks like now, for saving on top of it after a warning.
-  const current = start.task ? space.tasks.find((t) => t.id === start.task!.id) : undefined;
-  const openNow = start.task ? space.occurrences.find((o) => o.taskId === start.task!.id && o.status === 'open') : undefined;
   const canOverwrite = !!current && !current.deletedAt && (!single || openNow?.id === expect?.occurrence?.id);
   const overwrite = () => {
     const next = { task: current!.version, ...(openNow ? { occurrence: { id: openNow.id, version: openNow.version } } : {}) };
+    if (assigneeId !== d.assigneeId) set({ assigneeId });
     setExpect(next); setStale(false); void save(next);
   };
 
@@ -173,7 +177,7 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
           )}
           {space.members.length > 1 && (
             <Field label="Assigned to">
-              <select value={d.assigneeId ?? ''} onChange={(e) => { if (!single) setNamed(true); set({ assigneeId: e.target.value || null }); }}>
+              <select value={assigneeId ?? ''} onChange={(e) => { if (!single) setNamed(true); set({ assigneeId: e.target.value || null }); }}>
                 <option value="">Anyone</option>
                 {space.members.map((m) => <option key={m.userId} value={m.userId}>{m.userId === me ? `${m.name} (you)` : m.name}</option>)}
               </select>

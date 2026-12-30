@@ -76,6 +76,34 @@ test('turning off repeats shows who will have the task, and saves that', async (
   await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveAttribute('title', 'Assigned to Robin');
 });
 
+test('turning off repeats over a claim made meanwhile shows it and keeps it', async ({ page, context }) => {
+  await demo(page);
+  await space(page, 'Maple Street');
+  await go(page, 'all');
+  const actions = page.getByRole('button', { name: 'Actions for Pay the electric bill' });
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Hand back' }).click();
+  await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Pay the electric bill/ }).click();
+  const who = page.getByRole('dialog').getByLabel('Assigned to');
+  await page.getByRole('radio', { name: 'Never' }).check({ force: true });
+  await expect(who).toHaveValue('');
+
+  const other = await context.newPage();
+  await other.goto('/#/all');
+  await other.getByRole('button', { name: 'Actions for Pay the electric bill' }).click();
+  await other.getByRole('menuitem', { name: 'Take this on' }).click();
+  await expect(task(other, 'Pay the electric bill').locator('.person')).toHaveCount(1);
+  await other.close();
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('This task changed since you opened it.')).toBeVisible();
+  await expect(who).toHaveValue('robin');
+  await page.getByRole('button', { name: 'Save mine instead' }).click();
+  await toast(page, 'Saved.');
+  await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveAttribute('title', 'Assigned to Robin');
+});
+
 test('back up, start over, restore, and reset the demo', async ({ page }) => {
   await demo(page);
   await go(page, 'settings/data');
