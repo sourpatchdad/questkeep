@@ -195,10 +195,13 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
   }, [clear]);
   useEffect(() => {
     const box = input.current!;
-    // This runs before the browser changes the box, so what is typed or pasted lands in an empty one wherever the cursor was.
+    // This runs before the browser changes the box, so what is typed or pasted starts afresh wherever the cursor was.
     const before = (e: InputEvent) => {
       if (!sent.current || e.inputType === 'insertLineBreak') return;
-      if (e.inputType.startsWith('insert')) letGo(); else e.preventDefault();
+      if (!e.inputType.startsWith('insert')) return e.preventDefault();
+      letGo();
+      // Safari drops the letter when the box changes under it, so put it in here.
+      if (e.cancelable && e.data) { e.preventDefault(); setText(e.data.replace(/[\r\n]+/g, ' ').slice(0, box.maxLength)); }
     };
     // An input method must find the box empty before it starts to compose. 229 is the key code it sends.
     const compose = (e: KeyboardEvent) => { if (e.keyCode === 229) letGo(); };

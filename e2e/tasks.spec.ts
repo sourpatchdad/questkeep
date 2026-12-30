@@ -215,6 +215,17 @@ test('typing over a task that is being saved starts the next one, wherever the c
   await expect(finish(page, 'Oil the gate')).toHaveCount(2);
   await quick(page).fill('');
 
+  letGo = await start();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+v');
+  await page.keyboard.type(' again');
+  await expect(quick(page)).toHaveValue('Oil the gate again');
+  await letGo();
+  await expect(finish(page, 'Oil the gate')).toHaveCount(3);
+  await quick(page).fill('');
+
   // Only Chromium lets a test drive an input method.
   if (browserName !== 'chromium') return;
   letGo = await start();
@@ -227,7 +238,7 @@ test('typing over a task that is being saved starts the next one, wherever the c
   await cdp.send('Input.insertText', { text: '川' });
   await expect(quick(page)).toHaveValue('川');
   await letGo();
-  await expect(finish(page, 'Oil the gate')).toHaveCount(3);
+  await expect(finish(page, 'Oil the gate')).toHaveCount(4);
   await expect(quick(page)).toHaveValue('川');
 });
 
