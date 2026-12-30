@@ -1,0 +1,36 @@
+# What must always be true
+
+Each rule names where the code keeps it. `src/services/backupCheck.ts` checks most of them again on every restore, and `src/services/random.test.ts` checks them after every step of random work.
+
+## Tasks and dates
+
+1. A task has at most one open date. An active task has none only when its schedule has run out.
+2. A finished or skipped date never changes, except when that exact date is reopened. No edit, move, or new schedule writes over it.
+3. Every date belongs to one revision of its task's schedule. Changing the repeat rule, start, or end begins a new revision. Changing the name, time, or time zone does not.
+4. Only the latest settled date of the current revision can be reopened, and never while the task is archived or deleted.
+5. History shows the name, list, effort, and person as they were when the date was settled.
+6. A date is an all-day calendar date or a wall-clock time in a named zone. It is never stored as a shifted timestamp.
+
+## Coins and XP
+
+7. A balance is the sum of ledger entries. Nothing stores a balance.
+8. Finishing pays once. Reopening returns exactly what that finish paid. The database refuses a second entry with the same key.
+9. A repeated purchase request returns the first result. The same request id with different contents is refused.
+10. Nobody loses an item they bought.
+
+## Reminders
+
+11. A date has at most one reminder, and it goes to one person who is still a member.
+12. A reminder counts as shown only after the browser accepted it. The list inside the app does not depend on notifications.
+13. A snooze, dismissal, or delivery survives any edit that leaves the reminder's moment and person alone.
+
+## People and spaces
+
+14. Every service call checks membership and the [permission table](PERMISSIONS.md) inside the same transaction as its write.
+15. A form saves only over the version it opened with, unless the person chooses to replace the newer one.
+
+## Stored data
+
+16. A failed upgrade or restore leaves the data as it was.
+17. Before own data is replaced or upgraded, a copy is set aside on the device.
+18. Data that cannot be opened is never treated as a first visit.
