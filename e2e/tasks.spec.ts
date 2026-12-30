@@ -13,7 +13,7 @@ test('add, edit, finish, and reopen a task, with everything kept after a refresh
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(task(page, 'Call the dentist about Thursday')).toContainText('3:30 PM');
 
-  await finish(page, 'Call the dentist about Thursday').check();
+  await finish(page, 'Call the dentist about Thursday').click();
   await toast(page, '+10 coins, +10 XP');
   await coins(page, 10);
   await page.reload();
@@ -55,7 +55,7 @@ test('the same schedule built by hand in the editor', async ({ page }) => {
 test('finishing a repeating task brings up the right next date', async ({ page }) => {
   await demo(page);
   // Monday's watering, finished on Tuesday: Wednesday is next.
-  await finish(page, 'Water the plants').check();
+  await finish(page, 'Water the plants').click();
   await toast(page, /Next: Tomorrow|Next: Wed/);
   await go(page, 'upcoming');
   await expect(finish(page, 'Water the plants')).toHaveCount(1);
@@ -64,7 +64,7 @@ test('finishing a repeating task brings up the right next date', async ({ page }
   await page.getByRole('button', { name: /^Space: / }).click();
   await page.getByRole('menuitemradio', { name: /Field office/ }).click();
   await go(page, 'today');
-  await finish(page, 'Follow up with Hartwell Supply').check();
+  await finish(page, 'Follow up with Hartwell Supply').click();
   await toast(page, /Next: .*Jan 26/);
 });
 
@@ -81,7 +81,7 @@ test('a missed date can be skipped, moved, or edited alone without touching the 
   await page.getByRole('radio', { name: /^Only / }).check();
   await page.getByLabel('Name', { exact: true }).fill('Walk with Lee');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await finish(page, 'Walk with Lee').check();
+  await finish(page, 'Walk with Lee').click();
   await go(page, 'upcoming');
   await expect(finish(page, 'Walk for 20 minutes')).toBeVisible();
 });

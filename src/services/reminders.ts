@@ -45,7 +45,9 @@ export async function syncReminder(ctx: ServiceContext, tx: Tx, task: Task, occ:
   const had = await store.get(occ.id);
   if (had && had.dueAt === want.dueAt && had.userId === want.userId) return;
   const now = ctx.clock.now();
-  if (keepRung && had && had.userId === want.userId && had.dueAt <= now) { await store.put({ ...had, dueAt: want.dueAt }); return; }
+  // A snooze or a dismissal shows that it rang, even when an earlier change of settings moved its moment ahead.
+  const rang = had && (had.dueAt <= now || had.fireAt !== had.dueAt || had.status === 'dismissed' || had.deliveredAt !== null);
+  if (keepRung && rang && had.userId === want.userId) { await store.put({ ...had, dueAt: want.dueAt }); return; }
   // One whose moment has long passed stays quiet instead of firing late.
   if (want.dueAt < now - 24 * 60 * MINUTE) want.status = 'dismissed';
   // Undoing a finished task brings its reminder back to the list without a second pop-up.

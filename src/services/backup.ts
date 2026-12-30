@@ -71,7 +71,7 @@ export async function replaceAll(ctx: ServiceContext, fill: (tx: Tx) => Promise<
     const before = await readAll(tx), any = STORES.some((s) => before[s].length > 0);
     const mode = (before.meta[0] as Meta | undefined)?.mode;
     // An account nobody has put anything into is not worth a copy.
-    const unused = mode === 'own' && !['tasks', 'characters', 'lists', 'ledger'].some((s) => before[s as StoreName].length);
+    const unused = mode === 'own' && before.workspaces.length < 2 && !['tasks', 'characters', 'lists', 'ledger'].some((s) => before[s as StoreName].length);
     const keep = any && (copy === 'any' || (mode !== 'demo' && !unused));
     if (onlyIfEmpty && any) throw new DomainError('conflict', 'There is already something saved here. Nothing was changed.');
     const copies = whole.objectStore('recovery');

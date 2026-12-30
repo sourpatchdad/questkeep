@@ -10,7 +10,7 @@ test('switching spaces shows only what belongs there', async ({ page }) => {
   await space(page, 'Field office');
   await expect(finish(page, 'Follow up with Hartwell Supply')).toBeVisible();
   await expect(page.locator('.coins, .scene-panel, .mini')).toHaveCount(0);
-  await finish(page, 'Follow up with Hartwell Supply').check();
+  await finish(page, 'Follow up with Hartwell Supply').click();
   await toast(page, 'Finished “Follow up with Hartwell Supply”.');
   await expect(page.locator('.toast', { hasText: 'coins' })).toHaveCount(0);
 });
@@ -67,7 +67,7 @@ test('back up, start over, restore, and reset the demo', async ({ page }) => {
   await page.getByRole('button', { name: 'Replace my data' }).click();
   await toast(page, 'Backup restored.');
   await go(page, 'today');
-  await finish(page, 'Book a dental cleaning').check();
+  await finish(page, 'Book a dental cleaning').click();
   await go(page, 'settings/data');
   await page.getByRole('button', { name: 'Reset the demo' }).click();
   await page.getByRole('button', { name: 'Replace with the demo' }).click();

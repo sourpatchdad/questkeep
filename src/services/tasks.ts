@@ -244,6 +244,9 @@ export function taskService(ctx: ServiceContext) {
 
         // The schedule itself changed: start a new revision, replace the open date, and leave everything settled as it is.
         next.revision = task.revision + 1;
+        // Whoever had already taken the open date keeps it, unless this edit names someone. A one-off keeps that on the task.
+        const claim = task.assigneeId === next.assigneeId ? open?.override?.assigneeId : undefined;
+        if (claim !== undefined && !next.recurrence) next.assigneeId = claim;
         await saveTask(tx, next);
         if (open) {
           await tx.objectStore('occurrences').delete(open.id);
@@ -254,8 +257,7 @@ export function taskService(ctx: ServiceContext) {
         const date = next.recurrence ? openingDate(next.recurrence, settled, settlingDay(next, user, now()), user.timezone) : next.dueDate;
         if (next.recurrence && !date) return { task: next, open: null };
         const first = makeOccurrence(next, date, 1);
-        // Whoever had already taken the open date keeps it, unless this edit names someone.
-        if (open?.override?.assigneeId !== undefined && task.assigneeId === next.assigneeId) first.override = { assigneeId: open.override.assigneeId };
+        if (claim !== undefined && next.recurrence) first.override = { assigneeId: claim };
         await openDate(tx, next, first);
         return { task: next, open: first };
       });

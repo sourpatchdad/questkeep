@@ -28,7 +28,7 @@ test('a one-date change is refused once that date is finished', async ({ page, c
   const other = await context.newPage();
   await other.clock.install({ time: new Date(NOW) });
   await other.goto('/');
-  await finish(other, 'Walk for 20 minutes').check();
+  await finish(other, 'Walk for 20 minutes').click();
   await toast(other, 'Next:');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('This date was finished or replaced');
@@ -40,7 +40,7 @@ test('a one-date change is refused once that date is finished', async ({ page, c
 test('a new schedule leaves finished dates alone', async ({ page }) => {
   await own(page);
   await add(page, 'Stretch every day');
-  await finish(page, 'Stretch').check();
+  await finish(page, 'Stretch').click();
   await toast(page, 'Next:');
   await expect(finish(page, 'Stretch')).toHaveCount(0);
   await go(page, 'upcoming');
@@ -234,7 +234,7 @@ test('a number out of range is corrected on screen before it is saved', async ({
 
 test('looking as someone else clears the last person\'s Undo', async ({ page }) => {
   await demo(page);
-  await finish(page, 'Walk for 20 minutes').check();
+  await finish(page, 'Walk for 20 minutes').click();
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   await go(page, 'settings');
   await page.getByRole('radio', { name: 'Sam' }).click();
@@ -245,7 +245,7 @@ test('looking as someone else clears the last person\'s Undo', async ({ page }) 
 test('the form says what will not be saved or cannot be undone', async ({ page }) => {
   await own(page);
   await add(page, 'Stretch every day');
-  await finish(page, 'Stretch').check();
+  await finish(page, 'Stretch').click();
   await toast(page, 'Next:');
   await expect(finish(page, 'Stretch')).toHaveCount(0);
   await go(page, 'upcoming');

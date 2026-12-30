@@ -45,6 +45,14 @@ export interface TaskRow {
   sealed: string | null;
 }
 
+/** The open date of each task, worked out once for each load. */
+const opened = new WeakMap<SpaceSnapshot, Map<Id, TaskOccurrence>>();
+function openDates(s: SpaceSnapshot): Map<Id, TaskOccurrence> {
+  let m = opened.get(s);
+  if (!m) opened.set(s, m = new Map(s.occurrences.filter((o) => o.status === 'open').map((o) => [o.taskId, o])));
+  return m;
+}
+
 export function toRow(s: SpaceSnapshot, task: Task, occ: TaskOccurrence, today: ISODate): TaskRow {
   const open = occ.status === 'open';
   // A settled date shows the task as it was then. An open one shows the task now, with its own changes on top.
@@ -52,7 +60,8 @@ export function toRow(s: SpaceSnapshot, task: Task, occ: TaskOccurrence, today: 
   const due = dueFor(s.zone, o.timezone, occ.dueDate, occ.dueTime);
   const assigneeId = occ.record ? occ.record.assigneeId : assigneeOf(task, occ);
   const standing: Standing = { me: s.me.userId, role: s.me.role, assigneeId, createdBy: task.createdBy, settledBy: occ.settledBy };
-  const whole: Standing = { ...standing, assigneeId: open ? holderOf(task, assigneeId) : task.assigneeId };
+  const held = open ? occ : task.assigneeId ? undefined : openDates(s).get(task.id);
+  const whole: Standing = { ...standing, assigneeId: held ? holderOf(task, assigneeOf(task, held)) : task.assigneeId };
   const list = s.lists.find((l) => l.id === o.listId) ?? null;
   const overdue = open && !!due && due.date < today;
   return {

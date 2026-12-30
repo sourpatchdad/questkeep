@@ -64,7 +64,7 @@ test('not enough coins and locked items say so and offer no buy button', async (
 
 test('undo after spending the coins goes below zero and recovers', async ({ page }) => {
   await own(page);
-  for (const t of ['One', 'Two', 'Three', 'Four']) { await add(page, t); await finish(page, t).check(); await toast(page, `Finished “${t}”`); }
+  for (const t of ['One', 'Two', 'Three', 'Four']) { await add(page, t); await finish(page, t).click(); await toast(page, `Finished “${t}”`); }
   await coins(page, 40);
   await go(page, 'shop');
   await page.getByRole('button', { name: /^Haymaker straw hat/ }).click();
@@ -74,7 +74,7 @@ test('undo after spending the coins goes below zero and recovers', async ({ page
   await page.locator('summary', { hasText: 'Finished today' }).click();
   await page.getByRole('checkbox', { name: 'Reopen Four' }).click();
   await coins(page, -10);
-  await finish(page, 'Four').check();
+  await finish(page, 'Four').click();
   await coins(page, 0);
 });
 
@@ -132,7 +132,7 @@ test('turning the character off leaves a plain task manager', async ({ page }) =
   await go(page, 'today');
   await expect(page.getByRole('link', { name: 'Shop' })).toHaveCount(0);
   await expect(page.locator('.world, .mini')).toHaveCount(0);
-  await finish(page, 'Book a dental cleaning').check();
+  await finish(page, 'Book a dental cleaning').click();
   await toast(page, 'Finished “Book a dental cleaning”.');
   await expect(page.locator('.toast', { hasText: 'coins' })).toHaveCount(0);
 });

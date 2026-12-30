@@ -109,7 +109,7 @@ const upload = (page: Page, text: string) => page.getByLabel('Backup file').setI
 test('a restore shows what it holds first, sets the old data aside, and can be put back', async ({ page }) => {
   await own(page);
   await add(page, 'Mine to keep');
-  await finish(page, 'Mine to keep').check();
+  await finish(page, 'Mine to keep').click();
   await coins(page, 10);
   await go(page, 'settings/data');
   await upload(page, fixture('v1-demo'));

@@ -49,6 +49,12 @@ describe('copies set aside', () => {
   });
 });
 
+it('keeps a copy of an account that holds only a shared space', async () => {
+  await k.s.people.createSpace(k.me, { name: 'Home', kind: 'household', plain: false });
+  await k.s.session.startDemo(ZONE, { replace: true });
+  expect(await k.s.backup.copies()).toHaveLength(1);
+});
+
 describe('a backup the app writes is one it can read', () => {
   const roundTrip = async () => k.s.backup.importAll(await k.s.backup.exportAll());
   it('limits what a form can save', async () => {
@@ -117,6 +123,29 @@ describe('people coming and going', () => {
   });
 });
 
+describe('a claimed series that becomes a one-off', () => {
+  let home: string, id: string;
+  beforeEach(async () => {
+    await k.s.session.startDemo(ZONE, { replace: true });
+    home = (await k.s.people.spaces('robin')).find((x) => x.kind === 'household')!.id;
+    const t = await k.s.tasks.create('robin', home, draft({ recurrence: daily(), dueDate: '2027-01-05' }));
+    const open = async () => (await k.db.getAllFromIndex('occurrences', 'byTask', t.id)).find((o) => o.status === 'open')!.id;
+    await k.s.tasks.claim('sam', await open(), true);
+    await k.s.tasks.update('sam', t.id, draft({ dueDate: '2027-01-05' }));
+    id = await open();
+  });
+  it('can be handed back', async () => {
+    await k.s.tasks.claim('sam', id, false);
+    expect((await k.s.tasks.complete('robin', id)).changed).toBe(true);
+  });
+  it('can be claimed by someone else after the first person leaves', async () => {
+    await k.s.people.removeMember('robin', home, 'sam');
+    await k.s.people.addMember('robin', home, 'jo');
+    await k.s.tasks.claim('jo', id, true);
+    await expect(k.s.tasks.complete('robin', id)).rejects.toMatchObject({ code: 'forbidden' });
+  });
+});
+
 describe('changing when all-day reminders ring', () => {
   const settings = (allDayReminderTime: string) => k.s.people.updateSettings(k.me, { allDayReminderTime });
   it('leaves alone one that already rang', async () => {
@@ -135,6 +164,19 @@ describe('changing when all-day reminders ring', () => {
   });
 });
 
+it('leaves a dismissed or snoozed reminder alone however many times the setting changes', async () => {
+  const at = async (title: string) => (await k.add(title, { dueDate: '2027-01-05', reminder: { type: 'at-due' } })).occ();
+  const gone = await at('Gone'), later = await at('Later');
+  k.clock.advance(3_600_000);
+  await k.s.reminders.dismiss(k.me, gone);
+  await k.s.reminders.snooze(k.me, later, 'hour');
+  for (const allDayReminderTime of ['18:00', '18:30', '19:15']) await k.s.people.updateSettings(k.me, { allDayReminderTime });
+  k.clock.advance(3_600_000);
+  expect((await k.s.reminders.due(k.me)).map((r) => r.reminder.id)).toEqual([later]);
+  k.clock.advance(12 * 3_600_000);
+  expect((await k.s.reminders.due(k.me)).map((r) => r.reminder.id)).toEqual([later]);
+});
+
 describe('upgrading', () => {
   const v1 = () => JSON.parse(readFileSync(new URL('./fixtures/v1-edited.json', import.meta.url), 'utf8')) as { stores: Stores };
   /** One task as the first version stored it, with its dates. */
@@ -146,6 +188,12 @@ describe('upgrading', () => {
     const at = Date.parse('2027-01-01T14:00:00Z'); // an hour before today's setting calls for
     const out = upgradeFrom1(withTask({ reminder: { type: 'at-due' } }, [{ id: 't@once', scheduledDate: '2027-01-01', dueDate: '2027-01-01', status: 'open', sequence: 1 }], [{ id: 't@once', taskId: 't', workspaceId: 'space-me', userId: 'me', fireAt: at, ...was }]));
     expect((out.reminders as Reminder[])[0]).toMatchObject(was);
+  });
+  it('keeps the count of a limited series that is already over', () => {
+    const recurrence = { kind: 'after-completion', interval: 1, unit: 'day', start: '2027-01-01', end: { type: 'count', count: 3 } };
+    const done = (n: number, date: string, at: string, next: string | null) => ({ id: `t@#${n}`, scheduledDate: date, dueDate: date, status: 'done', sequence: n, completions: 1, settledAt: Date.parse(at), settledBy: 'me', successorId: next });
+    const out = upgradeFrom1(withTask({ recurrence }, [done(1, '2027-01-01', '2027-01-02T05:30:00Z', 't@#2'), done(2, '2027-01-03', '2027-01-04T05:30:00Z', 't@#3'), done(3, '2027-01-05', '2027-01-05T18:00:00Z', null)]));
+    expect((out.occurrences as { id: string; position: number }[]).find((o) => o.id === 't@#3')!.position).toBe(3);
   });
   it('keeps counting a limited series when only the time zone changed', () => {
     const recurrence = { kind: 'after-completion', interval: 1, unit: 'day', start: '2027-01-01', end: { type: 'count', count: 3 } };

@@ -41,12 +41,13 @@ export function upgradeFrom1(from: Stores): Stores {
     const claimed = !task.recurrence && open?.override?.assigneeId !== undefined;
     task.assigneeId = still(claimed ? open!.override!.assigneeId! : old.assigneeId);
     // The first version counted "after 10 times" by this number, so an unbroken line of dates keeps its count.
-    const last = open && unbroken(mine, open) ? open.sequence : current.length + 1;
+    const chain = open ? [...current, open] : current, end = chain.at(-1);
+    const last = end && unbroken(mine, end) ? end.sequence : chain.length;
     tasks.push(task);
     for (const o of mine) {
       const { sequence, titleWhenSettled, ...keep } = o;
       const at = o.status === 'open' ? current.length : current.indexOf(o);
-      const place = open ? last - current.length + at : at + 1;
+      const place = last - (chain.length - 1) + at;
       const v = { ...o.override };
       if (claimed && o === open) delete v.assigneeId;
       else if (o === open && v.assigneeId) v.assigneeId = still(v.assigneeId);
@@ -82,10 +83,10 @@ export function upgradeFrom1(from: Stores): Stores {
   };
 }
 
-/** True when every date is linked to the next, from the first one to the open one. */
-function unbroken(all: Occurrence1[], open: Occurrence1): boolean {
+/** True when every date is linked to the next, from the first one to this last one. */
+function unbroken(all: Occurrence1[], end: Occurrence1): boolean {
   const line = [...all].sort((a, b) => a.sequence - b.sequence);
-  return line.at(-1) === open && line.every((o, i) => o.sequence === i + 1 && (o === open || o.successorId === line[i + 1]!.id));
+  return line.at(-1) === end && line.every((o, i) => o.sequence === i + 1 && (o === end || o.successorId === line[i + 1]!.id));
 }
 
 /** Settled dates that provably belong to the task's present schedule, oldest first. */

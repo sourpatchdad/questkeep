@@ -3,7 +3,7 @@ import { demo, finish, go, open, quick } from './helpers.ts';
 
 const SHOTS: Record<string, (page: Page) => Promise<unknown>> = {
   today: demo,
-  'today-finished': async (page) => { await demo(page); await finish(page, 'Book a dental cleaning').check(); await expect(page.locator('.toast')).toBeVisible(); },
+  'today-finished': async (page) => { await demo(page); await finish(page, 'Book a dental cleaning').click(); await expect(page.locator('.toast')).toBeVisible(); },
   'character-creation': async (page) => {
     await open(page);
     await page.getByRole('button', { name: 'Create my character' }).click();
