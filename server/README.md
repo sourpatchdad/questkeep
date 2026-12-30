@@ -7,17 +7,18 @@ This is the start of the server described in [Household alpha](../docs/HOUSEHOLD
 You need Docker with Compose. From the top of the repository:
 
 ```
-docker compose -f deploy/compose.yml up -d --build --wait
+cd deploy
+docker compose up -d --build --wait
 ```
 
 Open http://localhost:8080. The page says the server is running. The first start makes the passwords and prepares the database.
 
 ```
-docker compose -f deploy/compose.yml logs
-docker compose -f deploy/compose.yml down
+docker compose logs
+docker compose down
 ```
 
-`down` keeps the database and the secrets. `down -v` deletes both for good.
+`down` keeps the database and the secrets. `down -v` deletes both for good. [Backups, secrets, and recovery](../docs/BACKUP.md) covers the rest of looking after a server.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -26,7 +27,7 @@ docker compose -f deploy/compose.yml down
 | `QUESTKEEP_PORT` | `8080` | The port on this machine. If you change it for local use, change the public address to match |
 | `QUESTKEEP_VERSION` | `local` | The image tag |
 
-Set them in the environment. Put anything else that belongs to one machine in `deploy/compose.override.yml`, which Git ignores, and add `-f deploy/compose.override.yml` to the commands. The server speaks plain HTTP and expects a proxy in front of it for HTTPS.
+Set them in the environment. Put anything else that belongs to one machine in `deploy/compose.override.yml`, which Git ignores and Compose reads by itself. The server speaks plain HTTP and expects a proxy in front of it for HTTPS.
 
 | Service | What it does |
 | --- | --- |

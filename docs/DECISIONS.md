@@ -28,4 +28,6 @@
 
 **The app's database user cannot change tables.** A separate short job upgrades the database under its own password, which the running server never receives.
 
+**A restore loads beside the live data first.** Stopping the server and overwriting its database would be simpler. A damaged file would then leave a household with nothing. Loading beside it costs disk space until someone deletes the old copy.
+
 **Continuous integration runs the oldest supported Node and the current one.** Node 22.18.0 is fixed and Node 24 takes its latest release. The browsers are the ones the locked Playwright version names. Actions are pinned to a commit. The workflow can read the code and nothing else.

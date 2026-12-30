@@ -1,12 +1,15 @@
-"""Make the secrets a new install needs, once. Existing ones are never read out or replaced.
+"""Make the secrets a new install needs, once. Existing ones are never read out, and replaced only when named.
 
 Each service gets a folder with only what it uses, readable only by it. Run as
 root by the `secrets` service. Takes the folder that holds the three folders.
+`--replace` is for deploy/new-secrets.sh, which also tells the database.
 """
 
+import argparse
 import os
 import secrets
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 POSTGRES, APP = 999, 10001
@@ -17,16 +20,16 @@ FILES = {
 }
 
 
-def main(root: Path) -> None:
+def main(root: Path, replace: Collection[str] = ()) -> None:
     for name, places in FILES.items():
         paths = [(root / folder / name, owner) for folder, owner in places]
         there = [p for p, _ in paths if p.exists()]
-        if there and len(there) < len(paths):
+        if name not in replace and there and len(there) < len(paths):
             sys.exit(
-                f"{name} is missing from one service's folder but not another's. Restore the secrets from your backup. "
+                f"{name} is missing from one service's folder but not another's. Run deploy/new-secrets.sh {name}. "
                 "On a first install that was cut short, remove the volumes and start again."
             )
-        if there:
+        if there and name not in replace:
             continue
         value, ready = secrets.token_urlsafe(48), []
         for path, owner in paths:
@@ -41,9 +44,13 @@ def main(root: Path) -> None:
                 os.chown(new, owner, owner)
             ready.append((new, path))
         for new, path in ready:
-            new.rename(path)
+            new.replace(path)
         print(f"Made {name}.")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--replace", nargs="+", choices=FILES, default=[])
+    asked = parser.parse_args()
+    main(asked.root, asked.replace)

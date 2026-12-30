@@ -20,6 +20,7 @@ from ninja.errors import AuthenticationError, HttpError
 
 import make_secrets
 from household.management.commands import contract
+from household.models import ServerState
 from questkeep.api import api, broken
 from rules.errors import STATUS, Refused
 from rules.shapes import TaskDraft
@@ -151,6 +152,14 @@ FORBIDDEN = [
 ]
 
 
+@pytest.mark.django_db
+def test_after_a_restore_every_device_loads_again() -> None:
+    call_command("after_restore", verbosity=0)
+    first = ServerState.objects.get().epoch
+    call_command("after_restore", verbosity=0)
+    assert ServerState.objects.get().epoch != first
+
+
 @pytest.mark.django_db(transaction=True)
 def test_the_app_cannot_change_the_schema(tmp_path: Path) -> None:
     (tmp_path / "password").write_text("made-up-app")
@@ -230,7 +239,14 @@ def test_secrets_are_made_once_and_only_where_needed(tmp_path: Path) -> None:
     assert all(len(v) >= 60 for v in made.values())
     make_secrets.main(tmp_path)
     assert made == {str(p.relative_to(tmp_path).as_posix()): p.read_text() for p in tmp_path.rglob("*") if p.is_file()}
-    (tmp_path / "web" / "app-password").chmod(0o600)
+    for p in tmp_path.rglob("*"):
+        p.chmod(0o700)  # Windows will not replace a read-only file. Linux, where this runs, does.
+    make_secrets.main(tmp_path, ["secret-key"])
+    now = {str(p.relative_to(tmp_path).as_posix()): p.read_text() for p in tmp_path.rglob("*") if p.is_file()}
+    assert {name for name in made if made[name] != now[name]} == {"migrate/secret-key", "web/secret-key"}
+    assert now["migrate/secret-key"] == now["web/secret-key"]
     (tmp_path / "web" / "app-password").unlink()
     with pytest.raises(SystemExit):
         make_secrets.main(tmp_path)
+    make_secrets.main(tmp_path, ["app-password"])
+    make_secrets.main(tmp_path)

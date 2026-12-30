@@ -67,8 +67,10 @@ jobs:
     name: Server starts from nothing
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      COMPOSE_FILE: deploy/compose.yml
+    defaults:
+      run:
+        working-directory: deploy
+        shell: bash -euo pipefail {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +88,10 @@ jobs:
           docker compose down
           docker compose up -d --wait --wait-timeout 180
           curl --fail --silent --show-error http://localhost:8080/readyz
+      - name: Follow the backup guide, losing everything in between
+        run: bash rehearse.sh
+        env:
+          QUESTKEEP_REHEARSE: delete-everything
       - run: docker compose logs
         if: failure()
 
