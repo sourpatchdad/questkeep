@@ -42,6 +42,7 @@ test('a new schedule leaves finished dates alone', async ({ page }) => {
   await add(page, 'Stretch every day');
   await finish(page, 'Stretch').check();
   await toast(page, 'Next:');
+  await expect(finish(page, 'Stretch')).toHaveCount(0);
   await go(page, 'upcoming');
   await page.getByRole('button', { name: /^Stretch/ }).first().click();
   await page.getByLabel('How many').fill('2');
@@ -118,11 +119,15 @@ test('someone else\'s task can be read but not finished or changed', async ({ pa
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   await space(page, 'Maple Street');
   await go(page, 'all');
-  const row = page.getByRole('listitem').filter({ has: page.locator('.check-locked') }).first();
-  await expect(row).toBeVisible();
+  const row = task(page, 'Pay the electric bill');
+  await expect(row.locator('.check-locked')).toBeVisible();
   await row.getByRole('button', { name: /^Actions for/ }).click();
-  await expect(page.getByRole('menuitem', { name: 'View details' }).or(page.getByRole('menuitem', { name: 'Edit' }))).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Skip this date' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: /Skip|Move|Take|Archive|Delete|Edit/ })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'View details' }).click();
+  const form = page.getByRole('dialog');
+  await expect(form).toContainText('Only its assignee, the person who added it, or an admin can change this task.');
+  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await expect(form.getByRole('button', { name: 'Delete' })).toHaveCount(0);
 });
 
 test('a deleted task can be found and restored', async ({ page }) => {
@@ -143,12 +148,12 @@ test('a deleted task can be found and restored', async ({ page }) => {
 test('forty tasks with long names stay readable and sortable', async ({ page }) => {
   await own(page);
   await go(page, 'inbox');
-  for (let i = 1; i <= 40; i++) { await quick(page).fill(`${i}. Ask the property manager about ${i % 3 ? 'the gate' : 'replacing every one of the window screens on the north side before the weather turns'}`); await quick(page).press('Enter'); await expect(quick(page)).toHaveValue(''); }
+  // Added out of order, so only sorting can put them right.
+  for (let n = 0; n < 40; n++) { const i = (n * 7) % 40 + 1;  await quick(page).fill(`${i}. Ask the property manager about ${i % 3 ? 'the gate' : 'replacing every one of the window screens on the north side before the weather turns'}`); await quick(page).press('Enter'); await expect(quick(page)).toHaveValue(''); }
   await go(page, 'all');
   await expect(page.locator('.task')).toHaveCount(40);
   await page.getByLabel('Sort by').selectOption('Name');
-  await expect(page.locator('.task-title').first()).toHaveText(/^1\. /);
-  await expect(page.locator('.task-title').nth(1)).toHaveText(/^2\. /);
+  await expect.poll(async () => (await page.locator('.task-title').allTextContents()).map((t) => parseInt(t.replace(/^\D+/, ''), 10))).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
   await noSidewaysScroll(page, 'All tasks with forty rows');
 });
 
@@ -195,4 +200,79 @@ test('the character keeps a small place when the scene is hidden', async ({ page
   await page.getByRole('button', { name: 'Show character panel' }).click();
   await page.setViewportSize({ width: 1100, height: 720 });
   await expect(page.locator('.mini')).toBeVisible();
+});
+
+test('an archived task can be opened to read, and is changed only after it is restored', async ({ page }) => {
+  await own(page);
+  await quick(page).fill('Old boiler');
+  await page.getByRole('button', { name: 'Add details' }).click();
+  await page.getByLabel('Notes').fill('Serial 4471');
+  await page.getByRole('button', { name: 'Add task' }).click();
+  await page.getByRole('button', { name: 'Actions for Old boiler' }).click();
+  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  await go(page, 'all');
+  await page.getByLabel('Status').selectOption('Archived');
+  await page.getByRole('button', { name: /^Old boiler/ }).click();
+  await expect(page.getByLabel('Notes')).toHaveValue('Serial 4471');
+  await expect(page.getByRole('dialog')).toContainText('Restore this task to change it.');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+});
+
+test('a number out of range is corrected on screen before it is saved', async ({ page }) => {
+  await own(page);
+  await quick(page).fill('Board the train tomorrow 9am');
+  await page.getByRole('button', { name: 'Add details' }).click();
+  await page.getByRole('combobox', { name: /^Reminder/ }).selectOption('Another time before');
+  await page.getByLabel('Unit of time before').selectOption('days');
+  await page.getByLabel('How long before').fill('400');
+  await page.getByLabel('How long before').press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByLabel('How long before')).toHaveValue('60');
+  await page.getByLabel('How long before').press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('looking as someone else clears the last person\'s Undo', async ({ page }) => {
+  await demo(page);
+  await finish(page, 'Walk for 20 minutes').check();
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+  await go(page, 'settings');
+  await page.getByRole('radio', { name: 'Sam' }).click();
+  await toast(page, 'You are looking as Sam.');
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+});
+
+test('the form says what will not be saved or cannot be undone', async ({ page }) => {
+  await own(page);
+  await add(page, 'Stretch every day');
+  await finish(page, 'Stretch').check();
+  await toast(page, 'Next:');
+  await expect(finish(page, 'Stretch')).toHaveCount(0);
+  await go(page, 'upcoming');
+  await page.getByRole('button', { name: /^Stretch/ }).first().click();
+  await page.getByLabel('Notes').fill('Hips first');
+  await page.getByRole('radio', { name: /^Only / }).check();
+  await expect(page.getByText('You also changed every date.')).toBeVisible();
+  await page.getByRole('radio', { name: 'Every date' }).check();
+  await page.getByRole('radio', { name: 'Never' }).check();
+  await expect(page.getByText('This stops the series.')).toBeVisible();
+  await expect(page.locator('.editor-pair input[type=date]')).toHaveValue('2027-01-13');
+  // Escape asks once and then waits for an answer.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Keep editing' })).toBeVisible();
+});
+
+test('the scene keeps moving on a real clock', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'phones show the scene on its own page');
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  // The browser may stamp the first frame before the moment it was asked for.
+  await page.addInitScript(() => { const real = requestAnimationFrame; let first = true; window.requestAnimationFrame = (f) => real((t) => { if (first) { first = false; t -= 50; } f(t); }); });
+  await page.goto('/');
+  const look = () => page.locator('.world canvas').first().evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  await expect(page.locator('.world canvas').first()).toBeVisible();
+  const before = await look();
+  await expect.poll(look).not.toBe(before);
+  expect(problems).toEqual([]);
 });

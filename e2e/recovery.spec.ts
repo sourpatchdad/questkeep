@@ -30,8 +30,15 @@ test('data from the first version opens with everything in place, and a copy is 
   await store(page, 1, fixture('v1-edited'));
   await page.goto('/');
   await heading(page, 'Today');
+  await coins(page, 65);
+  await go(page, 'all');
+  for (const name of ['Overwritten', 'Mixed', 'Steady', 'Filter', 'Coincide']) await expect(finish(page, name)).toHaveCount(1);
   await go(page, 'completed');
-  await expect(page.locator('.task').first()).toBeVisible();
+  await expect(page.locator('.task')).toHaveCount(9);
+  await go(page, 'wardrobe');
+  await expect(page.getByRole('main')).toContainText('Long winter scarf');
+  await go(page, 'character');
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Wren');
   await go(page, 'settings/data');
   await expect(page.locator('.copies')).toContainText('Set aside before an update.');
 });
@@ -153,4 +160,44 @@ test('an address with a stray percent sign does not break the app', async ({ pag
   await go(page, 'today');
   await heading(page, 'Today');
   expect(problems).toEqual([]);
+});
+
+test('data that can never be read still offers a copy, a restore, and a way to start again', async ({ page }) => {
+  await own(page);
+  await add(page, 'Keep me');
+  // The person still belongs to a space that is gone, so every read fails.
+  await page.evaluate(() => new Promise<void>((done) => { const r = indexedDB.open('questkeep'); r.onsuccess = () => { const tx = r.result.transaction('workspaces', 'readwrite'); tx.objectStore('workspaces').clear(); tx.oncomplete = () => { r.result.close(); done(); }; }; }));
+  await page.reload();
+  await expect(page.locator('.trouble h1')).toBeFocused();
+  await notOnboarding(page);
+  await expect(page.getByRole('button', { name: 'Restore from backup' })).toBeVisible();
+  await page.getByRole('button', { name: 'Set this data aside and start fresh' }).click();
+  await page.getByRole('button', { name: 'Set it aside' }).click();
+  await page.getByRole('button', { name: 'Create my character' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await heading(page, 'Today');
+  await go(page, 'settings/data');
+  await page.getByRole('button', { name: 'Copy from before it was replaced' }).click();
+  expect(await saved(page, () => page.getByRole('menuitem', { name: 'Download' }).click())).toContain('Keep me');
+});
+
+test('going to the demo and back twice keeps both copies', async ({ page }) => {
+  await own(page);
+  const toDemo = async () => { await go(page, 'settings/data'); await page.getByRole('button', { name: 'Load the demo' }).click(); await page.getByRole('button', { name: 'Replace with the demo' }).click(); await toast(page, 'The demo is reset.'); };
+  await add(page, 'First life');
+  await toDemo();
+  await go(page, 'settings/data');
+  await page.getByRole('button', { name: 'Start your own' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Copies set aside here stay.');
+  await page.getByRole('button', { name: 'Erase and start' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await add(page, 'Second life');
+  await toDemo();
+  await go(page, 'settings/data');
+  await expect(page.locator('.copies li')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Copy from before it was replaced' }).last().click();
+  await page.getByRole('menuitem', { name: 'Put this back' }).click();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await go(page, 'inbox');
+  await expect(finish(page, 'First life')).toBeVisible();
 });
