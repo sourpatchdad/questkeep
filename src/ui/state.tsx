@@ -4,16 +4,35 @@ import { DomainError } from '../domain/errors.ts';
 import { reached } from '../domain/rewards.ts';
 import type { Id, TaskDraft } from '../domain/types.ts';
 import type { TaskRow } from '../domain/views.ts';
-import type { Services } from '../services/index.ts';
+import type { DeviceServices, SharedServices } from '../services/api.ts';
 import type { AppData, Loaded } from '../services/load.ts';
 import type { DueReminder } from '../services/reminders.ts';
+import type { Expected } from '../services/tasks.ts';
 import { browserChannel } from './notify.ts';
 import { celebrate } from './events.ts';
 
 export interface Toast { id: number; /** Stays until someone closes it. */ stay?: boolean; text: string; tone: 'plain' | 'reward' | 'error'; action?: { label: string; run: () => void } }
 
+/** What a screen needs to know about a server. There is none in the browser build. */
+export interface Link {
+  connected: boolean;
+  /** What still has a change waiting, such as `task:` and an id. Nothing about it may look settled. */
+  unsettled: ReadonlyMap<string, 'asking' | 'choose'>;
+  /** The same by request, for the form that sent it. */
+  waiting: ReadonlyMap<string, 'asking' | 'choose'>;
+  /** Whether a request was written down on this device, and so waits or was settled. */
+  knows(request: string): boolean;
+  /** Which data is on screen. A form sends the one it was opened on. */
+  epoch(): string;
+  /** What someone has typed and not saved. It stays in this tab through a reload or an expired session. */
+  typed: { get(name: string): unknown; /** Null removes it. */ set(name: string, value: unknown): void };
+}
+
 interface AppValue extends AppData {
-  s: Services;
+  s: SharedServices;
+  /** The parts that need the data to live in this browser. Null with a server. */
+  device: DeviceServices | null;
+  link: Link | null;
   me: Id;
   today: ISODate;
   now: number;
@@ -33,7 +52,13 @@ interface AppValue extends AppData {
 }
 
 /** What the editor should open. A draft handed over from quick add says when it was saved, so its text can stay put until then. */
-export type EditTarget = ({ kind: 'row'; key: Id } | { kind: 'task'; taskId: Id } | { kind: 'new'; draft?: Partial<TaskDraft>; onSaved?: () => void; /** The draft is the only copy of what someone typed, so closing asks first. */ only?: boolean }) & { spaceId?: Id };
+export type EditTarget = ({ kind: 'row'; key: Id } | { kind: 'task'; taskId: Id } | { kind: 'new'; draft?: Partial<TaskDraft>; onSaved?: () => void; /** The draft is the only copy of what someone typed, so closing asks first. */ only?: boolean }) & { spaceId?: Id; /** What was typed before the page closed or the session ended. */ kept?: KeptForm; /** The dates a server worked out. */ shown?: Expected['shown'] };
+
+/** The editor as it was, for putting back. */
+export interface KeptForm { taskId: Id | null; spaceId: Id; newId: Id; scope: 'series' | 'one'; series: TaskDraft; one: TaskDraft | null; tags: { series: string; one: string }; step: string; expect: Expected | null; named: boolean; /** What the person changed: every date, only one, or both. A form kept by an earlier version may not say. */ by?: { series: boolean; one: boolean }; /** The request that carries it, once that is written down. Until then this is the only copy. */ sent: string | null }
+
+/** A person gave a change up, or settled it in another tab. Either way they know, and it is no failure to report. */
+export const decided = (e: unknown) => e instanceof DomainError && (e.code === 'dropped' || e.code === 'elsewhere');
 
 const Ctx = createContext<AppValue | null>(null);
 export const useApp = (): AppValue => {
@@ -62,7 +87,7 @@ let drawFrom = 0;
 export const holdScreen = (ms: number) => { drawFrom = performance.now() + ms; };
 
 /** Load once, then again after every change here or in another tab. A failure is reported as one, never as an empty app. */
-export function useAppData(s: Services, version: number) {
+export function useAppData(s: SharedServices, version: number) {
   const [spaceId, setSpaceId] = useState<Id | null>(() => localStorage.getItem(SPACE_KEY));
   const [again, setAgain] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | { state: 'loading' } | { state: 'failed' }>({ state: 'loading' });
@@ -106,7 +131,7 @@ export function useToasts() {
   return { list, drop, toast };
 }
 
-export function AppProvider({ s, data, setSpace, edit, toast, children }: { s: Services; data: AppData; setSpace: (id: Id) => void; edit: AppValue['edit']; toast: AppValue['toast']; children: ReactNode }) {
+export function AppProvider({ s, device = null, link = null, data, setSpace, edit, toast, children }: { s: SharedServices; device?: DeviceServices | null; link?: Link | null; data: AppData; setSpace: (id: Id) => void; edit: AppValue['edit']; toast: AppValue['toast']; children: ReactNode }) {
   const me = data.session.actorId;
   const [now, setNow] = useState(() => s.clock.now());
   const [reminders, setReminders] = useState(data.reminders);
@@ -128,7 +153,7 @@ export function AppProvider({ s, data, setSpace, edit, toast, children }: { s: S
   const attempt = useCallback<AppValue['attempt']>(async (work) => {
     try { return await work(); } catch (e) {
       if (!(e instanceof DomainError)) console.error(e);
-      toast(e instanceof DomainError ? e.message : 'That did not save. Try again.', { tone: 'error' });
+      if (!decided(e)) toast(e instanceof DomainError ? e.message : 'That did not save. Try again.', { tone: 'error' });
       return undefined;
     }
   }, [toast]);
@@ -140,14 +165,14 @@ export function AppProvider({ s, data, setSpace, edit, toast, children }: { s: S
       const same = (a: DueReminder[], b: DueReminder[]) => a.map((r) => r.reminder.id).join() === b.map((r) => r.reminder.id).join();
       // A failed check leaves the list as it was. The next one is seconds away.
       s.reminders.due(me).then((due) => setReminders((old) => (same(old, due) ? old : due))).catch(() => undefined);
-      if (settings.browserNotifications) s.reminders.deliver(me, browserChannel).catch(() => undefined);
+      if (settings.browserNotifications) device?.reminders.deliver(me, browserChannel).catch(() => undefined);
     };
     tick();
     const t = setInterval(tick, 15_000);
     const seen = () => { if (!document.hidden) tick(); };
     document.addEventListener('visibilitychange', seen);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', seen); };
-  }, [s, me, settings.browserNotifications]);
+  }, [s, device, me, settings.browserNotifications]);
 
   const game = settings.game, gameHere = game && !data.space.space.plain;
   const reopen = useCallback(async (row: TaskRow) => {
@@ -173,7 +198,7 @@ export function AppProvider({ s, data, setSpace, edit, toast, children }: { s: S
   }, [attempt, s, me, gameHere, toast, reopen, today]);
 
   const value = useMemo<AppValue>(() => ({
-    ...data, reminders, s, me, today, now, game, gameHere, still, dark, setSpace, toast, attempt, complete, reopen, edit,
-  }), [data, reminders, s, me, today, now, game, gameHere, still, dark, setSpace, toast, attempt, complete, reopen, edit]);
+    ...data, reminders, s, device, link, me, today, now, game, gameHere, still, dark, setSpace, toast, attempt, complete, reopen, edit,
+  }), [data, reminders, s, device, link, me, today, now, game, gameHere, still, dark, setSpace, toast, attempt, complete, reopen, edit]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

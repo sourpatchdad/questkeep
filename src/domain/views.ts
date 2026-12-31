@@ -57,7 +57,7 @@ export function toRow(s: SpaceSnapshot, task: Task, occ: TaskOccurrence, today: 
   const open = occ.status === 'open';
   // A settled date shows the task as it was then. An open one shows the task now, with its own changes on top.
   const o = occ.record ?? { ...task, ...occ.override };
-  const due = dueFor(s.zone, o.timezone, occ.dueDate, occ.dueTime);
+  const due = occ.here ?? dueFor(s.zone, o.timezone, occ.dueDate, occ.dueTime);
   const assigneeId = occ.record ? occ.record.assigneeId : assigneeOf(task, occ);
   const standing: Standing = { me: s.me.userId, role: s.me.role, assigneeId, createdBy: task.createdBy, settledBy: occ.settledBy };
   const held = open ? occ : task.assigneeId ? undefined : openDates(s).get(task.id);

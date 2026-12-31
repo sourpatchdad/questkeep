@@ -35,3 +35,8 @@ Each rule names where the code keeps it. `src/services/backupCheck.ts` checks mo
 17. Before own data is replaced or upgraded, a copy is set aside on the device, and no copy takes the place of another. The one exception is "Erase and start over", which says it removes the copies too. An account with nothing in it gets no copy.
 18. Data that cannot be opened is never treated as a first visit.
 19. Any backup the app writes can be restored by the same version.
+
+## The household server
+
+20. A save is shown as saved only when the server said so, and as not saved only when that is certain. Anything else is shown as being checked.
+21. A change is written down on the device before it is sent. It is sent again only with the same request id, only for the same person, and never to a server that was restored since. Until it is written down, the form that holds the words stays. A person makes a change again only over what they were just shown.

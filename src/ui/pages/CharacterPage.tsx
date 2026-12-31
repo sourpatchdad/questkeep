@@ -5,13 +5,12 @@ import { HAIR_STYLES } from '../../art/character/hair.ts';
 import { DYES, EYE_COLORS, HAIR_COLORS, SKIN_TONES, type Swatch } from '../../art/character/palettes.ts';
 import { ACCESSORIES, BOTTOMS, SHOES, TOPS } from '../../art/character/wear.ts';
 import { STARTER_LOOK } from '../../art/character/starter.ts';
+import { BUILDS } from '../../domain/appearance.ts';
 import { Choice, Field } from '../components/kit.tsx';
-import { PageHead } from '../components/Shell.tsx';
-import { CharacterSprite } from '../components/Sprite.tsx';
+import { APP_NAME, PageHead } from '../components/Shell.tsx';
+import { CharacterSprite, Mark } from '../components/Sprite.tsx';
 import { go } from '../router.ts';
 import { useApp, useMedia } from '../state.tsx';
-
-const BUILDS = [{ id: 'slim', name: 'Narrow' }, { id: 'broad', name: 'Broad' }, { id: 'round', name: 'Round' }] as const;
 
 const PALETTES: { name: string; look: Partial<Appearance> }[] = [
   { name: 'Woodland', look: { topDye: 'forest', bottomDye: 'bark', shoeDye: 'bark', accessoryDye: 'brick' } },
@@ -49,6 +48,15 @@ export function CharacterForm({ first = false, onDone, onSkip, extra }: { first?
   const [part, setPart] = useState<'body' | 'hair' | 'clothes'>('body');
   const [pose, setPose] = useState<AnimationName>('idle');
   const [problem, setProblem] = useState('');
+  // The saved details can arrive after this opened, such as right after a save. They fill in whatever nobody has touched.
+  const [from, setFrom] = useState(extra);
+  if (extra && extra !== from) {
+    const was = from?.appearance ?? STARTER_LOOK, part = <K extends keyof Appearance>(k: K) => ({ [k]: look[k] === was[k] ? extra.appearance[k] : look[k] });
+    setFrom(extra);
+    setLook(Object.assign({}, ...(Object.keys(look) as (keyof Appearance)[]).map(part)) as Appearance);
+    if (name === (from?.name ?? '')) setName(extra.name);
+    if (pronouns === (from?.pronouns ?? '')) setPronouns(extra.pronouns);
+  }
   const set = (p: Partial<Appearance>) => setLook({ ...look, ...p });
   const any = <T extends { id: string }>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)]!.id;
   const shuffle = () => setLook({
@@ -115,5 +123,17 @@ export function CharacterPage() {
       <PageHead title={character ? 'Appearance' : 'Create your character'} sub={belongings.equipped.outfit ? 'Shown in starter clothes. Your equipped items go back on when you save.' : 'Every option here is free.'} />
       <CharacterForm extra={character ?? undefined} onSkip={() => history.back()} onDone={async (v) => { if (await attempt(() => s.people.saveCharacter(me, v))) { toast('Character saved.'); go('wardrobe'); } }} />
     </>
+  );
+}
+
+type Form = { name: string; pronouns: string; appearance: Appearance };
+
+/** The first thing a new person makes. Skipping it gives the starter traveler, who can change later. */
+export function FirstCharacter({ save, name = 'Traveler', problem }: { save: (v: Form) => Promise<void>; name?: string; problem?: string }) {
+  return (
+    <main className="first">
+      <header><div className="brand"><Mark /><span>{APP_NAME}</span></div><h1>Create your character</h1><p>Everything here is free, and you can change it any time.</p>{problem && <p className="problem" role="alert">{problem}</p>}</header>
+      <CharacterForm first onDone={save} onSkip={() => void save({ name, pronouns: '', appearance: STARTER_LOOK })} />
+    </main>
   );
 }

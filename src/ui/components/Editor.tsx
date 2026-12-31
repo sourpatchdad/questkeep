@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatShort, formatTime, formatWithYear } from '../../domain/dates.ts';
 import { DomainError } from '../../domain/errors.ts';
 import { sameRule } from '../../domain/recurrence.ts';
@@ -7,8 +7,8 @@ import { REWARDS, type Effort } from '../../domain/rewards.ts';
 import type { Priority, ReminderSpec, TaskDraft } from '../../domain/types.ts';
 import { assigneeOf, openingDate, settlingDay } from '../../domain/schedule.ts';
 import { toRow } from '../../domain/views.ts';
-import { DRAFT, emptyDraft } from '../../services/tasks.ts';
-import { useApp, type EditTarget } from '../state.tsx';
+import { DRAFT, emptyDraft, type Expected } from '../../services/tasks.ts';
+import { useApp, type EditTarget, type KeptForm } from '../state.tsx';
 import { Icon } from './Icon.tsx';
 import { Choice, Dialog, Field, NumberBox } from './kit.tsx';
 import { RecurrenceFields } from './RecurrenceFields.tsx';
@@ -36,9 +36,15 @@ function CustomReminder({ minutes, onChange }: { minutes: number; onChange: (min
 
 const reminderId = (r: ReminderSpec | null) => (!r ? 'none' : r.type === 'at-due' ? 'at-due' : r.type === 'exact' ? 'exact' : REMINDERS.some((x) => x.id === String(r.minutes)) ? String(r.minutes) : 'custom');
 
-export function Editor({ target, onClose }: { target: EditTarget; onClose: () => void }) {
+const DATE_GONE = 'This date was finished or replaced since you opened it. What you typed is still here to copy.';
+
+interface Start { series: TaskDraft; one: TaskDraft | null }
+const isDirty = (start: Start, series: TaskDraft, one: TaskDraft | null, tags: { series: string; one: string }, step: string, target: EditTarget) =>
+  JSON.stringify([series, one, tags]) !== JSON.stringify([start.series, start.one, { series: start.series.tags.join(', '), one: (start.one?.tags ?? []).join(', ') }]) || !!step.trim() || (target.kind === 'new' && !!target.only);
+
+export function Editor({ target, onClose: shut }: { target: EditTarget; onClose: () => void }) {
   const app = useApp();
-  const { s, me, space, today, now, user, attempt, toast, edit } = app;
+  const { link, s, me, space, today, now, user, attempt, toast, edit } = app;
   const game = useGameHere();
 
   // Read the task once when the editor opens, so a refresh in the background never wipes what is being typed.
@@ -53,32 +59,68 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
     return { task, row, series: series as TaskDraft, one };
   }, []);
 
+  const kept = target.kept;
   // Someone holding one date of a series they may not change starts on that date.
   const whole = start?.task ? refusal('edit', { me, role: space.me.role, createdBy: start.task.createdBy, assigneeId: holderOf(start.task, start.row?.assigneeId ?? null) }) : null;
-  const [scope, setScope] = useState<'series' | 'one'>(whole && start?.one && !refusal('edit', start.row!.standing) ? 'one' : 'series');
-  const [series, setSeries] = useState<TaskDraft>(start?.series ?? emptyDraft(user.timezone));
-  const [one, setOne] = useState<TaskDraft | null>(start?.one ?? null);
-  const [tags, setTags] = useState({ series: (start?.series.tags ?? []).join(', '), one: (start?.one?.tags ?? []).join(', ') });
-  const [step, setStep] = useState('');
+  const [scope, setScope] = useState<'series' | 'one'>(kept ? kept.scope : whole && start?.one && !refusal('edit', start.row!.standing) ? 'one' : 'series');
+  const [series, setSeries] = useState<TaskDraft>(kept?.series ?? start?.series ?? emptyDraft(user.timezone));
+  const [one, setOne] = useState<TaskDraft | null>(kept ? kept.one : start?.one ?? null);
+  const [tags, setTags] = useState(kept?.tags ?? { series: (start?.series.tags ?? []).join(', '), one: (start?.one?.tags ?? []).join(', ') });
+  const [step, setStep] = useState(kept?.step ?? '');
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  /** The dates a server worked out when they differ from what this screen showed. */
+  const [dates, setDates] = useState(target.shown ?? null);
   const [customReminder, setCustomReminder] = useState(false);
   // One id for the life of this form, so pressing Add twice adds one task.
-  const [newId] = useState(() => crypto.randomUUID());
-  const [expect, setExpect] = useState(() => start?.task ? { task: start.task.version, ...(start.row?.occ.status === 'open' ? { occurrence: { id: start.row.occ.id, version: start.row.occ.version } } : {}) } : null);
-  const [named, setNamed] = useState(false);
+  const [newId] = useState(() => kept?.newId ?? crypto.randomUUID());
+  const [expect, setExpect] = useState<Expected | null>(() => {
+    if (kept) return kept.expect;
+    const occ = start?.task && space.occurrences.find((o) => o.taskId === start.task!.id && o.status === 'open'), open = occ ? { id: occ.id, version: occ.version } : null;
+    return start?.task ? { task: start.task.version, ...(start.row?.occ.status === 'open' && open ? { occurrence: open } : {}), ...(link ? { open, epoch: link.epoch() } : {}) } : null;
+  });
+  const [named, setNamed] = useState(kept?.named ?? false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** The request that carries this form, once it is written down on this device. */
+  const [request, setRequest] = useState<string | null>(null);
+  // What was typed for one date can come back after that date was finished. Then there is no such date to save it on, only text to copy.
+  const settledDate = !!kept && one !== null && (!start?.row || start.row.occ.id !== kept.expect?.occurrence?.id);
+  // Typed text stays in this tab until it is saved or given up. This runs before the form can disappear with an expired session.
+  const typed = !!link && !!start && isDirty(start, series, one, tags, step, target);
+  /** Whether the person changed this part. A form that comes back remembers, because the task may be different by now. */
+  const changed = (part: 'series' | 'one') => {
+    const now = JSON.stringify([part === 'one' ? one : series, tags[part]]), first = start?.[part] ?? null;
+    return kept ? kept.by?.[part] || now !== JSON.stringify([kept[part], kept.tags[part]]) : now !== JSON.stringify([first, (first?.tags ?? []).join(', ')]);
+  };
+  const by = { series: changed('series'), one: changed('one') };
+  const keep = (sent: string | null) => {
+    const form: KeptForm = { taskId: start?.task?.id ?? null, spaceId: space.space.id, newId, scope, series, one, tags, step, expect, named, sent, by };
+    link?.typed.set('editor', typed ? form : null);
+  };
+  useEffect(() => { if (link && start) keep(request); }, [link, start, space.space.id, newId, scope, series, one, tags, step, expect, named, request, typed, by.series, by.one]);
+  // An answer can take minutes. By then this form may be closed and another one open, which is not this one's to close.
+  const open = useRef(false);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  const onClose = () => { if (!open.current) return; link?.typed.set('editor', null); shut(); };
+  // The change is on its way without an answer, so nothing here may say that it was saved or was not.
+  // Another change to the same task may be waiting too, and says nothing about this one.
+  const unsettled = saving && request ? link?.waiting.get(request) : undefined;
+  // Now it is for the person to decide, at the top of the page behind this form.
+  useEffect(() => { if (unsettled === 'choose') onClose(); }, [unsettled]);
   if (!start) return null;
 
   const single = scope === 'one' && one !== null;
-  const cannot = start.task?.archivedAt ? 'Restore this task to change it.' : single ? refusal('edit', start.row!.standing) : whole;
+  const cannot = start.task?.archivedAt ? 'Restore this task to change it.' : single ? (settledDate || !start.row ? DATE_GONE : refusal('edit', start.row.standing)) : whole;
   const d = single ? one : series;
-  const set = (patch: Partial<TaskDraft>) => { setError(null); (single ? setOne : setSeries)({ ...d, ...patch } as TaskDraft); };
-  const dirty = JSON.stringify([series, one, tags]) !== JSON.stringify([start.series, start.one, { series: start.series.tags.join(', '), one: (start.one?.tags ?? []).join(', ') }]) || !!step.trim() || (target.kind === 'new' && !!target.only);
+  const set = (patch: Partial<TaskDraft>) => { setError(null); setDates(null); (single ? setOne : setSeries)({ ...d, ...patch } as TaskDraft); };
+  const asking = !!unsettled;
+  const dirty = isDirty(start, series, one, tags, step, target);
   // Only the Discard button discards, so pressing Escape twice loses nothing.
-  const close = () => (dirty ? setLeaving(true) : onClose());
-  const other = single ? JSON.stringify([series, tags.series]) !== JSON.stringify([start.series, start.series.tags.join(', ')]) : JSON.stringify([one, tags.one]) !== JSON.stringify([start.one, (start.one?.tags ?? []).join(', ')]);
+  // Seconds, while it is sent or stands in line. Closing then would leave nothing to say how it ended.
+  const sending = !!link && saving && !asking;
+  const close = () => (sending ? undefined : dirty && !asking ? setLeaving(true) : onClose());
+  const other = by[single ? 'series' : 'one'];
   const held = start.task?.recurrence && start.row?.occ.status === 'open' ? start.row : null;
   const dated = !!(d.recurrence ? d.recurrence.start : d.dueDate);
 
@@ -94,33 +136,42 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
   // Someone may have taken or handed back the date since. The warning is the moment to show it, unless a person was picked here.
   const assigneeId = stale && held && !named && !single && !d.recurrence && current && openNow ? assigneeOf(current, openNow) : d.assigneeId;
 
-  const save = async (over = expect) => {
+  const save = async (over = expect, shown = dates) => {
     const draft: TaskDraft = {
       ...d, assigneeId, tags: tags[single ? 'one' : 'series'].split(/[,\s]+/),
       subtasks: step.trim() ? [...d.subtasks, { id: crypto.randomUUID(), title: step.trim() }] : d.subtasks,
     };
     setSaving(true);
+    setError(null);
+    const sent = (id: string) => { setRequest(id); keep(id); };
+    const stay = () => { setSaving(false); setRequest(null); };
     try {
       if (start.task) {
-        const saved = await s.tasks.update(me, start.task.id, draft, { scope: single ? 'one' : 'series', ...(over ? { expect: single || (start.task.recurrence && !draft.recurrence) ? over : { task: over.task } } : {}) });
+        const saved = await s.tasks.update(me, start.task.id, draft, { sent, scope: single ? 'one' : 'series', ...(over ? { expect: { ...over, ...(shown ? { shown } : {}), ...(single || (start.task.recurrence && !draft.recurrence) ? {} : { occurrence: undefined }) } } : {}) });
         toast(!saved.open && saved.task.recurrence && start.row?.occ.status === 'open' ? 'Saved. This schedule has no dates left, so nothing is open now.' : 'Saved.');
       } else {
-        await s.tasks.create(me, space.space.id, draft, newId);
+        await s.tasks.create(me, space.space.id, draft, newId, shown ?? undefined, sent);
         if (target.kind === 'new') target.onSaved?.();
         toast(`Added “${draft.title.trim()}”.`);
       }
       onClose();
     } catch (e) {
-      if (e instanceof DomainError && e.code === 'stale') { setStale(true); setSaving(false); return; }
+      if (e instanceof DomainError && e.code === 'elsewhere') { onClose(); return; }
+      const theirs = e instanceof DomainError && e.code === 'stale' ? e.details.shown as typeof dates : null;
+      if (theirs) { setDates(theirs); stay(); return; }
+      if (e instanceof DomainError && (e.code === 'stale' || (e.code === 'restored' && start.task))) { setStale(true); stay(); return; }
       if (!(e instanceof DomainError)) console.error(e);
       setError(e instanceof DomainError ? e.message : 'That did not save. Try again.');
-      setSaving(false);
+      stay();
     }
   };
 
   const canOverwrite = !!current && !current.deletedAt && (!single || openNow?.id === expect?.occurrence?.id);
+  // What made the form out of date may still be on its way here. Saving over it has to wait until it can be seen.
+  const behind = !!link && expect?.epoch === link.epoch() && current?.version === expect?.task && (openNow?.id ?? null) === (expect?.open?.id ?? null) && openNow?.version === expect?.open?.version;
   const overwrite = () => {
-    const next = { task: current!.version, ...(openNow ? { occurrence: { id: openNow.id, version: openNow.version } } : {}) };
+    const open = openNow ? { id: openNow.id, version: openNow.version } : null;
+    const next: Expected = { task: current!.version, ...(open ? { occurrence: open } : {}), ...(link ? { open, epoch: link.epoch() } : {}) };
     if (assigneeId !== d.assigneeId) set({ assigneeId });
     setExpect(next); setStale(false); void save(next);
   };
@@ -129,10 +180,11 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
   return (
     <Dialog side title={start.task ? 'Edit task' : 'New task'} onClose={close}>
       <form className="editor" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <div className="editor-scroll">
+        <div className="editor-scroll" inert={asking}>
+          {kept && !saving && <p className="hint" role="status">This was not saved yet. It is what you had typed before.</p>}
           {cannot && <p className="hint with-icon"><Icon name="lock" size={16} />{cannot}</p>}
           {one && (
-            <Choice label="Change" value={scope} options={[{ id: 'series', name: 'Every date' }, { id: 'one', name: `Only ${formatShort(start.row!.occ.scheduledDate!, today)}` }]} onChange={setScope} />
+            <Choice label="Change" value={scope} options={[{ id: 'series', name: 'Every date' }, { id: 'one', name: settledDate || !start.row ? 'Only one date' : `Only ${formatShort(start.row.occ.scheduledDate!, today)}` }]} onChange={setScope} />
           )}
           {other && <p className="hint" role="status">You also changed {single ? 'every date' : 'only this date'}. Saving here does not save that.</p>}
           <Field label="Name"><input value={d.title} onChange={(e) => set({ title: e.target.value })} maxLength={300} required autoFocus={target.kind === 'new' && !d.title} /></Field>
@@ -207,13 +259,21 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
         </div>
         <footer className="editor-foot">
           {error && <p className="problem" role="alert">{error}</p>}
-          {leaving ? (
+          {asking ? (
+            <><p role="status">Questkeep is checking whether this was saved. You can close this. It stays at the top of the page until it is settled.</p><button type="button" className="button" onClick={onClose}>Close</button></>
+          ) : leaving ? (
             <><p>{start.task ? 'Discard your changes?' : 'Discard this task?'}</p><button type="button" className="button" onClick={() => setLeaving(false)}>Keep editing</button><button type="button" className="button danger" onClick={onClose}>Discard</button></>
+          ) : dates && !saving ? (
+            <>
+              <p role="alert">{dates.date ? `The server puts this on ${formatWithYear(dates.date)}${dates.here ? `, which is ${formatWithYear(dates.here.date)} at ${formatTime(dates.here.time)} for you` : ''}. That is not what this screen showed.` : 'The server found no date left in this schedule. That is not what this screen showed.'}</p>
+              <button type="button" className="button" onClick={() => setDates(null)}>Keep editing</button>
+              <button type="submit" className="button primary">Save with {dates.date ? 'that date' : 'no date'}</button>
+            </>
           ) : stale ? (
             <>
-              <p role="alert">{canOverwrite ? 'This task changed since you opened it. What you typed is still here.' : single ? 'This date was finished or replaced since you opened it. What you typed is still here to copy.' : 'This task is gone. What you typed is still here to copy.'}</p>
+              <p role="alert">{canOverwrite ? 'This task changed since you opened it. What you typed is still here.' : single ? DATE_GONE : 'This task is gone. What you typed is still here to copy.'}</p>
               <button type="button" className="button" onClick={() => (current && !current.deletedAt ? edit({ kind: 'task', taskId: current.id }) : onClose())}>{current && !current.deletedAt ? 'Discard mine' : 'Close'}</button>
-              {canOverwrite && <button type="button" className="button primary" onClick={overwrite}>Save mine instead</button>}
+              {canOverwrite && <button type="button" className="button primary" disabled={behind} onClick={overwrite}>Save mine instead</button>}
             </>
           ) : (
             <>
@@ -224,7 +284,8 @@ export function Editor({ target, onClose }: { target: EditTarget; onClose: () =>
                 onClose();
               })}>{start.task.recurrence ? 'Delete series' : 'Delete'}</button>}
               <span className="spacer" />
-              <button type="button" className="button" onClick={close}>Cancel</button>
+              {sending && <span role="status">Saving</span>}
+              <button type="button" className="button" disabled={sending} onClick={close}>Cancel</button>
               <button type="submit" className="button primary" disabled={saving || !!cannot}>{start.task ? 'Save' : 'Add task'}</button>
             </>
           )}

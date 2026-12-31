@@ -7,7 +7,7 @@ import pytest
 from django.db import connection, transaction
 
 from household.models import Membership, Person, RepeatRequest, Space
-from household.writing import changing, once
+from household.writing import changing, once, stop
 from rules.errors import Refused
 
 from .kit import asked, missing, person, space, together, until_someone_waits
@@ -277,3 +277,62 @@ def test_a_space_you_are_not_in_looks_like_one_that_does_not_exist() -> None:
     mine = space((stranger, "owner"))
     with pytest.raises(Refused), transaction.atomic(), changing(stranger.pk, spaces=[mine.pk, home.pk]):
         raise AssertionError("got in")
+
+
+def test_a_stopped_request_is_never_saved() -> None:
+    a = person()
+    home = space((a, "owner"))
+    press, runs = asked("press"), []
+    work = lambda: runs.append(1) or "done"  # noqa: E731
+    assert stop(a.pk, press) == (False, None)
+    for _ in range(2):
+        with pytest.raises(Refused, match="was stopped") as caught:
+            once(a.pk, press, {"a": 1}, work, space=lambda: home.pk)
+        assert caught.value.code == "conflict"
+    assert (runs, stop(a.pk, press)) == ([], (False, None))
+
+
+def test_stopping_a_saved_request_gives_its_answer() -> None:
+    a = person()
+    home = space((a, "owner"))
+    press = asked("press")
+    assert once(a.pk, press, {"a": 1}, lambda: {"n": 1}, space=lambda: home.pk) == {"n": 1}
+    assert stop(a.pk, press) == stop(a.pk, press) == (True, {"n": 1})
+    assert stop(person("other").pk, press) == (False, None), "ids belong to a person"
+    assert once(a.pk, press, {"a": 1}, missing, space=lambda: home.pk) == {"n": 1}
+    Membership.objects.filter(person=a).delete()
+    with pytest.raises(Refused) as caught:
+        stop(a.pk, press)
+    assert caught.value.code == "not-found"
+
+
+@pytest.mark.parametrize("ends", ["saved", "failed"])
+def test_stopping_waits_for_a_copy_that_is_being_saved(ends: str) -> None:
+    a = person()
+    home = space((a, "owner"))
+    press, inside, go_on = asked("press"), threading.Event(), threading.Event()
+
+    def work() -> str:
+        inside.set()
+        assert go_on.wait(10)
+        if ends == "failed":
+            raise Refused("conflict", "No.")
+        return "done"
+
+    def let_go() -> None:
+        assert inside.wait(10)
+        until_someone_waits()
+        go_on.set()
+
+    def stopping() -> object:
+        assert inside.wait(10)
+        return stop(a.pk, press)
+
+    saving = lambda: once(a.pk, press, {"a": 1}, work, space=lambda: home.pk)  # noqa: E731
+    first, stopped, _ = together(saving, stopping, let_go)
+    assert stopped == ((True, "done") if ends == "saved" else (False, None))
+    if ends == "saved":
+        assert first == "done"
+    else:
+        with pytest.raises(Refused, match="was stopped"):
+            once(a.pk, press, {"a": 1}, lambda: "late", space=lambda: home.pk)

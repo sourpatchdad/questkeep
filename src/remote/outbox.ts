@@ -1,0 +1,83 @@
+import type { Id } from '../domain/types.ts';
+
+/**
+ * A change that was sent, or is about to be, and whose outcome is not known.
+ * It is written down before it is sent and removed once the outcome is known.
+ * This is the only private text the app keeps on a device.
+ */
+export interface Waiting {
+  /** The request's id. Every copy of the request carries the same one, so the server acts once. */
+  key: string;
+  /** Who asked. Nobody else sees or sends it. */
+  who: Id;
+  /** Which data it was meant for. A restored server has another, and then it is never sent. */
+  epoch: string;
+  /** The server's time when it was first sent. */
+  firstSent: number;
+  kind: string;
+  args: unknown;
+  /** `asking` is sent again with the same id. `choose` is never sent. The person decides. */
+  step: 'asking' | 'choose';
+  why?: Why;
+  /** What the server said when it refused. */
+  said?: string;
+  /** The change this one makes again, in case the page closes between writing this and removing that. */
+  replaces?: string;
+}
+/** `stopped` was not saved, and the server made sure that it never will be. With `unclear` it would not say. */
+export type Why = 'restored' | 'too-old' | 'refused' | 'stopped' | 'unclear';
+
+const PREFIX = 'questkeep.waiting.', SETTLED = 'questkeep.settled.', LEFT = 'questkeep.left.';
+
+/** How a change ended. With `again` it was made again, and `by` is the request that carries it now. */
+export type Ended = { how: 'saved' } | { how: 'dropped' } | { how: 'again'; by: string };
+
+/** One entry per change, so two tabs never write over each other's. */
+export function outbox(store: Storage) {
+  const all = (): Waiting[] => {
+    const found: Waiting[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const name = store.key(i)!;
+      if (!name.startsWith(PREFIX)) continue;
+      try { found.push(JSON.parse(store.getItem(name)!) as Waiting); } catch { /* Not one of ours to read, so not one to remove. */ }
+    }
+    const replaced = new Set(found.map((w) => w.replaces));
+    return found.filter((w) => !replaced.has(w.key)).sort((a, b) => a.firstSent - b.firstSent);
+  };
+  const names = (start: string) => Array.from({ length: store.length }, (_, i) => store.key(i)!).filter((n) => n.startsWith(start));
+  const parsed = <T>(name: string): T | null => { try { return JSON.parse(store.getItem(name) ?? 'null') as T | null; } catch { return null; } };
+  return {
+    /**
+     * Remember how a change ended, for the form that sent it and for other tabs that wait for it. It holds no words,
+     * and only the latest 50 stay. Each has an entry of its own, so two tabs never write over each other's.
+     */
+    note(who: Id, key: string, ended: Ended) {
+      try { store.setItem(`${SETTLED}${who}.${key}`, JSON.stringify({ ...ended, at: Date.now() })); } catch { return; /* Then a form may come back, and the person sees what is there. */ }
+      // Never the one just written, whatever the clock says.
+      const old = names(`${SETTLED}${who}.`).filter((n) => n !== `${SETTLED}${who}.${key}`).map((n) => ({ n, at: parsed<{ at: number }>(n)?.at ?? 0 })).sort((a, b) => b.at - a.at);
+      for (const { n } of old.slice(49)) store.removeItem(n);
+    },
+    ended: (who: Id, key: string) => parsed<Ended>(`${SETTLED}${who}.${key}`),
+    /** Whether a change was written down here and is waiting or settled. Its text is then not the only copy. */
+    knows: (who: Id, key: string) => store.getItem(PREFIX + key) !== null || store.getItem(`${SETTLED}${who}.${key}`) !== null,
+    /** Remove these changes, and what they made again. Only what the person agreed to lose, because another tab may have written more since. */
+    remove(who: Id, keys: readonly string[]) {
+      for (const key of keys) {
+        const w = parsed<Waiting>(PREFIX + key);
+        if (w?.who !== who) continue;
+        if (w.replaces) store.removeItem(PREFIX + w.replaces);
+        store.removeItem(PREFIX + key);
+      }
+    },
+    /** This person signed out in this browser. It holds until they sign in again, so a tab that wakes later finds only what is true then. */
+    leave(who: Id) { try { store.setItem(LEFT + who, 'yes'); } catch { /* The other tabs find out when they next ask the server. */ } },
+    back(who: Id) { store.removeItem(LEFT + who); },
+    left: (who: Id) => store.getItem(LEFT + who) !== null,
+    of: (who: Id) => all().filter((w) => w.who === who),
+    /** Throws when the browser will not store it. */
+    put(w: Waiting) { store.setItem(PREFIX + w.key, JSON.stringify(w)); },
+    drop(key: string) { store.removeItem(PREFIX + key); },
+    isMine: (name: string | null) => name === null || name.startsWith(PREFIX) || name.startsWith(LEFT),
+  };
+}
+export type Outbox = ReturnType<typeof outbox>;

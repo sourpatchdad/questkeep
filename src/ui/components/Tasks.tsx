@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { addDays, daysBetween, formatShort, formatTime, formatWithYear, relativeDay, weekdayOf } from '../../domain/dates.ts';
+import { DomainError } from '../../domain/errors.ts';
 import { refusal } from '../../domain/permissions.ts';
 import { parseQuickAdd } from '../../domain/quickAdd.ts';
 import { describeRule, previewDates } from '../../domain/recurrence.ts';
@@ -8,11 +9,12 @@ import { MISSED_LIMIT } from '../../domain/schedule.ts';
 import type { TaskDraft } from '../../domain/types.ts';
 import type { ProjectedDate, TaskRow as Row } from '../../domain/views.ts';
 import { emptyDraft } from '../../services/tasks.ts';
-import { holdScreen, useApp } from '../state.tsx';
+import { decided, holdScreen, useApp, type EditTarget } from '../state.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { Menu, type MenuItem } from './kit.tsx';
 
 const PRIORITY = ['', 'Low priority', 'Medium priority', 'High priority'];
+const UNSETTLED = 'Checking whether your last change was saved';
 export const nextMonday = (today: string) => addDays(today, 8 - weekdayOf(today));
 
 function rowMenu(row: Row, app: ReturnType<typeof useApp>): (MenuItem | 'line')[] {
@@ -78,11 +80,13 @@ function keepPlace(box: HTMLInputElement): void {
 
 export function TaskRow({ row, showList = false, showDate = true, history = false }: { row: Row; showList?: boolean; showDate?: boolean; history?: boolean }) {
   const app = useApp();
-  const { space, me, s, attempt, edit, still, now } = app;
+  const { space, me, s, attempt, edit, still, now, link } = app;
   // Which version of this row is being checked off. Any reload with a newer one ends it.
   const [finishingAt, setFinishing] = useState<number | null>(null);
   const finishing = finishingAt === row.occ.version && row.occ.status === 'open';
   const [steps, setSteps] = useState(false);
+  // A change to this task has no answer yet, so the row says neither that it is finished nor that it is not.
+  const unsettled = !!link?.unsettled.has(`task:${row.task.id}`);
   const settled = row.occ.status !== 'open';
   const who = settled ? row.occ.settledBy : row.assigneeId;
   const shared = space.space.kind !== 'personal';
@@ -100,9 +104,10 @@ export function TaskRow({ row, showList = false, showDate = true, history = fals
   };
 
   return (
-    <li className={`task ${settled ? 'task-done' : ''} ${finishing ? 'task-finishing' : ''}`}>
+    <li className={`task ${settled ? 'task-done' : ''} ${finishing && !unsettled ? 'task-finishing' : ''}`}>
       <div className="task-line">
-        {away ? <span className="check check-locked" title={row.task.deletedAt ? 'Deleted' : 'Archived'}><Icon name="inbox" size={16} /><span className="sr">{row.task.deletedAt ? 'Deleted' : 'Archived'}</span></span>
+        {unsettled ? <span className="check check-locked" title={UNSETTLED}><Icon name="clock" size={16} /><span className="sr">{UNSETTLED}</span></span>
+          : away ? <span className="check check-locked" title={row.task.deletedAt ? 'Deleted' : 'Archived'}><Icon name="inbox" size={16} /><span className="sr">{row.task.deletedAt ? 'Deleted' : 'Archived'}</span></span>
           : row.locked && !settled
           ? <span className="check check-locked" title={row.locked}><Icon name="lock" size={16} /><span className="sr">{row.locked}</span></span>
           : row.occ.status === 'skipped' ? <span className="check check-locked" title="Skipped"><Icon name="repeat" size={16} /><span className="sr">Skipped</span></span>
@@ -125,7 +130,7 @@ export function TaskRow({ row, showList = false, showDate = true, history = fals
       </div>
       {steps && !settled && (
         <ul className="steps">
-          {row.subtasks.map((x) => <li key={x.id}><label><input type="checkbox" checked={row.occ.doneSubtasks.includes(x.id)} disabled={!!row.locked} onChange={(e) => { const done = e.target.checked; void attempt(() => s.tasks.setStep(me, row.key, x.id, done)); }} /><span>{x.title}</span></label></li>)}
+          {row.subtasks.map((x) => <li key={x.id}><label><input type="checkbox" checked={row.occ.doneSubtasks.includes(x.id)} disabled={!!row.locked || unsettled} onChange={(e) => { const done = e.target.checked; void attempt(() => s.tasks.setStep(me, row.key, x.id, done)); }} /><span>{x.title}</span></label></li>)}
         </ul>
       )}
     </li>
@@ -160,14 +165,17 @@ export function Section({ title, icon, count, tone = 'forest', children, collaps
  * shows exactly what it understood before anything is saved.
  */
 export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraft>; where: string }) {
-  const { s, me, space, today, user, attempt, toast, edit, setSpace } = useApp();
-  const [text, setText] = useState('');
+  const { s, me, space, today, user, attempt, toast, edit, setSpace, link } = useApp();
+  const [text, setText] = useState(() => (link?.typed.get(`quick:${where}`) as string | undefined) ?? '');
   const [literal, setLiteral] = useState(false);
   const [saving, setSaving] = useState(false);
   // Set while the box shows a task that is being saved. Typing starts the next task and lets go of it.
   const sent = useRef<object | null>(null);
+  const [sentId, setSentId] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const hintId = useId();
+  // Kept in this tab until it is on its way. From then on it is among the waiting changes.
+  useEffect(() => { link?.typed.set(`quick:${where}`, (!saving && text) || null); }, [link, where, text, saving]);
   const read = useMemo(() => parseQuickAdd(text, today), [text, today]);
   const smart = read.understood && !literal;
   const draft: TaskDraft = useMemo(() => {
@@ -193,6 +201,9 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
     sent.current = null;
     flushSync(() => { setSaving(false); clear(); });
   }, [clear]);
+  // Without an answer the change moves to the top of the page, and the box is free for the next one.
+  const adrift = saving && !!link?.unsettled.has(`task:${sentId}`);
+  useEffect(() => { if (adrift) { sent.current = null; setSaving(false); clear(); } }, [adrift, clear]);
   useEffect(() => {
     const box = input.current!;
     // This runs before the browser changes the box, so what is typed or pasted starts afresh wherever the cursor was.
@@ -218,10 +229,19 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
     const mine = {};
     sent.current = mine;
     setSaving(true);
-    const saved = await attempt(() => s.tasks.create(me, space.space.id, draft));
+    const id = crypto.randomUUID();
+    setSentId(id);
+    let known = false;
+    const saved = await attempt(() => s.tasks.create(me, space.space.id, draft, id).catch((e: unknown) => {
+      known = decided(e);
+      // Only a server says this: it worked out another date. The editor shows it and saves with it.
+      if (e instanceof DomainError && e.code === 'stale' && e.details.shown) edit({ kind: 'new', draft, onSaved: clear, shown: e.details.shown as EditTarget['shown'] });
+      throw e;
+    }));
     const here = sent.current === mine && !!input.current;
     // The box empties before the next key can reach it. Otherwise a fast second Enter would add the task again.
-    if (here) { flushSync(() => { setSaving(false); if (saved) clear(); }); sent.current = null; }
+    if (here) { flushSync(() => { setSaving(false); if (saved || known) clear(); }); sent.current = null; }
+    if (known) return;
     if (!saved) {
       // The box is gone or holds the next task, so hand the text back another way.
       if (!here) toast(`“${draft.title}” was not added.`, { tone: 'error', stay: true, action: { label: 'Open it', run: () => { setSpace(space.space.id); edit({ kind: 'new', draft, only: true, spaceId: space.space.id }); } } });

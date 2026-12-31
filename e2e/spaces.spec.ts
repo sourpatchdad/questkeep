@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { demo, finish, go, own, saved, space, task, toast } from './helpers.ts';
+import { SERVER } from './one-browser.ts';
 
 test('switching spaces shows only what belongs there', async ({ page }) => {
   await demo(page);
@@ -127,6 +128,7 @@ test('back up, start over, restore, and reset the demo', async ({ page }) => {
 });
 
 test('a bad backup file is refused and nothing changes', async ({ page }) => {
+  test.skip(SERVER, 'Backup files belong to the browser build so far');
   await own(page);
   await go(page, 'settings/data');
   await page.getByLabel('Backup file').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"not":"a backup"}') });

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -41,6 +42,41 @@ def test_version() -> None:
 def test_an_unknown_address_answers_in_the_same_shape(path: str) -> None:
     answer = ask.get(path)
     assert (answer.status_code, answer.json()["code"]) == (404, "not-found")
+
+
+def test_an_app_from_before_an_upgrade_is_told_to_reload() -> None:
+    tell = lambda **h: ask.get("/api/version", headers=h).status_code  # noqa: E731
+    assert (tell(), tell(**{"Questkeep-App": str(settings.OLDEST_APP)}), tell(**{"Questkeep-App": "x"})) == (200, 200, 200)
+    old = ask.get("/api/version", headers={"Questkeep-App": str(settings.OLDEST_APP - 1)})
+    assert (old.status_code, old.json()["code"]) == (426, "update-needed")
+
+
+@pytest.fixture
+def built(tmp_path: Path, settings: Any) -> Client:
+    """A server that has the app: one page and the files it needs."""
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<title>Questkeep</title>", encoding="utf-8")
+    (tmp_path / "assets/index-AbCd_12-.js").write_text("1", encoding="utf-8")
+    (tmp_path / "icon.png").write_bytes(b"1")
+    settings.APP_DIR = settings.WHITENOISE_ROOT = tmp_path
+    return Client()
+
+
+def test_the_server_serves_the_app(built: Client) -> None:
+    for place in ("/", "/join", "/recover"):
+        page = built.get(place)
+        assert (page.status_code, page["Cache-Control"]) == (200, "no-store")
+        assert b"<title>Questkeep" in page.content
+        policy = page["Content-Security-Policy"]
+        assert "script-src 'self';" in policy and "default-src 'none'" in policy and "unsafe" not in policy
+    assert "immutable" in built.get("/assets/index-AbCd_12-.js")["Cache-Control"]
+    assert built.get("/icon.png")["Cache-Control"] == "max-age=0, public"
+    assert built.get("/assets/gone.js").json()["code"] == "not-found"
+
+
+def test_a_server_without_the_app_says_so(settings: Any) -> None:
+    settings.APP_DIR = Path("nowhere")
+    assert ask.get("/").content == b"The Questkeep server is running. The app is not built.\n"
 
 
 @pytest.mark.parametrize("code", STATUS)

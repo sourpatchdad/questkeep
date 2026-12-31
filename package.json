@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "vite --port 5180",
     "build": "vite build",
+    "build:server": "vite build --mode server --outDir dist-server",
     "preview": "vite preview --port 5181 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

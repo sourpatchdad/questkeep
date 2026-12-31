@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { add, coins, demo, finish, go, own, quick, task, toast } from './helpers.ts';
+import { SERVER } from './one-browser.ts';
+import { STATUS } from '../src/domain/errors.ts';
 
 const QUARTER = ['Tue, Jan 19, 2027', 'Tue, Apr 20, 2027', 'Tue, Jul 20, 2027', 'Tue, Oct 19, 2027', 'Tue, Jan 18, 2028'];
 
@@ -143,6 +145,12 @@ test('a reminder arrives, snoozes, and goes away when dismissed', async ({ page 
 
 /** Hold every save up, as another tab in the middle of a write would, until the result is called. */
 async function holdSaves(page: Page): Promise<() => Promise<void>> {
+  if (SERVER) {
+    let letGo = () => {};
+    const held = new Promise<void>((r) => { letGo = r; });
+    await page.route('**/api/**', async (route) => { if (route.request().method() !== 'GET') await held; await route.fallback(); });
+    return async () => letGo();
+  }
   await page.evaluate(() => new Promise<void>((held) => {
     const w = window as unknown as { letGo: boolean };
     const r = indexedDB.open('questkeep');
@@ -153,6 +161,15 @@ async function holdSaves(page: Page): Promise<() => Promise<void>> {
     };
   }));
   return () => page.evaluate(() => { (window as unknown as { letGo: boolean }).letGo = true; });
+}
+
+/** The server says no to the next saves, once `ready` is over. Refused means not saved, and the person hears that it was not. */
+async function refuseSaves(page: Page, left: number, ready: () => Promise<unknown> = async () => {}) {
+  await page.route('**/api/**', async (route) => {
+    if (route.request().method() === 'GET' || left-- <= 0) return route.fallback();
+    await ready();
+    return route.fulfill({ status: STATUS.invalid, headers: { 'Questkeep-Version': 'test' }, json: { code: 'invalid', message: 'That did not save.' } });
+  });
 }
 
 test('a new task keeps its text until it is stored, and is added once', async ({ page }) => {
@@ -288,7 +305,14 @@ test('closing or reloading the page during a save asks first, and only then', as
 
 test('a second Enter the instant a task is stored does not add it again', async ({ page }) => {
   await own(page);
-  await page.evaluate(() => {
+  if (SERVER) await page.evaluate(() => {
+    const real = window.fetch;
+    window.fetch = async (at, how) => {
+      const r = await real(at, how);
+      if (how?.method !== 'GET') for (let i = 0; i < 5; i++) setTimeout(() => document.querySelector<HTMLFormElement>('.quick')?.requestSubmit(), i);
+      return r;
+    };
+  }); else await page.evaluate(() => {
     const real = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function (...a) {
       const tx = real.apply(this, a);
@@ -306,7 +330,7 @@ test('a second Enter the instant a task is stored does not add it again', async 
 
 test('tasks that fail after the next one was started are all offered back', async ({ page }) => {
   await own(page);
-  await page.evaluate(() => {
+  if (SERVER) await refuseSaves(page, 2); else await page.evaluate(() => {
     const real = IDBObjectStore.prototype.add;
     let left = 2;
     IDBObjectStore.prototype.add = function (...a) { const r = real.apply(this, a); if (this.name === 'tasks' && left-- > 0) this.transaction.abort(); return r; };
@@ -335,7 +359,7 @@ test('tasks that fail after the next one was started are all offered back', asyn
 
 test('a task that fails to save stays in the box, and trying again adds it once', async ({ page }) => {
   await own(page);
-  await page.evaluate(() => {
+  if (SERVER) await refuseSaves(page, 1); else await page.evaluate(() => {
     const real = IDBObjectStore.prototype.add;
     let left = 1;
     // The browser takes the task, then cancels the whole write.
@@ -355,7 +379,7 @@ test('a task that fails to save stays in the box, and trying again adds it once'
 
 test('a save that fails after leaving the page offers the text back', async ({ page }) => {
   await own(page);
-  await page.evaluate(() => {
+  if (SERVER) await refuseSaves(page, 1, () => page.locator('.quick').waitFor({ state: 'detached' })); else await page.evaluate(() => {
     const real = IDBObjectStore.prototype.add;
     let left = 1;
     IDBObjectStore.prototype.add = function (...a) {

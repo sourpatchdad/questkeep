@@ -193,6 +193,9 @@ A phone can lose its connection after the server has saved and before the answer
 - Adding a task also carries the task's own id, picked by the app, so the app can look for it later. An id that is already used elsewhere is refused, and only at the very end, so nobody can ask about an id without adding a task. These ids are random and never shown outside their space.
 - Finish, skip, and edits carry the version the person saw.
 - Each request also carries the `epoch` the app loaded, and the server's own time when it was first sent. The three travel as the headers `Idempotency-Key`, `Questkeep-Epoch`, and `Questkeep-First-Sent`. `GET /api/session` gives the last two their values. Inside the transaction, the server refuses one from before a restore, one first sent more than 24 hours ago, or one stamped more than a few minutes in the future. Answers are kept twice that long, so none is gone while its request is still accepted.
+- `POST /api/requests/stop`, with the same three headers, settles a request for good. It gives the saved answer, or it says that nothing was saved and refuses every later copy. Without it, a first copy that was held up on the way could arrive after the person made the change again, and both would count.
+- Each request says which person the tab shows, in `Questkeep-Person`. Tabs share one sign-in, so a tab that still shows someone else is told to sign in instead of saving under another name.
+- Each request says how old the app is, in `Questkeep-App`. The server refuses one it no longer works with, and the app asks for a reload. Every answer carries `Questkeep-Version`, so the app can tell the server's answers from a proxy's.
 - A link to join or recover carries none, because returning it again would mean storing it. If the answer is lost, nobody has the link. The admin makes another, and the lost one expires.
 - Changing a password carries none either. If the answer is lost, the device may be signed out. The person signs in with the new password, or with the old one if the change was not saved.
 
@@ -411,13 +414,23 @@ A save ends in one of three ways, and the app never shows one as another.
 
 An unknown save never appears as saved or as failed, and the app offers no plain "Try again" for it, because that would do it twice.
 
-1. **Written down first.** Before sending, the app stores the request on the device: its id, who asked, what it says, the `epoch`, and the server's time. It survives a reload and a phone that closes the app. It is removed when the outcome is known.
-2. **Asked again with the same id.** When the server answers again, the app sends the same request with the same id. If the first copy was saved, the server gives its answer and does nothing more. If not, it is done now, once. Another change to the same task waits until then. Only an answer that says it was saved settles a repeat. A refusal of the repeat says nothing about the first copy, because the person may have lost access, or the task may have changed, after the first was saved. If the refusal asks the person to sign in, wait, or update, the app does that and asks again. After any other refusal it compares, as in step 3. When a save is still unknown after a minute, the app offers to compare at once, so a server that keeps failing blocks nobody.
-3. **Too old to ask.** After 24 hours the server no longer promises to remember, so the app does not send it again. It loads what is there now and compares. If the change is there, it is done. If it is not, or the app cannot tell, it shows the change beside what is there now, and the person chooses to make it again or drop it. Making it again is a new request with a new id.
+1. **Written down first.** Before sending, the app stores the request on the device: its id, who asked, what it says, the `epoch`, and the server's time. It survives a reload and a phone that closes the app. It is removed when the outcome is known. A form keeps its own copy of what was typed until then, and goes only by its own request, so another change to the same task never closes it. The ids of the last 50 settled requests stay with how each ended, without what they said. A form that was saved then does not come back as unsaved, and another tab does not report a change as lost that this one settled.
+2. **Asked again with the same id.** When the server answers again, the app sends the same request with the same id. If the first copy was saved, the server gives its answer and does nothing more. If not, it is done now, once. Another change to the same task waits until then. Only an answer that says it was saved settles a repeat. A refusal of the repeat says nothing about the first copy, because the person may have lost access, or the task may have changed, after the first was saved. If the refusal asks the person to sign in, wait, or update, the app does that and asks again. The same goes for a first copy, so a session that ends in the middle of a save loses nothing. After any other refusal the app has the server settle the request and then compares, as in step 3. When a save is still unknown after a minute, the app offers to compare at once, so a server that keeps failing blocks nobody.
+3. **Too old to ask.** After 24 hours the server no longer promises to remember, so the app does not send it again. It loads what is there now and compares. If the change is there, it is done. If it is not, or the app cannot tell, it shows the change beside what is there now, and the person chooses to make it again or drop it. Making it again is a new request with a new id, and is checked first: if something else is there by now, nothing is sent and the person sees that first. The app says that a change was not saved only when the server said so.
 4. **After a restore.** A new `epoch` means that the server went back to an earlier day. The app sends nothing it had waiting. It says that the server was restored, loads everything, and shows each waiting change for the person to make again or drop. The server refuses an old `epoch` too, so an app that has not noticed yet cannot slip one in.
-5. **Only for the person who asked.** After a session ends, a waiting change stays until the same person signs in on that device. Someone else never sees or sends it. Signing out with one waiting asks first.
+5. **Only for the person who asked.** After a session ends, a waiting change stays until the same person signs in on that device. Someone else never sees or sends it. Signing out with one waiting or on its way lists it and asks first, and then removes what it listed. It also says when typed text that was never saved would go. Nothing written after that is removed. If signing out gets no answer, the app says that it does not know, and removes the same things once it does, also after a reload. Closing the tab before that leaves them for the same person's next sign-in. Other tabs of that browser sign out with it. What was typed there stays in that tab until the same person signs in or the tab is closed.
 
 This is the only private text that the app keeps on a device, and only until the outcome is known. Text that was never sent stays in its tab. The browser-only version saves to the device itself, so none of this applies there.
+
+Signing out has limits that the alpha accepts. Look at them again before anyone outside the household uses a server. In each one, only the same person gets anything back. For the first two, a browser test signs in someone else on the same device and checks that they see and send nothing.
+
+| When | What happens |
+| --- | --- |
+| Signing out gets no answer, and the tab is closed before it is known whether it worked | Changes that still waited stay on the device until that person signs in there again |
+| Another tab holds typed text | It stays in that tab until that person signs in there or the tab is closed |
+| The browser has no room to note what the person agreed to lose | Typed text stays in that tab in the same way |
+| The answer to a sign-out arrives after the person has signed in again | That page asks them to sign in once more. What they wrote is kept |
+
 ## Notifications
 
 ### Sending
@@ -574,7 +587,7 @@ The address should be settled before anyone installs the app. Installed icons, s
 
 ### The browser-only version
 
-`npm run build:demo` makes the app as it is today: the demo, and device-only use without an account. It is static files, with its own address and no connection to a server. Its first page says that data stays in this browser. The server build contains no demo data and does not read the browser version's storage.
+`npm run build` makes the app as it is today: the demo, and device-only use without an account. It is static files, with its own address and no connection to a server. Its first page says that data stays in this browser. `npm run build:server` makes the one that the server hands out. It contains no demo data and does not read the browser version's storage.
 
 ## Security
 

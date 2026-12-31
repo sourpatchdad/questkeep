@@ -41,7 +41,7 @@ Open http://localhost:5181. Each port keeps its own data.
 | `npx playwright install chromium` | One-time browser download for the next command |
 | `npm run test:e2e` | The main flows in Chromium at 1440 by 900 and 390 by 844. [Contributing](CONTRIBUTING.md) covers Firefox and WebKit |
 
-Results on December 30, 2026: typecheck clean, 353 of 353 unit and integration tests passed, 160 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium and Firefox on Windows 11, and in WebKit on Linux. No test needs a secret or a network service.
+Results on December 30, 2026: typecheck clean, 496 of 496 unit and integration tests passed, 160 browser tests passed, and 18 were skipped. Each skipped one checks a width or layout that only the other browser project has. With the household server, 170 browser tests passed and 98 were skipped. Most of those need the demo or files that only the browser build has. The unit tests passed on Windows 11 and Linux. The browser tests passed in Chromium and Firefox on Windows 11, and in WebKit on Linux. No test needs a secret or a network service.
 
 The browser tests also run axe on every page in both themes, drive the core loop from the keyboard, hold the scene still under reduced motion, and check seven widths from 320 to 1440 pixels at normal and double text size.
 
@@ -72,10 +72,10 @@ Questkeep's own code and art are under the [MIT License](LICENSE). The fonts and
 - [Who can do what](docs/PERMISSIONS.md)
 - [Recurrence and reminder rules](docs/RECURRENCE.md)
 - [Decisions and why](docs/DECISIONS.md)
-- [The household server](server/README.md), which starts but does nothing for people yet
+- [The household server](server/README.md), which is being built and is not ready to use
 - [Backups, secrets, and recovery](docs/BACKUP.md) for that server
 - [Art, provenance, and licenses](docs/ART.md)
 - [What the prototype proves and what to build next](docs/PRODUCT.md)
-- [Household alpha: the design for accounts and a server, not built yet](docs/HOUSEHOLD-ALPHA.md)
+- [Household alpha: the design for accounts and a server, partly built](docs/HOUSEHOLD-ALPHA.md)
 - [Changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md), and [security](SECURITY.md)
 - [Screenshots](docs/screenshots)

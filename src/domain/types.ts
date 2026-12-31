@@ -126,6 +126,8 @@ export interface TaskOccurrence {
   completions: number;
   successorId: Id | null;
   record: SettledRecord | null;
+  /** From a server: where this moment falls for the viewer, by the server's own clock rules. A device may have older ones. */
+  here?: { date: ISODate; time: ISOTime } | null;
 }
 
 export interface Reminder {

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { SERVER } from './one-browser.ts';
 import { add, demo, finish, go, noSidewaysScroll, open, own, quick, toast } from './helpers.ts';
 
 const PAGES = ['today', 'upcoming', 'inbox', 'lists', 'all', 'completed', 'shop', 'wardrobe', 'adventure', 'character', 'settings', 'spaces', 'more'];
@@ -8,6 +9,7 @@ const GROUPS = [['welcome', 'today', 'upcoming', 'inbox', 'lists'], ['all', 'com
 
 for (const scheme of ['light', 'dark'] as const) for (const group of GROUPS) {
   test(`no axe violations, ${scheme}: ${group.join(', ')}`, async ({ page }) => {
+    test.skip(SERVER, 'This starts with the demo');
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
     const check = async (where: string) => {
       const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();

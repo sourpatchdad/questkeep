@@ -7,10 +7,11 @@ from django.http import HttpRequest
 from ninja import Query, Router
 from pydantic import Field
 
-from household import belongings, lists, reading
+from household import accounts, belongings, lists, reading
+from household.writing import Asked, stop
 from rules.shapes import Shape, Text
 
-from .accounts import Done, Me, me_wire
+from .accounts import Done, Me, MeChange, given, me_wire
 from .tasks import Amount, DateAnswer, Epoch, Key, Sent, TaskAnswer, me_of, write
 
 router = Router()
@@ -198,6 +199,20 @@ def history(request: HttpRequest, space_id: UUID, before: Cursor = None, query: 
     return reading.history(me_of(request), space_id, before, query, list)
 
 
+# A request that never got its answer
+
+
+class Outcome(Shape):
+    saved: bool = Field(description="When false, it never will be.")
+    answer: Any = Field(description="What the request answered when it was saved.")
+
+
+@router.post("/requests/stop", response=Outcome, by_alias=True)
+def stop_request(request: HttpRequest, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    saved, answer = stop(me_of(request), Asked(key, epoch, sent))
+    return {"saved": saved, "answer": answer}
+
+
 # Spaces and lists
 
 
@@ -231,7 +246,18 @@ def remove_list(request: HttpRequest, list_id: UUID, key: Key, epoch: Epoch, sen
     return write(request, (key, epoch, sent), lambda: lists.space_of_list(me, list_id), None, work)
 
 
-# One's own character and belongings
+# One's own account, character, and belongings
+
+
+@router.patch("/me", response=Me, by_alias=True)
+def change_me(request: HttpRequest, form: MeChange, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    person = request.auth.person  # type: ignore[attr-defined]
+
+    def work() -> dict[str, Any]:
+        changed = accounts.change_me(person, given(form, "name"), given(form, "timezone"), given(form, "settings"))
+        return me_wire(changed).model_dump(mode="json", by_alias=True)
+
+    return write(request, (key, epoch, sent), None, form, work)
 
 
 @router.put("/me/character", response=CharacterAnswer, by_alias=True)

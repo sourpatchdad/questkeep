@@ -28,9 +28,9 @@ export interface SharedServices {
     load(space: Id | null): Promise<Loaded>;
   };
   tasks: {
-    /** The caller picks `id`, so a retry adds one task. */
-    create(actor: Id, workspaceId: Id, input: TaskDraft, id?: Id): Promise<Task>;
-    update(actor: Id, taskId: Id, input: TaskDraft, how?: { scope?: 'one' | 'series'; expect?: Expected }): Promise<{ task: Task; open: TaskOccurrence | null }>;
+    /** The caller picks `id`, so a retry adds one task. `shown` is for a server that worked out other dates, once the person has seen them. `sent` is told the id of the request as soon as the change is written down on this device, which only a server needs. */
+    create(actor: Id, workspaceId: Id, input: TaskDraft, id?: Id, shown?: Expected['shown'], sent?: (request: string) => void): Promise<Task>;
+    update(actor: Id, taskId: Id, input: TaskDraft, how?: { scope?: 'one' | 'series'; expect?: Expected; sent?: (request: string) => void }): Promise<{ task: Task; open: TaskOccurrence | null }>;
     complete(actor: Id, occurrenceId: Id, version?: number): Promise<CompletionResult>;
     reopen(actor: Id, occurrenceId: Id): Promise<{ returned: { coins: number; xp: number } }>;
     skip(actor: Id, occurrenceId: Id, version?: number): Promise<TaskOccurrence | null>;
@@ -39,6 +39,8 @@ export interface SharedServices {
     setStep(actor: Id, occurrenceId: Id, subtaskId: Id, done: boolean): Promise<void>;
     duplicate(actor: Id, taskId: Id): Promise<Task>;
     setState(actor: Id, taskId: Id, state: 'active' | 'archived' | 'deleted'): Promise<void>;
+    /** Settled dates, latest first, a page at a time. Only where `load` leaves older ones out. */
+    history?(workspaceId: Id, which?: { before?: string; query?: string; list?: Id }): Promise<{ dates: TaskOccurrence[]; tasks: Task[]; before: string | null }>;
   };
   people: {
     updateSettings(actor: Id, patch: Partial<UserSettings> & { timezone?: string; name?: string }): Promise<void>;

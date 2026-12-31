@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { OPTIONS } from '../src/domain/appearance.ts';
 import { ITEMS, SLOTS } from '../src/domain/catalog.ts';
 import { addDays, addUnits, localParts, toInstant, type ISODate } from '../src/domain/dates.ts';
-import { DomainError, type ErrorCode } from '../src/domain/errors.ts';
+import { DomainError, STATUS } from '../src/domain/errors.ts';
 import { refusal, type TaskAction } from '../src/domain/permissions.ts';
 import { calendarDates, dateAfter, firstDate, sameRule, toRRules, validateRule, WEEKDAYS, type CalendarRule, type RecurrenceEnd, type RecurrenceRule } from '../src/domain/recurrence.ts';
 import { levelFor, REWARDS } from '../src/domain/rewards.ts';
@@ -15,12 +16,6 @@ import { checkDraft, DRAFT, emptyDraft } from '../src/services/tasks.ts';
  * app. The app's own code is the source. `npm run contracts` rewrites them, and
  * the ordinary tests fail when one is out of date.
  */
-
-/** The HTTP status for each code, plus the ones only a server can cause. */
-const STATUS: Record<ErrorCode | 'signed-out' | 'restored' | 'too-old' | 'update-needed' | 'slow-down' | 'server-error', number> = {
-  invalid: 422, 'wrong-slot': 422, 'signed-out': 401, forbidden: 403, 'not-owned': 403, 'level-too-low': 403, 'insufficient-coins': 403,
-  'not-found': 404, conflict: 409, stale: 409, 'already-owned': 409, restored: 409, 'too-old': 409, 'update-needed': 426, 'slow-down': 429, 'server-error': 500,
-};
 
 /** Every answer `refusal` can give, so the server looks answers up and cannot disagree. */
 function permissions() {
@@ -220,10 +215,33 @@ const lines = (value: Record<string, unknown> | unknown[], indent = ''): string 
   return `{\n${Object.entries(value).map(([k, v]) => `${inner}${JSON.stringify(k)}: ${Array.isArray(v) ? lines(v, inner) : JSON.stringify(v)}`).join(',\n')}\n${indent}}`;
 };
 
-export const contracts = (): Record<string, string> => Object.fromEntries(Object.entries({
+interface Schema { $ref?: string; type?: string; enum?: unknown[]; const?: unknown; anyOf?: Schema[]; oneOf?: Schema[]; items?: Schema; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: Schema | boolean; description?: string }
+
+/** The shapes the server's API speaks, written out as TypeScript. `contract` on the server makes the file they come from. */
+function wire(): string {
+  const { components } = JSON.parse(readFileSync(new URL('../contracts/openapi.json', import.meta.url), 'utf8')) as { components: { schemas: Record<string, Schema> } };
+  const say = (s: Schema): string => {
+    if (s.$ref) return s.$ref.split('/').at(-1)!;
+    if (s.const !== undefined) return JSON.stringify(s.const);
+    if (s.enum) return s.enum.map((v) => JSON.stringify(v)).join(' | ');
+    const any = s.anyOf ?? s.oneOf;
+    if (any) return [...new Set(any.map(say))].join(' | ');
+    if (s.type === 'array') { const of = s.items ? say(s.items) : 'unknown'; return of.includes('|') ? `(${of})[]` : `${of}[]`; }
+    if (s.type === 'object') return typeof s.additionalProperties === 'object' ? `{ [key: string]: ${say(s.additionalProperties)} }` : '{ [key: string]: unknown }';
+    return ({ string: 'string', integer: 'number', number: 'number', boolean: 'boolean', null: 'null' } as Record<string, string>)[s.type ?? ''] ?? 'unknown';
+  };
+  const shapes = Object.entries(components.schemas).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, s]) => s.properties
+    ? `export interface ${name} {\n${Object.entries(s.properties).map(([k, v]) => `${v.description ? `  /** ${v.description} */\n` : ''}  ${k}${s.required?.includes(k) ? '' : '?'}: ${say(v)};`).join('\n')}\n}`
+    : `export type ${name} = ${say(s)};`);
+  return `// Made by \`npm run contracts\` from contracts/openapi.json. Do not edit.\n\n${shapes.join('\n\n')}\n`;
+}
+
+const files = (): Record<string, string> => Object.fromEntries(Object.entries({
   'rules.json': { errors: STATUS, limits: DRAFT, settings: DEFAULT_SETTINGS, rewards: REWARDS, levelStep: 50, titles: titles(), listColors: LIST_COLORS, listIcons: LIST_ICONS, appearance: Object.fromEntries(Object.entries(OPTIONS).map(([part, ids]) => [part, [...ids]])), permissions: permissions() },
   'catalog.json': { slots: SLOTS, items: ITEMS.map(({ id, category, slot, alsoUses, price, minLevel, name, coats, upcoming }) => ({ id, name, category, slot, alsoUses: alsoUses ?? null, price, minLevel, coats: coats?.map((c) => c.id) ?? [], upcoming: !!upcoming })) },
   'cases/schedule.json': schedule(),
   'cases/clock.json': clock(),
   'cases/drafts.json': { drafts: drafts() },
 }).map(([name, value]) => [name, `${lines(value)}\n`]));
+
+export const contracts = (): Record<string, string> => ({ ...files(), '../src/remote/wire.ts': wire() });

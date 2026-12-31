@@ -24,7 +24,7 @@ from questkeep.api import api
 from rules.contracts import RULES
 from rules.errors import Refused
 
-from .kit import device, person, send, space, together, until_someone_waits
+from .kit import device, headers, person, send, space, together, until_someone_waits
 from .test_keep import KEEP_TABLE
 from .test_tasks import TASK_TABLE
 
@@ -122,7 +122,7 @@ def test_who_may_ask_for_what(endpoint: tuple[str, str], kind: str) -> None:
     browser = device() if kind == "signed out" else device(asker)
     if kind == "turned off":
         Person.objects.filter(pk=asker.pk).update(is_active=False)
-    status, answer = send(browser, method, path.format(person_id=other.pk, sign_in_id=theirs.pk), body)
+    status, answer = send(browser, method, path.format(person_id=other.pk, sign_in_id=theirs.pk), body, **headers())
     assert status == expected[KINDS.index(kind)], answer
     assert SignIn.objects.filter(pk=theirs.pk).exists()
     if status in (401, 403):
@@ -309,7 +309,7 @@ def test_a_session_lasts_60_days_from_its_last_use() -> None:
     assert who_is(browser) == "robin"
     assert Session.objects.get().expire_date < timezone.now() + timedelta(days=2), "used a moment ago, so nothing is written"
     SignIn.objects.update(last_seen_at=timezone.now() - timedelta(hours=2))
-    assert send(browser, "PATCH", "/me", {"name": "R"})[0] == 200
+    assert send(browser, "PATCH", "/me", {"name": "R"}, **headers())[0] == 200
     assert Session.objects.get().expire_date < timezone.now() + timedelta(days=2), "a save never touches the session"
     assert who_is(browser) == "robin"
     assert Session.objects.get().expire_date > timezone.now() + timedelta(days=59)
@@ -498,18 +498,41 @@ def test_changing_your_name_zone_and_settings() -> None:
     robin = someone()
     Person.objects.update(settings=RULES["settings"])
     browser = device(robin)
-    status, me = send(browser, "PATCH", "/me", {"name": " Robin  B ", "settings": {"theme": "dark", "allDayReminderTime": "07:30"}})
+    change = lambda form, key=None: send(browser, "PATCH", "/me", form, **headers(key))  # noqa: E731
+    form = {"name": " Robin  B ", "settings": {"theme": "dark", "allDayReminderTime": "07:30"}}
+    status, me = change(form, "press")
     assert (status, me["name"], me["timezone"]) == (200, "Robin B", "America/Chicago")
     assert me["settings"] == {**RULES["settings"], "theme": "dark", "allDayReminderTime": "07:30"}
     assert Person.objects.get().rev == robin.rev + 1
+    later = change({"name": "Robin C"})[1]
+    assert change(form, "press") == (200, me)
+    assert Person.objects.get().name == later["name"] == "Robin C", "a repeat does nothing over a newer change"
     for wrong in (
         {"timezone": "Mars/Olympus"}, {"name": " "}, {"settings": {"allDayReminderTime": "25:00"}}, 
         {"settings": {"allDayReminderTime": ""}},
         {"settings": {"theme": None}}, {"settings": {"coins": 5}}, {"admin": True}, {"username": "x"}, {"name": None},
     ):  # fmt: skip
-        assert send(browser, "PATCH", "/me", wrong)[0] == 422, wrong
-    assert send(browser, "PATCH", "/me", {})[1] == me
-    assert send(browser, "PATCH", "/me", {"timezone": "Europe/Dublin"})[1]["timezone"] == "Europe/Dublin"
+        assert change(wrong)[0] == 422, wrong
+    assert change({})[1] == later
+    assert change({"timezone": "Europe/Dublin"})[1]["timezone"] == "Europe/Dublin"
+
+
+@pytest.mark.django_db
+def test_a_tab_that_shows_someone_else_is_signed_out() -> None:
+    """Two tabs share one sign-in. The one that still shows Robin must not read or save anything as Sam."""
+    robin, sam = someone(), someone("sam")
+    browser = device(sam)
+    old = {"Questkeep-Person": str(robin.pk)}
+    assert send(browser, "GET", "/changes", **old)[1]["code"] == "signed-out"
+    assert send(browser, "PATCH", "/me", {"name": "R"}, **headers(), **old)[1]["code"] == "signed-out"
+    assert Person.objects.get(pk=sam.pk).name == "Sam"
+    assert send(browser, "PATCH", "/me", {"name": "S"}, **headers(), **{"Questkeep-Person": str(sam.pk)})[1]["name"] == "S"
+    assert who_is(browser) == "sam"
+    # Its sign-out button would otherwise sign Sam out.
+    assert send(browser, "DELETE", "/session", **old)[0] == 200
+    assert who_is(browser) == "sam"
+    assert send(browser, "DELETE", "/session", **{"Questkeep-Person": str(sam.pk)})[0] == 200
+    assert who_is(browser) is None
 
 
 # Looking after the server

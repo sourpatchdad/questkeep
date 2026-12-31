@@ -1,5 +1,6 @@
 import sys
 
+from django.conf import settings
 from django.contrib.sessions.exceptions import SessionInterrupted
 from django.http import HttpRequest, HttpResponse
 from django.urls import path
@@ -9,10 +10,21 @@ from .health import alive, ready
 
 
 def _front(request: HttpRequest) -> HttpResponse:
-    return HttpResponse("The Questkeep server is running. The app itself comes later.\n", content_type="text/plain")
+    """The app. Links to join and recover open it too, with their token after `#`, where only the app can see it."""
+    page = settings.APP_DIR / "index.html"
+    if not page.is_file():
+        return HttpResponse("The Questkeep server is running. The app is not built.\n", content_type="text/plain")
+    return HttpResponse(page.read_bytes(), content_type="text/html; charset=utf-8")
 
 
-urlpatterns = [path("", _front), path("healthz", alive), path("readyz", ready), path("api/", api.urls)]
+urlpatterns = [
+    path("", _front),
+    path("join", _front),
+    path("recover", _front),
+    path("healthz", alive),
+    path("readyz", ready),
+    path("api/", api.urls),
+]
 
 
 def forged(request: HttpRequest, reason: str = "") -> HttpResponse:

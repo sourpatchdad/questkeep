@@ -7,6 +7,7 @@ import { Choice, Dialog, Empty, Field, Menu } from '../components/kit.tsx';
 import { PageHead } from '../components/Shell.tsx';
 import { ProjectedRow, QuickAdd, Section, TaskRow } from '../components/Tasks.tsx';
 import { go, href, useRoute } from '../router.ts';
+import { useOlder } from '../older.ts';
 import { useApp } from '../state.tsx';
 
 const NONE = {};
@@ -122,9 +123,10 @@ export function ListPage() {
   const [editing, setEditing] = useState(false);
   const list = space.lists.find((l) => l.id === id);
   const defaults = useMemo(() => ({ listId: id }), [id]);
+  const { wide } = useOlder({ list: id ?? undefined, enough: (x) => historyRows(x, today).filter((r) => r.list?.id === id).length >= 20 });
   if (!list) return <><PageHead title="List" /><Empty title="That list is not in this space." action={<a className="button" href={href('lists')}>See all lists</a>} /></>;
   const rows = openRows(space, today).filter((r) => r.list?.id === list.id);
-  const done = historyRows(space, today).filter((r) => r.list?.id === list.id).slice(0, 20);
+  const done = historyRows(wide, today).filter((r) => r.list?.id === list.id).slice(0, 20);
   return (
     <>
       <PageHead title={list.name}>
@@ -176,13 +178,14 @@ export function AllPage() {
 export function CompletedPage() {
   const { space, today } = useApp();
   const [limit, setLimit] = useState(40);
-  const all = useMemo(() => historyRows(space, today), [space, today]);
+  const { wide, more, busy, load } = useOlder({ enough: (x) => historyRows(x, today).length > 0 });
+  const all = useMemo(() => historyRows(wide, today), [wide, today]);
   const byDay: [string, Row[]][] = [];
   for (const r of all.slice(0, limit)) {
     const d = settledDate(r, space.zone)!;
     if (byDay.at(-1)?.[0] === d) byDay.at(-1)![1].push(r); else byDay.push([d, [r]]);
   }
   let body: ReactNode = byDay.map(([d, rows]) => <Section key={d} title={['Today', 'Yesterday'].includes(relativeDay(d, today)) ? relativeDay(d, today) : formatLong(d)} tone="plain" count={rows.length}>{rows.map((r) => <TaskRow key={r.key} row={r} history showList />)}</Section>);
-  if (!all.length) body = <Empty title="Nothing finished yet.">Finished tasks collect here, and you can reopen them.</Empty>;
-  return <><PageHead title="Completed" />{body}{all.length > limit && <button type="button" className="button wide" onClick={() => setLimit(limit + 60)}>Show older</button>}</>;
+  if (!all.length) body = more ? busy ? <p className="hint" role="status">Looking for older ones.</p> : <Empty title="Nothing finished lately." action={<button type="button" className="button" onClick={() => void load()}>Look for older ones</button>} /> : <Empty title="Nothing finished yet.">Finished tasks collect here, and you can reopen them.</Empty>;
+  return <><PageHead title="Completed" />{body}{(all.length > limit || (more && all.length > 0)) && <button type="button" className="button wide" disabled={busy} onClick={() => { if (all.length < limit + 60) void load(); setLimit(limit + 60); }}>Show older</button>}</>;
 }

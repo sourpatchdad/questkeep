@@ -62,7 +62,7 @@ function Sidebar() {
         </div>
         {game && <><hr />{GAME_NAV.map((n) => <NavLink key={n.page} {...n} here={page === n.page || (n.page === 'wardrobe' && page === 'character')} />)}</>}
         <hr />
-        <NavLink page="settings" name="Settings" icon="settings" here={page === 'settings' || page === 'spaces'} />
+        <NavLink page="settings" name="Settings" icon="settings" here={['settings', 'spaces', 'account', 'people'].includes(page)} />
       </nav>
       {session.mode === 'demo' && <p className="demo-note">Demo data. <a href={href('settings', 'data')}>Start your own</a></p>}
       {game && <div className="grove" aria-hidden="true"><Pixels id="grove" paint={grove} scale={2} /><Pixels id="grove-bush" paint={() => paintBush(34, 22, 6, '#e08d92')} scale={2} /></div>}
@@ -76,7 +76,7 @@ function BottomNav() {
   const items: typeof NAV = game
     ? [NAV[0]!, { page: 'lists', name: 'Lists', icon: 'lists' }, GAME_NAV[0]!, GAME_NAV[1]!, { page: 'more', name: 'More', icon: 'more' }]
     : [NAV[0]!, NAV[1]!, { page: 'lists', name: 'Lists', icon: 'lists' }, NAV[3]!, { page: 'more', name: 'More', icon: 'more' }];
-  const group: Record<string, string> = { list: 'lists', inbox: 'lists', wardrobe: 'shop', character: 'more', settings: 'more', spaces: 'more', completed: game ? 'lists' : 'all', upcoming: game ? 'lists' : 'upcoming', all: game ? 'lists' : 'all' };
+  const group: Record<string, string> = { list: 'lists', inbox: 'lists', wardrobe: 'shop', character: 'more', settings: 'more', spaces: 'more', account: 'more', people: 'more', completed: game ? 'lists' : 'all', upcoming: game ? 'lists' : 'upcoming', all: game ? 'lists' : 'all' };
   return <nav className="bottom-nav" aria-label="Main">{items.map((n) => <NavLink key={n.page} {...n} here={(group[page] ?? page) === n.page} />)}</nav>;
 }
 
@@ -193,7 +193,7 @@ export function Toasts({ list, drop }: { list: Toast[]; drop: (id: number) => vo
 
 const WITH_SCENE = new Set(['today', 'upcoming', 'inbox', 'lists', 'list', 'all', 'completed']);
 
-export function Shell({ children }: { children: ReactNode }) {
+export function Shell({ children, banner }: { children: ReactNode; /** Above every page, for what someone has to know wherever they are. */ banner?: ReactNode }) {
   const { page } = useRoute();
   const here = useGameHere();
   const { character } = useApp();
@@ -206,7 +206,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className={`shell ${scene && !hidden ? 'shell-scene' : ''}`}>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
       {!phone && <Sidebar />}
-      <main id="main" tabIndex={-1} className={`page page-${page}`}>{children}</main>
+      <main id="main" tabIndex={-1} className={`page page-${page}`}>{banner}{children}</main>
       {scene && !hidden && <ScenePanel onHide={() => hide(true)} />}
       {scene && hidden && <button type="button" className="icon-button scene-show" aria-label="Show character panel" title="Show character panel" onClick={() => hide(false)}><Icon name="chevron" /></button>}
       {phone && <BottomNav />}

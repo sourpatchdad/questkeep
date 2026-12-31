@@ -14,6 +14,7 @@ dependencies = [
   "python-dateutil>=4.0",
   # Clock rules come from here and not from the machine, so every install agrees.
   "tzdata>=2026.6",
+  "whitenoise>=6.9",
 ]
 
 [dependency-groups]

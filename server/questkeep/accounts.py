@@ -117,7 +117,7 @@ def _session(request: HttpRequest, person: Person | None) -> SessionAnswer:
     return SessionAnswer(me=me_wire(person) if person else None, csrf=get_token(request), epoch=epoch, now=clock.to_ms(clock.now()))
 
 
-def _given(form: Shape, field: str) -> Any:
+def given(form: Shape, field: str) -> Any:
     """What was sent, or None when it was left out."""
     return getattr(form, field) if field in form.model_fields_set else None
 
@@ -148,11 +148,6 @@ def join(request: HttpRequest, form: JoinForm) -> SessionAnswer:
 @router.post("/recover", auth=None, response=SessionAnswer, by_alias=True)
 def recover(request: HttpRequest, form: RecoverForm) -> SessionAnswer:
     return _session(request, accounts.recover(request, form.token, form.password, form.device))
-
-
-@router.patch("/me", response=Me, by_alias=True)
-def change_me(request: HttpRequest, form: MeChange) -> Me:
-    return me_wire(accounts.change_me(request.auth.person, _given(form, "name"), _given(form, "timezone"), _given(form, "settings")))
 
 
 @router.put("/me/password", response=SessionAnswer, by_alias=True)
@@ -204,5 +199,5 @@ def recovery_link(request: HttpRequest, person_id: UUID) -> OneTimeLink:
 
 @router.patch("/admin/people/{person_id}", response=Done)
 def change_person(request: HttpRequest, person_id: UUID, form: PersonChange) -> Done:
-    accounts.change_person(request.auth.person_id, person_id, _given(form, "active"), _given(form, "admin"))
+    accounts.change_person(request.auth.person_id, person_id, given(form, "active"), given(form, "admin"))
     return Done()

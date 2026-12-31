@@ -1,27 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { STARTER_LOOK } from '../art/character/starter.ts';
 import { StorageError } from '../data/db.ts';
 import { DomainError } from '../domain/errors.ts';
 import { openServices, type Services } from '../services/index.ts';
-import { Editor } from './components/Editor.tsx';
+import { Guard } from './components/Guard.tsx';
 import { BackupPicker, RestoreDialog } from './components/Restore.tsx';
-import { APP_NAME, Shell, Toasts } from './components/Shell.tsx';
+import { APP_NAME } from './components/Shell.tsx';
 import { Mark } from './components/Sprite.tsx';
-import { CharacterForm, CharacterPage } from './pages/CharacterPage.tsx';
-import { AdventurePage, ShopPage, WardrobePage } from './pages/GamePages.tsx';
-import { GameOff, Missing, MorePage, SettingsPage, SpacesPage } from './pages/SettingsPages.tsx';
-import { AllPage, CompletedPage, InboxPage, ListPage, ListsPage, TodayPage, UpcomingPage } from './pages/TaskPages.tsx';
-import { Guard, Trouble, type Problem } from './pages/Trouble.tsx';
+import { Frame, useFrame, type Pages } from './Frame.tsx';
+import { FirstCharacter } from './pages/CharacterPage.tsx';
+import { SettingsPage, SpacesPage } from './pages/SettingsPages.tsx';
+import { Trouble, type Problem } from './pages/Trouble.tsx';
 import { go, useRoute } from './router.ts';
-import { AppProvider, useApp, useAppData, useMedia, useToasts, type EditTarget } from './state.tsx';
+import { useAppData, useMedia } from './state.tsx';
 import { World } from './world/World.tsx';
 
-const PAGES: Record<string, () => React.JSX.Element> = {
-  today: TodayPage, upcoming: UpcomingPage, inbox: InboxPage, lists: ListsPage, list: ListPage, all: AllPage, completed: CompletedPage,
-  adventure: AdventurePage, shop: ShopPage, wardrobe: WardrobePage, character: CharacterPage, settings: SettingsPage, spaces: SpacesPage, more: MorePage,
-};
-const GAME_PAGES = new Set(['adventure', 'shop', 'wardrobe', 'character']);
-const TITLES: Record<string, string> = { today: 'Today', upcoming: 'Upcoming', inbox: 'Inbox', lists: 'Lists', list: 'List', all: 'All tasks', completed: 'Completed', adventure: 'Adventure', shop: 'Shop', wardrobe: 'Wardrobe', character: 'Appearance', settings: 'Settings', spaces: 'Spaces', more: 'More' };
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function App() {
@@ -41,47 +34,23 @@ export function App() {
   }, []);
   useEffect(() => { void start(); }, [start]);
   if (trouble) return <Trouble problem={trouble} retry={trouble === 'lost' || trouble === 'closed' || trouble === 'newer' ? undefined : () => void start()} setAside={trouble === 'damaged' ? () => start(true) : undefined} />;
-  return services ? <Guard place={page} s={services}><Opened s={services} version={version} /></Guard> : <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
+  return services ? <Guard place={page} fallback={<Trouble problem="crash" s={services} setAside={services.session.setAside} />}><Opened s={services} version={version} /></Guard> : <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
 }
+
+const PAGES: Pages = { settings: { title: 'Settings', Page: SettingsPage }, spaces: { title: 'Spaces', Page: SpacesPage } };
 
 function Opened({ s, version }: { s: Services; version: number }) {
   const { loaded, setSpace, retry } = useAppData(s, version);
   const data = loaded.state === 'ready' ? loaded.data : null;
-  const [target, setTarget] = useState<{ what: EditTarget; n: number; me: string; spaceId: string } | null>(null);
-  const at = useRef<{ me: string; spaceId: string } | null>(null);
-  at.current = data && { me: data.session.actorId, spaceId: data.space.space.id };
-  const edit = useCallback((what: EditTarget | null) => setTarget(what && at.current && { what, n: Date.now(), me: at.current.me, spaceId: what.spaceId ?? at.current.spaceId }), []);
+  const frame = useFrame(data, PAGES);
   const { page } = useRoute();
-  const toasts = useToasts();
-
-  useEffect(() => { document.title = data ? `${TITLES[page] ?? 'Not found'} | ${APP_NAME}` : APP_NAME; window.scrollTo(0, 0); }, [page, !data]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]') || (document.activeElement as HTMLElement | null)?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select')) return;
-      const box = document.querySelector<HTMLInputElement>('input[type=search]');
-      e.preventDefault();
-      if (box) box.focus(); else { sessionStorage.setItem('questkeep.search', '1'); go('all'); }
-    };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, []);
-
   if (loaded.state === 'loading') return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
   if (loaded.state === 'failed') return <Trouble problem="unread" retry={retry} s={s} setAside={s.session.setAside} />;
   if (loaded.state === 'damaged') return <Trouble problem="inconsistent" detail={loaded.reason} retry={retry} s={s} setAside={s.session.setAside} />;
   if (!data) return <Welcome s={s} />;
-  if (page === 'welcome' && !data.character) return <FirstCharacter s={s} me={data.session.actorId} />;
-  return (
-    <AppProvider key={data.session.actorId} s={s} data={data} setSpace={setSpace} edit={edit} toast={toasts.toast}>
-      <Shell><Page name={page} /></Shell>{target && target.me === data.session.actorId && target.spaceId === data.space.space.id && <Editor key={target.n} target={target.what} onClose={() => setTarget(null)} />}<Toasts list={toasts.list} drop={toasts.drop} />
-    </AppProvider>
-  );
-}
-
-function Page({ name }: { name: string }) {
-  const { gameHere } = useApp();
-  const Found = name === 'welcome' ? TodayPage : !Object.hasOwn(PAGES, name) ? Missing : GAME_PAGES.has(name) && !gameHere ? GameOff : PAGES[name]!;
-  return <Found />;
+  const me = data.session.actorId;
+  if (page === 'welcome' && !data.character) return <FirstCharacter save={async (v) => { await s.people.saveCharacter(me, v); await s.people.updateSettings(me, { name: v.name }); go('today'); }} />;
+  return <Frame s={s} device={s} data={data} setSpace={setSpace} frame={frame} />;
 }
 
 function Welcome({ s }: { s: Services }) {
@@ -119,16 +88,6 @@ function Welcome({ s }: { s: Services }) {
         {backup !== null && <RestoreDialog s={s} text={backup} replacing="nothing" onClose={() => setBackup(null)} onDone={() => { setBackup(null); go('today'); }} />}
       </div>
       <World className="welcome-world" label="A pixel-art cottage in a clearing, with a traveler and a dog outside." actors={actors} decor={['decor-bench', 'decor-planter', 'decor-lantern-post']} night={night} still={still} anchor={0.66} />
-    </main>
-  );
-}
-
-function FirstCharacter({ s, me }: { s: Services; me: string }) {
-  const save = async (v: Parameters<typeof s.people.saveCharacter>[1]) => { await s.people.saveCharacter(me, v); await s.people.updateSettings(me, { name: v.name }); go('today'); };
-  return (
-    <main className="first">
-      <header><div className="brand"><Mark /><span>{APP_NAME}</span></div><h1>Create your character</h1><p>Everything here is free, and you can change it any time.</p></header>
-      <CharacterForm first onDone={save} onSkip={() => void save({ name: 'Traveler', pronouns: '', appearance: STARTER_LOOK })} />
     </main>
   );
 }

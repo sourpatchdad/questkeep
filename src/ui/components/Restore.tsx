@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DomainError } from '../../domain/errors.ts';
 import type { BackupPreview } from '../../services/backup.ts';
-import type { Services } from '../../services/index.ts';
+import type { DeviceServices } from '../../services/api.ts';
 import { Dialog } from './kit.tsx';
 
 const LARGEST_FILE = 200_000_000;
@@ -32,7 +32,7 @@ export function BackupPicker({ label, className = 'button', onPick }: { label: s
 }
 
 /** Shows what a backup holds and what it will replace. Nothing changes until the person agrees. */
-export function RestoreDialog({ s, text, replacing, onClose, onDone }: { s: Services; text: string; replacing: 'own' | 'demo' | 'nothing' | 'damaged'; onClose: () => void; onDone: () => void }) {
+export function RestoreDialog({ s, text, replacing, onClose, onDone }: { s: Pick<DeviceServices, 'backup'>; text: string; replacing: 'own' | 'demo' | 'nothing' | 'damaged'; onClose: () => void; onDone: () => void }) {
   const [found, setFound] = useState<BackupPreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

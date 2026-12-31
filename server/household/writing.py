@@ -26,6 +26,8 @@ from .models import Membership, Person, RepeatRequest, ServerState, Space
 ACCEPT_FOR = timedelta(hours=24)
 # A phone works out the server's time from its last answer, so it can be a little ahead.
 AHEAD = timedelta(minutes=5)
+# In place of a fingerprint, for a request that must never be saved.
+STOPPED = "stopped"
 NO_SPACE = "That space no longer exists."
 
 
@@ -126,9 +128,25 @@ def once(actor: UUID, asked: Asked, request: object, work: Callable[[], Any], *,
         if row.answer is None and space:
             row.space_id = space()
         _may_enter(actor, {row.space_id} if row.space_id else set())
+        if row.fingerprint == STOPPED:
+            raise Refused("conflict", "That request was stopped, so nothing was saved.")
         if row.fingerprint != fingerprint:
             raise Refused("conflict", "That request was already used for something else.")
         if row.answer is None:
             row.answer = {"value": work()}
             row.save(update_fields=["answer", "space"])
         return row.answer["value"]
+
+
+def stop(actor: UUID, asked: Asked) -> tuple[bool, Any]:
+    """Settle a request that never got its answer: whether it was saved, and what it answered. If it was not, it never will be.
+
+    A copy can still be on its way when someone gives up on it and does the thing again. This is what
+    keeps both from being saved. A copy being saved right now holds the row, so this waits for it.
+    """
+    with transaction.atomic():
+        RepeatRequest.objects.bulk_create([RepeatRequest(person_id=actor, key=asked.key, fingerprint=STOPPED)], ignore_conflicts=True)
+        row = RepeatRequest.objects.select_for_update().get(person_id=actor, key=asked.key)
+        _still_welcome(asked)
+        _may_enter(actor, {row.space_id} if row.space_id else set())
+        return (True, row.answer["value"]) if row.answer else (False, None)
