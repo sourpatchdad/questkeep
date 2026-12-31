@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Locator } from '@playwright/test';
 import { SERVER } from './one-browser.ts';
 
 /** Tuesday, January 12, 2027, mid-morning in Chicago. */
@@ -58,6 +58,12 @@ export const add = async (page: Page, text: string) => { await quick(page).fill(
 export const finish = (page: Page, title: string) => page.getByRole('checkbox', { name: `Finish ${title}`, exact: true });
 export const task = (page: Page, title: string) => page.getByRole('listitem').filter({ has: page.locator('.task-title', { hasText: title }) });
 export const coins = async (page: Page, n: number) => expect(page.locator('.coins').first()).toContainText(new RegExp(`^${n.toLocaleString('en-US')} `));
+/** Pick one of a few choices by its label, as a person would. This waits until a form that slides in has stopped, which a forced press does not. */
+export async function pick(within: Page | Locator, name: string): Promise<void> {
+  const page = 'page' in within ? within.page() : within;
+  await within.locator('label', { has: page.getByRole('radio', { name, exact: true }) }).click();
+  await expect(within.getByRole('radio', { name, exact: true })).toBeChecked();
+}
 export const toast = (page: Page, text: string | RegExp) => expect(page.locator('.toast', { hasText: text }).last()).toBeVisible();
 
 export async function space(page: Page, name: string): Promise<void> {

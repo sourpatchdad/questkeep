@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { add, finish, go, NOW, own, quick, task, tellTime, toast } from '../helpers.ts';
+import { add, finish, go, NOW, own, pick, quick, task, tellTime, toast } from '../helpers.ts';
 import { beat, checking, connection, inTime, makeAgain, settled } from './kit.ts';
 
 /* Nothing someone typed may be the only copy and then go without a word. */
@@ -385,7 +385,7 @@ for (const [when, last] of [['the last date of its series', true], ['a date, and
     const other = await second(page);
     await page.getByRole('button', { name: /^Water plants/ }).click();
     const form = page.getByRole('dialog');
-    await form.getByRole('radio', { name: 'Only Tue, Jan 12' }).check({ force: true });
+    await pick(form, 'Only Tue, Jan 12');
     await form.getByLabel('Notes').fill('Only the ones by the door');
     await finish(other, 'Water plants').click();
     await toast(other, 'coins');
@@ -396,9 +396,9 @@ for (const [when, last] of [['the last date of its series', true], ['a date, and
     await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
     // It does not put the name of another date on it.
     await expect(form.getByRole('radio', { name: 'Only one date' })).toBeChecked();
-    await form.getByRole('radio', { name: 'Every date' }).check({ force: true });
+    await pick(form, 'Every date');
     await expect(form.getByLabel('Notes')).toHaveValue('');
-    await form.getByRole('radio', { name: 'Only one date' }).check({ force: true });
+    await pick(form, 'Only one date');
     await expect(form.getByLabel('Notes')).toHaveValue('Only the ones by the door');
   });
 }
@@ -410,7 +410,7 @@ test('a character changed on another device is shown before this one is saved ov
   await page.route('**/api/me/character', (route) => { sent.push(route.request()); return lose ? route.abort() : route.fallback(); });
   await go(page, 'character');
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Robin');
-  await page.getByRole('radio', { name: 'Broad' }).check({ force: true });
+  await pick(page, 'Broad');
   await page.getByRole('button', { name: 'Save character' }).click();
   await expect(checking(page)).toBeVisible();
   const mine = sent[0]!, body = mine.postDataJSON() as { appearance: object };
@@ -470,7 +470,7 @@ for (const what of ['notes', 'schedule'] as const) {
     line.writes('lost');
     await page.getByRole('button', { name: /^Water plants/ }).click();
     if (what === 'notes') await page.getByLabel('Notes').fill('All of them');
-    else await page.getByRole('radio', { name: 'After I finish it' }).check({ force: true });
+    else await pick(page, 'After I finish it');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(checking(page)).toBeVisible();
     // Another device writes something on this date only, and moves it.
@@ -515,9 +515,9 @@ test('a form that comes back does not say that one date was changed when it was 
   await page.reload();
   await expect(page.getByLabel('Notes')).toHaveValue('All of them');
   await expect(page.getByText('You also changed')).toHaveCount(0);
-  await page.getByRole('dialog').getByRole('radio', { name: 'Only one date' }).check({ force: true });
+  await pick(page.getByRole('dialog'), 'Only one date');
   await page.getByLabel('Notes').fill('Just this one');
-  await page.getByRole('dialog').getByRole('radio', { name: 'Every date' }).check({ force: true });
+  await pick(page.getByRole('dialog'), 'Every date');
   await expect(page.getByText('You also changed only this date.')).toBeVisible();
 });
 
@@ -528,7 +528,7 @@ test('a form for a task that another device made repeat comes back as it was, al
   await page.getByRole('button', { name: /^Water plants/ }).click();
   await page.getByLabel('Notes').fill('All of them');
   await other.getByRole('button', { name: /^Water plants/ }).click();
-  await other.getByRole('radio', { name: 'After I finish it' }).check({ force: true });
+  await pick(other, 'After I finish it');
   await other.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(other, 'Saved.');
   // An earlier version did not write down which part was changed.
