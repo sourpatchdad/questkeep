@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { add, coins, demo, finish, go, noSidewaysScroll, NOW, own, quick, space, task, toast } from './helpers.ts';
+import { SERVER } from './one-browser.ts';
 
 test('an out-of-date form is caught, keeps its text, and can be saved on purpose', async ({ page, context }) => {
   await own(page);
@@ -267,6 +268,7 @@ test('the form says what will not be saved or cannot be undone', async ({ page }
 
 test('the scene keeps moving on a real clock', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'phones show the scene on its own page');
+  test.skip(SERVER, 'This opens on the first page of the browser build');
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
   // The browser may stamp the first frame before the moment it was asked for.

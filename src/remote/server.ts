@@ -60,8 +60,10 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
     const back = !connected;
     setConnected(true);
     epochNow(r.value.epoch);
-    if (mark(r.value) !== seen) told.data(); else if (back) told.status();
+    if (mark(r.value) !== seen || back) told.data();
     save.tick();
+    // Also when nothing moved: a change that waits long enough gets another button.
+    told.status();
   }
 
   /** Ask now. Asking while a question is out asks once more after it, because its answer may be from before. */
@@ -134,9 +136,9 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
       },
     },
     tasks: {
-      async create(_me, space, draft, id = newId()) {
+      async create(_me, space, draft, id = newId(), shown) {
         const date = draft.recurrence ? firstDate(draft.recurrence) : draft.dueDate;
-        return (await save.save('add', { space, id, draft, shown: shownFor(draft, date) })).task;
+        return (await save.save('add', { space, id, draft, shown: shown ?? shownFor(draft, date) })).task;
       },
       async update(_me, id, draft, { scope = 'series', expect } = {}) {
         const task = taskAt(id), dates = last!.space.occurrences.filter((o) => o.taskId === id), open = dates.find((o) => o.status === 'open');
@@ -150,7 +152,7 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
       complete: async (_me, id, version) => save.save('finish', dateAt(id, version)),
       skip: async (_me, id, version) => save.save('skip', dateAt(id, version)),
       reopen: async (_me, id) => save.save('reopen', dateAt(id)),
-      reschedule: async (_me, id, to, time = null, version) => save.save('move', { ...dateAt(id, version), to, time }),
+      reschedule: async (_me, id, to, time, version) => save.save('move', { ...dateAt(id, version), to, time: to && (time === undefined ? last?.space.occurrences.find((o) => o.id === id)?.dueTime ?? null : time) }),
       claim: async (_me, id, take) => save.save('claim', { ...dateAt(id), take }),
       async setStep(_me, id, step, done) {
         const at = dateAt(id), occ = last!.space.occurrences.find((o) => o.id === id)!;

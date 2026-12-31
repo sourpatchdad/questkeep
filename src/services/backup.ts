@@ -3,7 +3,8 @@ import { upgradeFrom1 } from '../data/upgrade.ts';
 import { DomainError } from '../domain/errors.ts';
 import type { Task, TaskOccurrence, User } from '../domain/types.ts';
 import { checkStores, LIMITS } from './backupCheck.ts';
-import { holdPage, read, type ServiceContext } from './context.ts';
+import { read, type ServiceContext } from './context.ts';
+import { holdPage } from './hold.ts';
 
 /** What a backup holds, shown before anyone agrees to replace their data with it. */
 export interface BackupPreview {

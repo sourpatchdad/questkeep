@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { add, coins, demo, finish, go, open, own, toast } from './helpers.ts';
+import { add, arrive, coins, demo, finish, go, own, toast } from './helpers.ts';
 
 test('create a character, keep it after a refresh, and change it later', async ({ page }) => {
-  const problems = await open(page);
-  await page.getByRole('button', { name: 'Create my character' }).click();
+  const problems = await arrive(page);
   await page.getByRole('button', { name: 'Save and start' }).click();
   await expect(page.getByRole('alert')).toHaveText('Give your character a name.');
   await page.getByLabel('Name', { exact: true }).fill('Wren');

@@ -6,8 +6,8 @@ import { DYES, EYE_COLORS, HAIR_COLORS, SKIN_TONES, type Swatch } from '../../ar
 import { ACCESSORIES, BOTTOMS, SHOES, TOPS } from '../../art/character/wear.ts';
 import { STARTER_LOOK } from '../../art/character/starter.ts';
 import { Choice, Field } from '../components/kit.tsx';
-import { PageHead } from '../components/Shell.tsx';
-import { CharacterSprite } from '../components/Sprite.tsx';
+import { APP_NAME, PageHead } from '../components/Shell.tsx';
+import { CharacterSprite, Mark } from '../components/Sprite.tsx';
 import { go } from '../router.ts';
 import { useApp, useMedia } from '../state.tsx';
 
@@ -115,5 +115,17 @@ export function CharacterPage() {
       <PageHead title={character ? 'Appearance' : 'Create your character'} sub={belongings.equipped.outfit ? 'Shown in starter clothes. Your equipped items go back on when you save.' : 'Every option here is free.'} />
       <CharacterForm extra={character ?? undefined} onSkip={() => history.back()} onDone={async (v) => { if (await attempt(() => s.people.saveCharacter(me, v))) { toast('Character saved.'); go('wardrobe'); } }} />
     </>
+  );
+}
+
+type Form = { name: string; pronouns: string; appearance: Appearance };
+
+/** The first thing a new person makes. Skipping it gives the starter traveler, who can change later. */
+export function FirstCharacter({ save, name = 'Traveler', problem }: { save: (v: Form) => Promise<void>; name?: string; problem?: string }) {
+  return (
+    <main className="first">
+      <header><div className="brand"><Mark /><span>{APP_NAME}</span></div><h1>Create your character</h1><p>Everything here is free, and you can change it any time.</p>{problem && <p className="problem" role="alert">{problem}</p>}</header>
+      <CharacterForm first onDone={save} onSkip={() => void save({ name, pronouns: '', appearance: STARTER_LOOK })} />
+    </main>
   );
 }

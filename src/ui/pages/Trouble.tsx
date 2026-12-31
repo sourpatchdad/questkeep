@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { rescueStored, type StorageTrouble } from '../../data/db.ts';
 import type { Services } from '../../services/index.ts';
 import { Mark } from '../components/Sprite.tsx';
@@ -59,15 +59,4 @@ export function Trouble({ problem, detail, retry = () => location.reload(), s, s
       {s && text !== null && <RestoreDialog s={s} text={text} replacing="damaged" onClose={() => setText(null)} onDone={() => { setText(null); if (problem === 'crash') location.reload(); }} />}
     </main>
   );
-}
-
-/** Catches a crash while drawing the app and offers a way on. A new address or a reload clears it. */
-export class Guard extends Component<{ children: ReactNode; place: string; s: Services }, { place: string | null }> {
-  override state: { place: string | null } = { place: null };
-  static getDerivedStateFromError() { return { place: '' }; }
-  static getDerivedStateFromProps(p: { place: string }, s: { place: string | null }) {
-    return s.place === '' ? { place: p.place } : s.place !== null && s.place !== p.place ? { place: null } : null;
-  }
-  override componentDidCatch(error: unknown) { console.error(error); }
-  override render() { return this.state.place === null ? this.props.children : <Trouble problem="crash" s={this.props.s} setAside={this.props.s.session.setAside} />; }
 }

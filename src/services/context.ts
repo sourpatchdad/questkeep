@@ -3,6 +3,7 @@ import type { Clock } from '../domain/clock.ts';
 import { localParts } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import type { Id, Membership, RewardLedgerEntry, Role, User, Wallet } from '../domain/types.ts';
+import { holdPage } from './hold.ts';
 
 export interface ServiceContext {
   db: QuestDb;
@@ -19,15 +20,6 @@ export async function read<T>(ctx: ServiceContext, fn: (tx: Tx) => Promise<T>): 
   if (ctx.tx) return fn(ctx.tx);
   // The cast hides that this one cannot write. IndexedDB refuses if anything tries.
   return fn(ctx.db.transaction([...STORES], 'readonly') as unknown as Tx);
-}
-
-let saving = 0;
-const warn = (e: Event) => e.preventDefault();
-
-/** While something is being saved, closing or reloading the page asks first. Outside a browser there is no page to hold. */
-export async function holdPage<T>(work: () => Promise<T>): Promise<T> {
-  if (!saving++) globalThis.addEventListener?.('beforeunload', warn);
-  try { return await work(); } finally { if (!--saving) globalThis.removeEventListener?.('beforeunload', warn); }
 }
 
 /**

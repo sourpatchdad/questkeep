@@ -461,6 +461,23 @@ kbd { font: 600 .875rem var(--body); padding: 2px 8px; border: 1.5px solid var(-
 .trouble h1:focus { outline: none; }
 .trouble > p { max-width: 54ch; }
 .trouble .actions { justify-content: center; }
+
+/* The app a household server hands out ------------------------------------ */
+.door { max-width: 440px; margin: 0 auto; padding: clamp(24px, 9vh, 88px) var(--s4) var(--s7); display: grid; gap: var(--s5); }
+.stack-tight { display: grid; gap: var(--s1); justify-items: start; }
+.stack-tight .field { width: 100%; }
+.stack-tight .check-label { padding: 0; }
+.aside { padding-left: var(--s3); border-left: 3px solid var(--line-strong); color: var(--ink-2); font-size: .9375rem; }
+.offline { margin-bottom: var(--s4); padding: var(--s3) var(--s4); background: var(--brick-soft); border-left: 4px solid var(--brick); border-radius: var(--r1); font-weight: 600; }
+.notices { display: grid; gap: var(--s3); margin-bottom: var(--s5); }
+.notice { display: grid; gap: var(--s3); padding: var(--s4); background: var(--amber-soft); border-left: 4px solid var(--amber); border-radius: var(--r1); overflow-wrap: anywhere; }
+.notice h2 { font-size: 1.25rem; }
+.notice p { max-width: 68ch; }
+.notice-quiet { padding: var(--s3) var(--s4); background: var(--sunk); border-color: var(--line-strong); }
+.notice-quiet + .notice-quiet { margin-top: var(--s2); }
+.notice table { width: 100%; border-collapse: collapse; }
+.notice th, .notice td { padding: 6px var(--s2) 6px 0; border-top: 1px solid var(--line-strong); text-align: left; vertical-align: top; }
+.notice thead th { border-top: 0; }
 .welcome { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); min-height: 100dvh; }
 .welcome-text { padding: clamp(24px, 6vw, 88px); display: grid; align-content: center; gap: var(--s5); }
 .welcome-text h1 { font-size: clamp(2.375rem, 4.200vw, 3.750rem); line-height: 1; }

@@ -1,6 +1,9 @@
 import { chromium, firefox, webkit } from '@playwright/test';
 
-export const PORT = 5182;
+/** E2E_BUILD=server runs against the app a household server hands out, with a real server and database behind it. */
+export const SERVER = process.env.E2E_BUILD === 'server';
+/** Apart from each other, so both builds can be tested at the same time. */
+export const PORT = SERVER ? 5184 : 5182;
 export const PATH = '/questkeep-tests';
 
 const KINDS = { chromium, firefox, webkit };

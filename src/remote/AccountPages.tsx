@@ -1,0 +1,234 @@
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { DomainError } from '../domain/errors.ts';
+import { Icon } from '../ui/components/Icon.tsx';
+import { Dialog, Field, Menu } from '../ui/components/kit.tsx';
+import { PageHead } from '../ui/components/Shell.tsx';
+import { DisplaySettings, KeyboardHelp, useSettings } from '../ui/pages/SharedPages.tsx';
+import { href } from '../ui/router.ts';
+import { useApp } from '../ui/state.tsx';
+import { Password, PASSWORD_HINT, WHO_CAN_SEE } from './Door.tsx';
+import type { Request } from './http.ts';
+import type { Server, Status } from './server.ts';
+import type { Typed } from './typed.ts';
+import type * as wire from './wire.ts';
+
+export const ServerContext = createContext<{ server: Server; status: Status; session: wire.SessionAnswer & { me: wire.Me }; typed: Typed; /** Go to the sign-in page. */ left: () => void } | null>(null);
+const useServer = () => useContext(ServerContext)!;
+
+/** Account requests are the person's to repeat, so one without an answer says so. `nothing` says what that means here. */
+function useAsk() {
+  const { server, left } = useServer();
+  return useCallback(async <T,>(method: string, path: string, how: Request | undefined, nothing: string): Promise<T> => {
+    const r = await server.ask<T>(method, path, how);
+    if (r.got === 'answer') return r.value;
+    if (r.got === 'refusal' && r.code === 'signed-out') left();
+    throw new DomainError(r.got === 'refusal' ? r.code : 'offline', r.got === 'refusal' ? r.message : nothing);
+  }, [server, left]);
+}
+
+/** A list from the server, read when the page opens and again on request. */
+function useRead<T>(path: string) {
+  const ask = useAsk();
+  const [found, setFound] = useState<T | null>(null);
+  const [problem, setProblem] = useState('');
+  const read = useCallback(() => ask<T>('GET', path, undefined, 'The server did not answer.').then((v) => { setFound(v); setProblem(''); }, (e: Error) => setProblem(e.message)), [ask, path]);
+  useEffect(() => { void read(); }, [read]);
+  return { found, problem, read };
+}
+
+export function SettingsPage() {
+  const { user } = useApp();
+  const { session } = useServer();
+  const { st, set } = useSettings();
+  return (
+    <>
+      <PageHead title="Settings" />
+      <div className="settings">
+        <DisplaySettings />
+        <section id="set-reminders">
+          <h2>Reminders</h2>
+          <p className="hint">Reminders appear under the bell while Questkeep is open in a tab. Nothing is sent once you close it.</p>
+          <Field label="All-day tasks remind at"><input type="time" value={st.allDayReminderTime} onChange={(e) => e.target.value && set({ allDayReminderTime: e.target.value })} /></Field>
+        </section>
+        <section>
+          <h2>Your account</h2>
+          <p className="hint">Signed in as {user.name} ({session.me.username}). Your name, password, and the devices you are signed in on.</p>
+          <div className="actions">
+            <a className="button" href={href('account')}><Icon name="lock" size={18} />Your account</a>
+            {session.me.admin && <a className="button" href={href('people')}><Icon name="people" size={18} />People on this server</a>}
+            <SignOut />
+          </div>
+        </section>
+        <KeyboardHelp />
+      </div>
+    </>
+  );
+}
+
+function SignOut() {
+  const { server, status, typed, left } = useServer();
+  const { attempt } = useApp();
+  const ask = useAsk();
+  const [sure, setSure] = useState(false);
+  const loose = status.waiting.length;
+  const out = () => void attempt(async () => {
+    await ask('DELETE', '/session', undefined, 'The server did not answer, so you are still signed in. Try again.');
+    for (const w of server.saver.list()) server.saver.drop(w.key);
+    typed.clear();
+    left();
+  });
+  return (
+    <>
+      <button type="button" className="button" onClick={() => (loose || typed.any() ? setSure(true) : out())}>Sign out</button>
+      {sure && (
+        <Dialog title="Sign out?" onClose={() => setSure(false)}>
+          <div className="stack">
+            <p>{loose ? `${loose === 1 ? 'One change is' : `${loose} changes are`} not settled yet. Signing out removes ${loose === 1 ? 'it' : 'them'} from this device, so ${loose === 1 ? 'it' : 'they'} may never be saved.` : 'Some of what you typed here is not saved. Signing out removes it from this device.'}</p>
+            {loose > 0 && <ul>{status.waiting.map((w) => <li key={w.key}>{w.words}</li>)}</ul>}
+            <div className="actions"><button type="button" className="button" onClick={() => setSure(false)}>Stay signed in</button><button type="button" className="button danger" onClick={() => { setSure(false); out(); }}>Sign out and remove</button></div>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+const when = (ms: number, timeZone: string) => new Date(ms).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+
+export function AccountPage() {
+  const { user, s, me, attempt, toast } = useApp();
+  const { session } = useServer();
+  const ask = useAsk();
+  const { found, problem, read } = useRead<wire.Devices>('/me/sessions');
+  const [name, setName] = useState(user.name);
+  const [current, setCurrent] = useState('');
+  const [fresh, setFresh] = useState('');
+  const [trouble, setTrouble] = useState('');
+  const changePassword = async () => {
+    setTrouble('');
+    try {
+      await ask('PUT', '/me/password', { body: { current, new: fresh } }, 'The server did not answer, so your password may or may not have changed. If you are asked to sign in, try the new one first.');
+      setCurrent(''); setFresh('');
+      toast('Password changed. Your other devices are signed out.');
+      void read();
+    } catch (e) { setTrouble((e as Error).message); }
+  };
+  return (
+    <>
+      <PageHead title="Your account" sub={`You sign in as ${session.me.username}`} />
+      <div className="settings">
+        <section>
+          <h2>Name</h2>
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); void attempt(async () => { await s.people.updateSettings(me, { name }); toast('Name saved.'); }); }}>
+            <Field label="Your name" hint="What other people here see."><input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required /></Field>
+            <div className="actions"><button type="submit" className="button" disabled={!name.trim() || name.trim() === user.name}>Save name</button></div>
+          </form>
+        </section>
+        <section>
+          <h2>Password</h2>
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); void changePassword(); }}>
+            <input type="text" className="sr" tabIndex={-1} aria-hidden="true" autoComplete="username" value={session.me.username} readOnly />
+            <Password label="Current password" value={current} onChange={setCurrent} />
+            <Password label="New password" value={fresh} onChange={setFresh} fresh hint={PASSWORD_HINT} />
+            {trouble && <p className="problem" role="alert">{trouble}</p>}
+            <div className="actions"><button type="submit" className="button" disabled={!current || !fresh}>Change password</button></div>
+          </form>
+        </section>
+        <section>
+          <h2>Where you are signed in</h2>
+          {problem && <p className="problem" role="alert">{problem}</p>}
+          <ul className="copies">
+            {found?.devices.map((d) => (
+              <li key={d.id}>
+                <span>{d.device || 'A device'}{d.here && ' (this one)'}<small className="hint">Signed in {when(d.createdAt, user.timezone)}. Last used {when(d.lastSeenAt, user.timezone)}.</small></span>
+                {!d.here && <button type="button" className="button small" aria-label={`Sign out ${d.device || 'a device'}`} onClick={() => void attempt(async () => { await ask('DELETE', `/me/sessions/${d.id}`, undefined, 'The server did not answer. Look at the list again in a moment.').finally(() => void read()); toast('That device is signed out.'); })}>Sign out</button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h2>Who can see what you keep here</h2>
+          <p>{WHO_CAN_SEE} If they reset your password, you will see the date here.</p>
+          {found && (found.recoveredAt.length ? <ul>{found.recoveredAt.map((at) => <li key={at}>Your password was reset with a link on {when(at, user.timezone)}.</li>)}</ul> : <p className="hint">Your password has never been reset with a link.</p>)}
+        </section>
+      </div>
+    </>
+  );
+}
+
+/** For the people who look after the server. It shows accounts and nothing that anyone keeps in them. */
+export function PeoplePage() {
+  const { me, attempt, toast, user } = useApp();
+  const ask = useAsk();
+  const { found, problem, read } = useRead<wire.PersonRow[]>('/admin/people');
+  const [link, setLink] = useState<{ title: string; text: string; link: wire.OneTimeLink } | null>(null);
+  const [off, setOff] = useState<wire.PersonRow | null>(null);
+  const change = (p: wire.PersonRow, body: wire.PersonChange, done: string) => void attempt(async () => {
+    await ask('PATCH', `/admin/people/${p.id}`, { body }, 'The server did not answer. Look at the list again before you repeat this.').finally(() => void read());
+    toast(done);
+  });
+  const make = (path: string, title: string, text: string) => void attempt(async () => setLink({ title, text, link: await ask<wire.OneTimeLink>('POST', path, undefined, 'The server did not answer. Ask for another link. One you never saw is of no use to anybody.') }));
+  const admins = found?.filter((p) => p.admin && p.active).length ?? 0;
+  return (
+    <>
+      <PageHead title="People" sub="Everyone with an account on this server" />
+      {problem && <p className="problem" role="alert">{problem}</p>}
+      <ul className="members">
+        {found?.map((p) => (
+          <li key={p.id}>
+            <span className={`person ${p.id === me ? 'person-me' : ''}`} aria-hidden="true">{p.name.slice(0, 2)}</span>
+            <span>{p.name}{p.id === me && ' (you)'}<small className="hint">{p.username}. {p.active ? p.lastSignIn ? `Last signed in ${p.lastSignIn}.` : 'Never signed in.' : 'Turned off.'}</small></span>
+            {p.admin && <small>Looks after the server</small>}
+            <Menu label={`Manage ${p.name}`} items={[
+              ...(p.active ? [{ label: 'Make a link for a new password', onSelect: () => make(`/admin/people/${p.id}/recovery`, `A link for ${p.name}`, `Give this to ${p.name}. It lets them choose a new password. They will see on their account page that it was reset.`) }] : []),
+              ...(p.active ? [{ label: p.admin ? 'Stop looking after the server' : 'Let them look after the server', onSelect: () => change(p, { admin: !p.admin }, p.admin ? `${p.name} no longer looks after the server.` : `${p.name} can look after the server.`) }] : []),
+              { label: p.active ? 'Turn this account off' : 'Turn this account on', danger: p.active, onSelect: () => (p.active ? setOff(p) : change(p, { active: true }, `${p.name} can sign in again.`)) },
+            ]}><Icon name="more" /></Menu>
+          </li>
+        ))}
+      </ul>
+      {found && admins === 1 && <p className="hint">Only one person looks after this server. A second one can help when the first is away or forgets a password.</p>}
+      <button type="button" className="button" onClick={() => make('/admin/invitations', 'An invitation', 'Give this to one person. It lets them make their own account.')}><Icon name="plus" size={18} />Invite someone</button>
+      {link && (
+        <Dialog title={link.title} onClose={() => setLink(null)}>
+          <div className="stack">
+            <p>{link.text} It works once, until {when(link.link.expiresAt, user.timezone)}. It is shown only now.</p>
+            <Field label="Link"><input value={link.link.link} readOnly onFocus={(e) => e.target.select()} /></Field>
+            <div className="actions">
+              <button type="button" className="button" onClick={() => setLink(null)}>Close</button>
+              <button type="button" className="button primary" onClick={() => void navigator.clipboard.writeText(link.link.link).then(() => toast('Link copied.'), () => toast('Copying did not work. Select the link and copy it.', { tone: 'error' }))}>Copy link</button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {off && (
+        <Dialog title={`Turn off ${off.name}’s account?`} onClose={() => setOff(null)}>
+          <div className="stack">
+            <p>{off.id === me ? 'You will be signed out everywhere, and only someone else who looks after the server can turn it on again.' : `${off.name} is signed out everywhere and cannot sign in. Nothing they keep here is erased, and you can turn the account on again.`}</p>
+            <div className="actions"><button type="button" className="button" onClick={() => setOff(null)}>Cancel</button><button type="button" className="button danger" onClick={() => { change(off, { active: false }, `${off.name}’s account is off.`); setOff(null); }}>Turn off</button></div>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export function SpacesPage() {
+  const { space, s, me, attempt, toast } = useApp();
+  const [name, setName] = useState(space.space.name);
+  return (
+    <>
+      <PageHead title="Spaces" sub="Keep personal, home, and work tasks apart" />
+      <div className="settings">
+        <section>
+          <h2>{space.space.name}</h2>
+          <p className="hint">Only you can see this space. Shared spaces come in a later version.</p>
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); void attempt(async () => { await s.people.updateSpace(me, space.space.id, { name }); toast('Name saved.'); }); }}>
+            <Field label="Name of this space"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required /></Field>
+            <div className="actions"><button type="submit" className="button" disabled={!name.trim() || name.trim() === space.space.name}>Save name</button></div>
+          </form>
+        </section>
+      </div>
+    </>
+  );
+}

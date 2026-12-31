@@ -1,5 +1,6 @@
 import { DomainError } from '../domain/errors.ts';
 import type { Id } from '../domain/types.ts';
+import { holdPage } from '../services/hold.ts';
 import type { Ask } from './http.ts';
 import { kindOf, type AnyKind, type Args, type KindName, type Look, type Read, type Value } from './kinds.ts';
 import type { Outbox, Waiting, Why } from './outbox.ts';
@@ -40,7 +41,7 @@ export interface Around {
 }
 
 /** A change as the screen lists it. */
-export interface Listed { key: string; words: string; step: Waiting['step']; why?: Why; said?: string; /** Long enough that comparing is offered. */ long: boolean; busy: boolean }
+export interface Listed { key: string; words: string; /** `task:` and an id, and the like. */ touches: string[]; step: Waiting['step']; why?: Why; said?: string; /** Long enough that comparing is offered. */ long: boolean; busy: boolean }
 
 interface Promised { give(value: unknown): void; fail(e: unknown): void }
 
@@ -169,15 +170,22 @@ export function saver(a: Around) {
     try { a.box.put(w); } catch { throw new DomainError('offline', 'This browser could not write the change down first, so it was not sent. Free up some space, or allow this site to store data.'); }
     const outcome = new Promise<unknown>((give, fail) => { promised.set(w.key, { give, fail }); });
     sending.add(w.key);
+    let gone = () => {};
+    // Closing now is safe for the change, which is written down. It would only leave the person not knowing.
+    void holdPage(() => new Promise<void>((r) => { gone = () => { sending.delete(w.key); r(); }; }));
     follow(w.key, async () => {
-      const r = await send(w).finally(() => sending.delete(w.key));
+      const r = await send(w).finally(gone);
       if (over) return;
       if (!find(w.key)) return;
       if (r.got === 'nothing') { a.check(); a.changed(); return; }
       if (r.got === 'answer') return settle(w, { value: kindOf(w.kind)!.value(r.value, w.args) });
+      // Nothing is wrong with the change. It goes once the person has signed in or reloaded, so it cannot get lost on the way there.
+      if (r.code === 'signed-out' || r.code === 'update-needed') { a.changed(); return a.stopped(r.code, r.message); }
       // The first copy was refused, so nothing was saved, and that is certain.
       const e = new DomainError(r.code, r.message, r.details);
-      if (r.code === 'signed-out' || r.code === 'update-needed' || r.code === 'restored') a.stopped(r.code, r.message);
+      // Refused because of something this screen does not show yet, so have it look again.
+      if (r.code === 'stale' || r.code === 'conflict' || r.code === 'not-found') a.saved();
+      if (r.code === 'restored') a.stopped(r.code, r.message);
       if (back) { back(e); const p = promised.get(w.key); promised.delete(w.key); p?.fail(e); a.changed(); } else settle(w, { error: e });
     });
     return outcome;
@@ -209,7 +217,7 @@ export function saver(a: Around) {
 
     list(): Listed[] {
       return mine().filter((w) => !sending.has(w.key)).map((w) => ({
-        key: w.key, words: kindOf(w.kind)?.words(w.args) ?? 'A change this version cannot show', step: w.step, long: a.now() - w.firstSent >= LONG, busy: busy.has(w.key),
+        key: w.key, words: kindOf(w.kind)?.words(w.args) ?? 'A change this version cannot show', touches: kindOf(w.kind)?.touches(w.args) ?? [], step: w.step, long: a.now() - w.firstSent >= LONG, busy: busy.has(w.key),
         ...(w.why ? { why: w.why } : {}), ...(w.said ? { said: w.said } : {}),
       }));
     },

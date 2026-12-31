@@ -457,8 +457,12 @@ describe('someone else', () => {
     const t = await open();
     server.person = 'sam';
     const w = watch(t.s.tasks.create(t.me, 'home', draft('Buy a present')));
-    await pass(0);
-    expect([w.error?.code, server.titles, t.heard.stopped[0]]).toEqual(['signed-out', [], 'signed-out']);
+    await pass(6_000);
+    expect([w.state, server.titles, t.heard.stopped[0]]).toEqual(['waiting', [], 'signed-out']);
+    // It still belongs to the person who made it, and goes once they are back.
+    server.person = t.me;
+    await pass(6_000);
+    expect([w.state, server.titles]).toEqual(['saved', ['Buy a present']]);
   });
 });
 
