@@ -132,6 +132,7 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
       subtasks: step.trim() ? [...d.subtasks, { id: crypto.randomUUID(), title: step.trim() }] : d.subtasks,
     };
     setSaving(true);
+    setError(null);
     const sent = (id: string) => { setRequest(id); keep(id); };
     const stay = () => { setSaving(false); setRequest(null); };
     try {
@@ -145,6 +146,7 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
       }
       onClose();
     } catch (e) {
+      if (e instanceof DomainError && e.code === 'elsewhere') { onClose(); return; }
       const theirs = e instanceof DomainError && e.code === 'stale' ? e.details.shown as typeof dates : null;
       if (theirs) { setDates(theirs); stay(); return; }
       if (e instanceof DomainError && (e.code === 'stale' || (e.code === 'restored' && start.task))) { setStale(true); stay(); return; }

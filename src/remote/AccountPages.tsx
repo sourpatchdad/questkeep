@@ -81,7 +81,7 @@ function SignOut() {
       if (now.got !== 'answer') { server.leaving(); throw new DomainError('offline', 'The server did not answer, so you may or may not be signed out. Try again in a moment.'); }
       if (now.value.me?.id === me) throw new DomainError('offline', 'That did not work, and you are still signed in. Try again.');
     }
-    server.saver.forget();
+    server.leave();
     typed.clear();
     left();
   });

@@ -57,6 +57,9 @@ export type EditTarget = ({ kind: 'row'; key: Id } | { kind: 'task'; taskId: Id 
 /** The editor as it was, for putting back. */
 export interface KeptForm { taskId: Id | null; spaceId: Id; newId: Id; scope: 'series' | 'one'; series: TaskDraft; one: TaskDraft | null; tags: { series: string; one: string }; step: string; expect: Expected | null; named: boolean; /** The request that carries it, once that is written down. Until then this is the only copy. */ sent: string | null }
 
+/** A person gave a change up, or settled it in another tab. Either way they know, and it is no failure to report. */
+export const decided = (e: unknown) => e instanceof DomainError && (e.code === 'dropped' || e.code === 'elsewhere');
+
 const Ctx = createContext<AppValue | null>(null);
 export const useApp = (): AppValue => {
   const v = useContext(Ctx);
@@ -150,8 +153,7 @@ export function AppProvider({ s, device = null, link = null, data, setSpace, edi
   const attempt = useCallback<AppValue['attempt']>(async (work) => {
     try { return await work(); } catch (e) {
       if (!(e instanceof DomainError)) console.error(e);
-      // Whoever gives a change up knows that they did.
-      if (!(e instanceof DomainError && e.code === 'dropped')) toast(e instanceof DomainError ? e.message : 'That did not save. Try again.', { tone: 'error' });
+      if (!decided(e)) toast(e instanceof DomainError ? e.message : 'That did not save. Try again.', { tone: 'error' });
       return undefined;
     }
   }, [toast]);

@@ -9,7 +9,7 @@ import { MISSED_LIMIT } from '../../domain/schedule.ts';
 import type { TaskDraft } from '../../domain/types.ts';
 import type { ProjectedDate, TaskRow as Row } from '../../domain/views.ts';
 import { emptyDraft } from '../../services/tasks.ts';
-import { holdScreen, useApp, type EditTarget } from '../state.tsx';
+import { decided, holdScreen, useApp, type EditTarget } from '../state.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { Menu, type MenuItem } from './kit.tsx';
 
@@ -231,14 +231,17 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
     setSaving(true);
     const id = crypto.randomUUID();
     setSentId(id);
+    let known = false;
     const saved = await attempt(() => s.tasks.create(me, space.space.id, draft, id).catch((e: unknown) => {
+      known = decided(e);
       // Only a server says this: it worked out another date. The editor shows it and saves with it.
       if (e instanceof DomainError && e.code === 'stale' && e.details.shown) edit({ kind: 'new', draft, onSaved: clear, shown: e.details.shown as EditTarget['shown'] });
       throw e;
     }));
     const here = sent.current === mine && !!input.current;
     // The box empties before the next key can reach it. Otherwise a fast second Enter would add the task again.
-    if (here) { flushSync(() => { setSaving(false); if (saved) clear(); }); sent.current = null; }
+    if (here) { flushSync(() => { setSaving(false); if (saved || known) clear(); }); sent.current = null; }
+    if (known) return;
     if (!saved) {
       // The box is gone or holds the next task, so hand the text back another way.
       if (!here) toast(`“${draft.title}” was not added.`, { tone: 'error', stay: true, action: { label: 'Open it', run: () => { setSpace(space.space.id); edit({ kind: 'new', draft, only: true, spaceId: space.space.id }); } } });

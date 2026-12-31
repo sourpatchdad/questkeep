@@ -33,6 +33,12 @@ export function ServerApp() {
   useEffect(() => { if (where.at !== 'in') document.documentElement.dataset.theme = night ? 'dark' : 'light'; }, [night, where.at]);
   const start = useCallback(async () => {
     const r = await ask<wire.SessionAnswer>('GET', '/session');
+    if (r.got === 'answer') {
+      // A sign-out from before this page opened, whose answer never came. Now it is certain how it ended.
+      const box = outbox(localStorage), who = box.unsure();
+      if (who && r.value.me?.id !== who) { box.clear(who); typedText(sessionStorage, who).clear(); }
+      box.leaving(null);
+    }
     if (r.got === 'answer') setWhere(r.value.me ? { at: 'in', session: r.value as SignedIn } : { at: 'door' });
     else setWhere({ at: r.got === 'refusal' && r.code === 'update-needed' ? 'old' : 'away' });
   }, []);
@@ -92,7 +98,7 @@ function SignedInApp({ session, stopped }: { session: SignedIn; stopped: (code: 
         left: () => { typedText(sessionStorage, session.me.id).clear(); stopped('signed-out'); },
       },
     });
-    const lost = () => c.lost(), now = () => void c.poll(), seen = () => { if (!document.hidden) void c.poll(); }, heard = (e: StorageEvent) => { if (box.isMine(e.key)) c.saver.heard(); };
+    const lost = () => c.lost(), now = () => void c.poll(), seen = () => { if (!document.hidden) void c.poll(); }, heard = (e: StorageEvent) => { if (box.isMine(e.key)) c.heard(); };
     addEventListener('offline', lost); addEventListener('online', now); addEventListener('focus', now); addEventListener('storage', heard);
     document.addEventListener('visibilitychange', seen);
     setServer(c);

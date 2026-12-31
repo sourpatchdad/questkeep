@@ -226,3 +226,79 @@ test('older dates that could not be read can be asked for again', async ({ page 
   await look.click();
   await expect(task(page, 'Paint the fence')).toBeVisible();
 });
+
+test('a save that was on its way when the session ended goes again after signing in on the same page', async ({ page }) => {
+  const signIn = await known(page);
+  const open = await gate(page, '**/api/spaces/*/tasks');
+  await quick(page).fill('Water plants');
+  await quick(page).press('Enter');
+  await expire(page);
+  await beat(page);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  open();
+  await signIn();
+  await settled(page);
+  await expect(finish(page, 'Water plants')).toHaveCount(1);
+});
+
+/** The same browser, with a second tab open. */
+async function second(page: Page) {
+  const other = await page.context().newPage();
+  await other.clock.install({ time: new Date(NOW) });
+  await other.goto('/');
+  await expect(quick(other)).toBeVisible();
+  return other;
+}
+
+test('a task that another tab found saved is not called unsaved or offered again', async ({ page }) => {
+  await own(page);
+  const other = await second(page), line = await connection(page), theirs = await connection(other);
+  line.writes('proxy');
+  // Neither tab can settle it by asking again. Only the question whether it was saved gets through.
+  await other.route('**/api/spaces/*/tasks', (route) => route.abort());
+  await quick(page).fill('Water plants');
+  await quick(page).press('Enter');
+  await expect(checking(page)).toBeVisible();
+  const compare = other.getByRole('button', { name: 'Compare with what is there now' });
+  await expect(async () => { await beat(other, 20_000); await expect(compare).toBeVisible({ timeout: 300 }); }).toPass({ timeout: 10_000 });
+  await compare.click();
+  await settled(other);
+  expect(theirs.sent.some((r) => r.url().endsWith('/requests/stop'))).toBe(true);
+  await expect(page.getByRole('region', { name: 'Changes to look at' })).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(page.getByText('was not added')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open it' })).toHaveCount(0);
+  await expect(finish(page, 'Water plants')).toHaveCount(1);
+});
+
+test('signing out in one tab signs out the other and removes what was typed there', async ({ page }) => {
+  await own(page);
+  await add(page, 'Paint the fence');
+  const other = await second(page);
+  await other.getByRole('button', { name: /^Paint the fence/ }).click();
+  await other.getByLabel('Notes').fill('Something private');
+  await go(page, 'settings');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  expect(await other.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('private');
+});
+
+test('a sign-out nobody answered is finished when the app opens again', async ({ page }) => {
+  await own(page);
+  const line = await connection(page);
+  line.writes('lost');
+  await quick(page).fill('Buy a present for Sam');
+  await quick(page).press('Enter');
+  await expect(checking(page)).toBeVisible();
+  await go(page, 'settings');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  line.all('unheard');
+  await page.getByRole('button', { name: 'Sign out and remove' }).click();
+  await toast(page, 'you may or may not be signed out');
+  line.all('open');
+  page.on('dialog', (d) => void d.accept());
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('present');
+});

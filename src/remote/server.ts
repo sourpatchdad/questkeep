@@ -38,8 +38,12 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
   const who = session.me.id;
   let offset = session.now - Date.now(), heard = session.now, connected = true, over = false;
   let current = session.epoch, loaded = session.epoch, seen = '', last: AppData | null = null;
+  // Both go by a clock that nobody can set.
+  const ticks = () => performance.now();
   /** Until when a load that failed is not tried again, unless the connection was gone in between. */
-  let rest = 0, leaving = false;
+  let rest = 0;
+  /** Until when a session that ended counts as the sign-out nobody answered. */
+  let leaving = 0;
   let timer: ReturnType<typeof setTimeout> | undefined, asking: Promise<void> | null = null, twice = false;
   const clock: Clock = { now: () => Date.now() + offset };
   const ask: Ask = (method, path, how = {}) => send(method, path, { ...how, headers: { 'Questkeep-Person': who, ...how.headers } });
@@ -48,8 +52,9 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
   const epochNow = (epoch: string) => { if (epoch !== current) { current = epoch; told.restored(); } };
   const stop = (code: 'signed-out' | 'update-needed' | 'restored', message: string) => {
     if (code === 'restored') void poll();
-    else if (code === 'signed-out' && leaving) { save.forget(); told.left(); } else told.stopped(code, message);
+    else if (code === 'signed-out' && leaving) { box.leave(who); left(); } else if (code === 'signed-out' && save.gone()) left(); else told.stopped(code, message);
   };
+  const left = () => { save.forget(); told.left(); };
   /** Everything that decides whether what is on screen is still right. */
   const mark = ({ now: _, ...c }: wire.Changes) => JSON.stringify([c.epoch, c.me, c.today, Object.entries(c.spaces).sort(), [...c.due].sort()]);
 
@@ -63,13 +68,13 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
     if (over) return;
     if (r.got === 'nothing') return setConnected(false);
     if (r.got === 'refusal') { setConnected(true); if (r.code === 'signed-out' || r.code === 'update-needed') stop(r.code, r.message); return; }
-    leaving = false;
+    if (leaving && ticks() > leaving) { leaving = 0; box.leaving(null); }
     offset = r.value.now - Math.round((before + Date.now()) / 2);
     heard = r.value.now;
     const back = !connected;
     setConnected(true);
     epochNow(r.value.epoch);
-    if ((mark(r.value) !== seen && Date.now() >= rest) || back) told.data();
+    if ((mark(r.value) !== seen && ticks() >= rest) || back) told.data();
     save.tick();
     // Also when nothing moved: a change that waits long enough gets another button.
     told.status();
@@ -138,7 +143,7 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
         if (r.got === 'refusal' && r.code !== 'signed-out' && r.code !== 'update-needed' && space) return this.load(null);
         if (r.got === 'refusal' && (r.code === 'signed-out' || r.code === 'update-needed')) stop(r.code, r.message);
         seen = '';
-        rest = Date.now() + EVERY;
+        rest = ticks() + EVERY;
         void poll();
         // What was loaded before stays on screen, with a line that says it may be old.
         if (last) return { state: 'ready', data: last };
@@ -209,7 +214,11 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
     status: (): Status => ({ connected, heard: connected ? 0 : heard, waiting: save.list() }),
     epoch: () => loaded,
     /** Signing out got no answer. If it turns out that it worked, what was to be removed is removed then. */
-    leaving() { leaving = true; void poll(); },
+    leaving() { leaving = ticks() + 60_000; box.leaving(who); void poll(); },
+    /** The person signed out here. Nothing of theirs stays, and other tabs follow. */
+    leave() { box.leave(who); save.forget(); },
+    /** Another tab changed what is written down, or signed this person out. */
+    heard() { if (save.gone()) left(); else save.heard(); },
     /** The browser says the network is gone, which is quicker than asking. */
     lost: () => setConnected(false),
     close() { over = true; clearTimeout(timer); save.stop(); },

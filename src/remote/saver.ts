@@ -61,7 +61,10 @@ export function saver(a: Around) {
   const promised = new Map<string, Promised>();
   const busy = new Set<string>();
   let wake: (() => void)[] = [], over = false, forgotten = false;
-  const beat = () => new Promise<void>((r) => { wake.push(r); });
+  /** Once it is over nothing wakes this any more, and the lock has to be free for whoever comes next. */
+  const beat = () => (over ? Promise.resolve() : new Promise<void>((r) => { wake.push(r); }));
+  /** Who signed out in another tab signed out here too. */
+  const before = a.box.left(a.who), gone = () => forgotten || a.box.left(a.who) !== before;
   const mine = () => a.box.of(a.who);
   const find = (key: string) => mine().find((w) => w.key === key);
 
@@ -84,11 +87,11 @@ export function saver(a: Around) {
   }
 
   /** The one it replaced goes first, so a page that closes in between never brings that one back. */
-  const drop = (w: Waiting) => { if (w.replaces) replace(w.replaces); a.box.drop(w.key); };
-  const replace = (key: string) => { a.box.note(a.who, key); a.box.drop(key); };
+  const drop = (w: Waiting) => { if (w.replaces) replace(w.replaces, w.key); a.box.drop(w.key); };
+  const replace = (key: string, by: string) => { a.box.note(a.who, key, { how: 'again', by }); a.box.drop(key); };
   const settle = (w: Waiting, how: { value: unknown } | { error: DomainError }) => {
     // Noted before it goes, so nobody finds it in neither place.
-    if ('value' in how || how.error.code === 'dropped') a.box.note(w.who, w.key);
+    if ('value' in how || how.error.code === 'dropped') a.box.note(w.who, w.key, { how: 'value' in how ? 'saved' : 'dropped' });
     drop(w);
     const p = promised.get(w.key);
     promised.delete(w.key);
@@ -184,13 +187,13 @@ export function saver(a: Around) {
     // The session ended while this stood in line. It goes with the next one.
     if (over) return outcome;
     sending.add(w.key);
-    let gone = () => {};
+    let letGo = () => {};
     // Closing now is safe for the change, which is written down. It would only leave the person not knowing.
-    void holdPage(() => new Promise<void>((r) => { gone = () => { sending.delete(w.key); r(); }; }));
+    void holdPage(() => new Promise<void>((r) => { letGo = () => { sending.delete(w.key); r(); }; }));
     follow(w.key, async () => {
-      const r = await send(w).finally(gone);
+      const r = await send(w).finally(letGo);
       if (over) return;
-      if (!find(w.key)) return;
+      if (!find(w.key)) return heard();
       if (r.got === 'nothing') { a.check(); a.changed(); return; }
       if (r.got === 'answer') return settle(w, { value: kindOf(w.kind)!.value(r.value, w.args) });
       // Nothing is wrong with the change. It goes once the person has signed in or reloaded, so it cannot get lost on the way there.
@@ -202,7 +205,7 @@ export function saver(a: Around) {
       if (r.code === 'restored') a.stopped(r.code, r.message);
       if (back) { back(e); const p = promised.get(w.key); promised.delete(w.key); p?.fail(e); a.changed(); } else settle(w, { error: e });
       // Another tab saw it first and sends it. How it ends is heard from there.
-    }, () => { gone(); heard(); });
+    }, () => { letGo(); heard(); });
     return outcome;
   }
 
@@ -210,7 +213,18 @@ export function saver(a: Around) {
 
   /** Another tab changed the list. A change that tab settled is settled here too. */
   function heard() {
-    for (const [key, p] of promised) if (!sending.has(key) && !find(key)) { promised.delete(key); a.saved(); p.fail(new DomainError('dropped', 'That change was settled in another tab.')); }
+    for (const [first, p] of [...promised]) {
+      if (sending.has(first) || find(first)) continue;
+      // Made again over there, so the answer to that one is the answer here.
+      const next = (key: string) => { const how = a.box.ended(a.who, key); return how?.how === 'again' ? how.by : mine().find((w) => w.replaces === key)?.key; };
+      let key = first;
+      for (let by = next(key); by; by = next(key)) key = by;
+      promised.delete(first);
+      if (find(key)) { promised.set(key, p); continue; }
+      const how = a.box.ended(a.who, key);
+      a.saved();
+      p.fail(how?.how === 'dropped' ? new DomainError('dropped', 'You removed that change in another tab. It was not made again.') : new DomainError('elsewhere', 'That change was settled in another tab.'));
+    }
     a.changed();
   }
 
@@ -226,7 +240,7 @@ export function saver(a: Around) {
       // Two quick changes to one thing go one after the other. That is seconds, because a first copy is.
       const queued = () => !over && clash().some((w) => sending.has(w.key) || (w.step === 'asking' && a.now() - w.firstSent < 3000));
       if (queued()) await holdPage(async () => { while (queued()) await new Promise((r) => setTimeout(r, 30)); });
-      if (forgotten) throw new DomainError('dropped', 'This was not saved, because you signed out.');
+      if (gone()) throw new DomainError('dropped', 'This was not saved, because you signed out.');
       if (!over && clash().length) throw new DomainError('conflict', 'Questkeep does not know yet whether your last change to this was saved. Settle that one first, at the top of the page.');
       const outcome = start(fresh(kind, args, epoch), undefined, written) as Promise<Value<K>>;
       return outcome;
@@ -292,7 +306,7 @@ export function saver(a: Around) {
         const done = start(next, (e) => {
           // Not saved, and this is still the only copy of what the person wanted.
           const shown = e.details.shown, args = shown && typeof next.args === 'object' ? { ...next.args, shown } : next.args;
-          replace(key);
+          replace(key, next.key);
           leaveToPerson({ ...next, args }, e.code === 'restored' ? 'restored' : 'refused', e.message);
           if (waiting) promised.set(next.key, waiting);
         });
@@ -312,6 +326,7 @@ export function saver(a: Around) {
     knows: (key: string) => a.box.knows(a.who, key),
     /** Everything of this person's that is written down, in words, also what is on its way. */
     all: () => mine().map((w) => ({ key: w.key, words: kindOf(w.kind)?.words(w.args) ?? 'A change this version cannot show' })),
+    gone,
     /** The person signed out, and none of it may stay on this device. */
     forget() { forgotten = true; halt(); a.box.clear(a.who); },
 

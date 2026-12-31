@@ -7,7 +7,7 @@ export const STATUS = {
 export type ServerCode = keyof typeof STATUS;
 
 /** `offline` was never sent. `dropped` was given up by the person, after a save nobody could be sure of. */
-export type ErrorCode = ServerCode | 'offline' | 'dropped';
+export type ErrorCode = ServerCode | 'offline' | 'dropped' | 'elsewhere';
 
 /** A rule was broken. `message` is written for the person using the app. */
 export class DomainError extends Error {
