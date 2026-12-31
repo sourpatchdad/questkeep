@@ -15,7 +15,9 @@ A pull request can reuse a pass from the main branch, and that pass may have bee
 
 ## Open
 
-None.
+| Test | Failed in | What is known |
+|---|---|---|
+| A late answer closes only the form it belongs to | [WebKit with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/53016615424) | The notes typed into the form were not there, and the cursor was still in the field. Not reproduced. Nothing found in the app empties the field, and the text most likely never reached the page. That is not proven, so it stays here. The test now also checks the text right after typing. When that check fails, the text was gone before the answer came: it never arrived, or the app dropped it at once. When only the later one fails, it was lost after that, and that is a fault to fix |
 
 ## Settled
 
@@ -23,6 +25,7 @@ Dates are in UTC. GitHub deletes old logs, so each cause has to make sense witho
 
 | Test | Failed in | Cause | Settled by |
 |---|---|---|---|
+| A late answer closes only the form it belongs to | [Chromium with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/53016615424) | Test. It moved the clock while a question to the server was out. That did nothing, and the next question came after the test had stopped waiting. Reproduced with slow answers. The test now waits without moving the clock | `9659a05` |
 | An invitation makes one account | [Firefox with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52993943217) | App. The list of people loaded and pushed the button down during a press. The movement was reproduced, the failed run itself was not | `efc47d8` |
 | Every third Tuesday, quarterly | [Firefox with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52903999318) | App. Today opened before the character had loaded and then moved. The lost press itself was not reproduced | `decb63f` |
 | A change that waited more than a day | [The same run](https://github.com/sourpatchdad/questkeep/actions/runs/52903999318) | Test. It cut the connection while the page was still loading, so the app refused the save. Not reproduced | `decb63f` |
@@ -34,4 +37,4 @@ Dates are in UTC. GitHub deletes old logs, so each cause has to make sense witho
 | Turning off repeats shows who will have the task | [WebKit, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52764587776) | Test. It probably pressed a choice before the form had settled. Not reproduced | `62c2ac3` |
 | A read that fails is an error with a retry | [Chromium, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52679526786), and [the next run](https://github.com/sourpatchdad/questkeep/actions/runs/52680151717) | Test. It most likely reloaded before the task was saved. Not reproduced | `0c8f236` |
 
-In five of these ten, something most likely moved while a test pressed it. When you add something that loads after its page, put it where it moves nothing a person may be pressing.
+In five of these eleven, something most likely moved while a test pressed it. When you add something that loads after its page, put it where it moves nothing a person may be pressing.

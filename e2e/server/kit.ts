@@ -35,7 +35,10 @@ export async function held(page: Page): Promise<{ titles: string[]; coins: numbe
   return { titles: s.space.tasks.map((t) => t.title).sort(), coins: s.belongings.wallet.coins };
 }
 
-/** Let the app's next question to the server come now instead of in five seconds. */
+/**
+ * Let the app's next question to the server come now instead of in five seconds. When one is out already, the jump
+ * does not bring its answer sooner and may cut it off, and the next one takes the full five seconds. So wait for what it brings with `inTime` or `settled`, which jump again.
+ */
 export const beat = (page: Page, ms = 5_100) => page.clock.fastForward(ms);
 export const checking = (page: Page) => page.getByText('Checking whether this was saved:');
 /** Something that shows once the server has been asked again, however often that takes. */
