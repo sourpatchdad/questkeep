@@ -18,6 +18,7 @@ from household.models import (
     InventoryItem,
     LedgerEntry,
     Membership,
+    RepeatRequest,
     SavedLook,
     Space,
     TaskList,
@@ -691,6 +692,23 @@ def test_the_check_reads_belongings(rich: App) -> None:
         assert rows.update(**change) == 1
         assert any(expected in p for p in problems()), (change, problems())
         rows.model.objects.filter(pk=pk).update(**was)
+        assert problems() == []
+
+
+def test_an_answer_from_before_coats_is_still_given_to_a_repeat(rich: App) -> None:
+    form = {"items": {"head": "knit-cap"}}
+    first = rich.ok("PUT", "/me/equipment", form, key="press")
+    row = RepeatRequest.objects.get(key="press")
+    for owned in row.answer["value"]["inventory"]:
+        del owned["coat"]
+    row.save()
+    assert rich.ok("PUT", "/me/equipment", form, key="press") == first
+
+
+def test_the_check_calls_no_name_empty_that_was_accepted(rich: App) -> None:
+    for name in ("\x85", "\x1c", "\x1f"):
+        rich.ok("PUT", "/me/pets/pet-dog", {"name": name})
+        rich.ok("PATCH", f"/spaces/{rich.home.pk}", {"name": name})
         assert problems() == []
 
 

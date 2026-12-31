@@ -206,6 +206,8 @@ export function checkStores(stores: Stores): CheckResult {
   const owned = new Set(inventory.map((i) => i.id));
   const owns = (row: { userId: string; itemId: string }) => owned.has(`${row.userId}:${row.itemId}`);
   for (const i of inventory) if (i.id !== `${i.userId}:${i.itemId}` || !people.has(i.userId) || !findItem(i.itemId) || !bought.has(i.id)) bad('An owned item is unknown or was never bought.');
+  // A later version may sell these. This one has no picture for them.
+  if (inventory.some((i) => findItem(i.itemId)?.upcoming)) bad('It has an item from a newer version of Questkeep. Update this one first.');
   for (const i of inventory) if (!hasCoat(findItem(i.itemId) ?? {}, i.coat)) bad('A pet has a coat it does not come in.');
   if (bought.size !== inventory.length) bad('Something was bought but never delivered.');
   for (const e of equipment) if (e.id !== `${e.userId}:${e.slot}` || !owns(e)) bad('Someone is wearing an item they do not own.');

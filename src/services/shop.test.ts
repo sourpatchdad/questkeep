@@ -133,7 +133,7 @@ describe('companions', () => {
     expect(await pet('pet-doodle')).toMatchObject({ nickname: 'Waffles', coat: 'golden' });
     expect(await pet('pet-dog')).not.toHaveProperty('coat');
     await expect(k.s.shop.namePet(k.me, 'companion-collar', 'Buckle')).rejects.toMatchObject({ code: 'not-owned' });
-    await expect(k.s.shop.chooseCoat(k.me, 'pet-dog', 'golden')).rejects.toMatchObject({ code: 'invalid' });
+    for (const coat of ['golden', '']) await expect(k.s.shop.chooseCoat(k.me, 'pet-dog', coat)).rejects.toMatchObject({ code: 'invalid' });
     await expect(k.s.shop.chooseCoat(k.me, 'pet-cat', 'golden')).rejects.toMatchObject({ code: 'not-owned' });
 
     // Everything about them survives an export and an import.
@@ -147,6 +147,11 @@ describe('companions', () => {
       file.stores.inventory.find((i: { itemId: string }) => i.itemId === 'pet-doodle').coat = coat;
       expect(checkStores(file.stores).problems).toEqual(['A pet has a coat it does not come in.']);
     }
+
+    // A backup from a version that sells them, opened by one that does not.
+    upcoming.forEach((i) => { i.upcoming = true; });
+    await expect(k.s.backup.importAll(text)).rejects.toMatchObject({ code: 'invalid' });
+    expect(checkStores(JSON.parse(text).stores).problems).toEqual(['It has an item from a newer version of Questkeep. Update this one first.']);
   });
 });
 

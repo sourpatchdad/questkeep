@@ -1490,8 +1490,7 @@
         "required": [
           "itemId",
           "acquiredAt",
-          "nickname",
-          "coat"
+          "nickname"
         ],
         "title": "Owned",
         "type": "object"

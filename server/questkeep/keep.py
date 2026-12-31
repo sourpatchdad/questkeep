@@ -88,7 +88,8 @@ class Owned(Shape):
     item_id: str
     acquired_at: int
     nickname: str | None
-    coat: str | None = Field(description="What a companion wears now, for one that comes in several coats.")
+    # An answer saved before this existed is still given to a repeat, so it needs a default.
+    coat: str | None = Field(default=None, description="What a companion wears now, for one that comes in several coats.")
 
 
 class Belongings(Shape):

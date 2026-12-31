@@ -100,7 +100,7 @@ const BY_ID = new Map(ITEMS.map((i) => [i.id, i]));
 export const findItem = (id: string): CosmeticItem | undefined => BY_ID.get(id);
 
 /** Whether an owned item can have this coat. Most things have none. */
-export const hasCoat = (it: Pick<CosmeticItem, 'coats'>, coat: string | null | undefined): boolean => (it.coats ? it.coats.some((c) => c.id === coat) : !coat);
+export const hasCoat = (it: Pick<CosmeticItem, 'coats'>, coat: string | null | undefined): boolean => (it.coats ? it.coats.some((c) => c.id === coat) : coat === null || coat === undefined);
 
 /** Why a set of worn items cannot be worn together, or null when it can. */
 export function checkLook(worn: Partial<Record<string, string | null>>): string | null {

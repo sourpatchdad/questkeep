@@ -12,7 +12,7 @@ from uuid import UUID
 
 from rules.contracts import RULES
 from rules.dates import ISODate, is_date, is_time, local_parts
-from rules.draft import check_draft
+from rules.draft import SPACE, check_draft
 from rules.errors import Refused
 from rules.schedule import Settled, next_date, occurrence_key, opening_date
 from rules.shapes import CalendarRule, TaskDraft
@@ -282,7 +282,7 @@ def _belongings() -> Iterator[str]:
 
 
 def _blank(name: str | None) -> bool:
-    return name is not None and not name.strip()
+    return name is not None and not name.strip(SPACE)
 
 
 def _fits(outfit: dict[str, Any]) -> bool:
