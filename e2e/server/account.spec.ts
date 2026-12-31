@@ -114,8 +114,7 @@ test('a link for a new password signs the person out elsewhere, and they can see
   await expect(fresh.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   await go(fresh, 'account');
   await expect(fresh.getByText(/^Your password was reset with a link on /)).toBeVisible();
-  await beat(theirs);
-  await expect(theirs.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await inTime(theirs, theirs.getByRole('heading', { name: 'Sign in' }));
   await signIn(theirs, who.username);
   await expect(theirs.getByRole('alert')).toBeVisible();
   await signIn(theirs, who.username, 'four-more-made-up-words');
@@ -133,8 +132,7 @@ test('a person sees where they are signed in, ends one, and changes the password
   await expect(page.getByText('Test browser (this one)')).toBeVisible();
   await page.getByRole('button', { name: /^Sign out Chrome|^Sign out Firefox|^Sign out Safari/ }).click();
   await toast(page, 'That device is signed out.');
-  await beat(other);
-  await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await inTime(other, other.getByRole('heading', { name: 'Sign in' }));
   await page.getByLabel('Current password').fill('not-the-password');
   await page.getByLabel('New password').fill('four-more-made-up-words');
   await page.getByRole('button', { name: 'Change password' }).click();

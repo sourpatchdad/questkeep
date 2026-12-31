@@ -179,10 +179,9 @@ test('a waiting change that another device overtook is not saved over it, and bo
   const theirs = await page.request.fetch(mine.url(), { method: mine.method(), headers: { ...mine.headers(), 'idempotency-key': crypto.randomUUID() }, data: { ...body, draft: { ...body.draft, title: 'Paint the back fence' } } });
   expect(theirs.ok()).toBe(true);
   line.writes('open');
-  await beat(page);
+  await inTime(page, page.getByText(/^This was not saved\. /));
   // The form makes way for the question, which is behind it.
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByText(/^This was not saved\. /)).toBeVisible();
   const row = page.getByRole('row', { name: /^Name/ });
   await expect(row).toContainText('Paint the front fence');
   await expect(row).toContainText('Paint the back fence');
@@ -245,7 +244,7 @@ test('an expired session loses neither a change that was sent nor one that was o
   // One that was only typed, and never sent, does come back.
   await page.getByLabel('Notes').fill('Three coats');
   await page.context().clearCookies({ name: 'questkeep' });
-  await beat(page);
+  await inTime(page, page.getByRole('heading', { name: 'Sign in' }));
   await signIn();
   await expect(page.getByLabel('Notes')).toHaveValue('Three coats');
   await expect(page.getByRole('dialog')).toContainText('This was not saved yet.');
@@ -306,9 +305,10 @@ test('a late answer closes only the form it belongs to', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: /^Water the ferns/ }).click();
   await page.getByLabel('Notes').fill('Not the cactus');
+  // Checked twice, so a failure says whether the text never arrived or was lost with the answer.
+  await expect(page.getByLabel('Notes')).toHaveValue('Not the cactus');
   line.writes('open');
-  await beat(page);
-  await toast(page, 'Saved.');
+  await settled(page);
   await expect(page.getByLabel('Notes')).toHaveValue('Not the cactus');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
