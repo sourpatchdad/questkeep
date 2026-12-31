@@ -185,6 +185,8 @@ export function PeoplePage() {
     <>
       <PageHead title="People" sub="Everyone with an account on this server" />
       <div className="settings"><section>
+      {/* First, because what loads after the page would push it down under a finger. */}
+      <button type="button" className="button" onClick={() => make('/admin/invitations', 'An invitation', 'Give this to one person. It lets them make their own account.')}><Icon name="plus" size={18} />Invite someone</button>
       {problem && <p className="problem" role="alert">{problem}</p>}
       <ul className="copies">
         {found?.map((p) => (
@@ -202,7 +204,6 @@ export function PeoplePage() {
         ))}
       </ul>
       {found && admins === 1 && <p className="hint">Only one person looks after this server. A second one can help when the first is away or forgets a password.</p>}
-      <button type="button" className="button" onClick={() => make('/admin/invitations', 'An invitation', 'Give this to one person. It lets them make their own account.')}><Icon name="plus" size={18} />Invite someone</button>
       </section></div>
       {link && (
         <Dialog title={link.title} onClose={() => setLink(null)}>
