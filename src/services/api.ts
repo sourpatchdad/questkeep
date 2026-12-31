@@ -39,6 +39,8 @@ export interface SharedServices {
     setStep(actor: Id, occurrenceId: Id, subtaskId: Id, done: boolean): Promise<void>;
     duplicate(actor: Id, taskId: Id): Promise<Task>;
     setState(actor: Id, taskId: Id, state: 'active' | 'archived' | 'deleted'): Promise<void>;
+    /** Settled dates, latest first, a page at a time. Only where `load` leaves older ones out. */
+    history?(workspaceId: Id, which?: { before?: string; query?: string; list?: Id }): Promise<{ dates: TaskOccurrence[]; tasks: Task[]; before: string | null }>;
   };
   people: {
     updateSettings(actor: Id, patch: Partial<UserSettings> & { timezone?: string; name?: string }): Promise<void>;

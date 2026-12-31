@@ -59,6 +59,7 @@ KEEP_TABLE: dict[tuple[str, str], tuple[object, tuple[int, ...]]] = {
     ("GET", "/changes"): (None, OWN),
     ("GET", "/state"): (None, OWN),
     ("GET", "/spaces/{space_id}/history"): (None, (401, 404, 404, 200, 200)),
+    ("POST", "/requests/stop"): (None, OWN),
     ("PATCH", "/spaces/{space_id}"): ({"name": "New", "plain": True}, (401, 404, 404, 403, 200)),
     ("POST", "/spaces/{space_id}/lists"): (GREEN, (401, 404, 404, 200, 200)),
     ("PATCH", "/lists/{list_id}"): (GREEN, (401, 404, 404, 200, 200)),

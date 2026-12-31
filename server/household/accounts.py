@@ -109,6 +109,9 @@ def current(request: HttpRequest) -> SignIn | None:
     """Who is asking, and from which device. None when signed out, ended from elsewhere, or turned off."""
     if not request.user.is_authenticated:
         return None
+    # Tabs share one sign-in. One that still shows someone else must not act as whoever signed in since.
+    if request.headers.get("Questkeep-Person", str(request.user.pk)) != str(request.user.pk):
+        return None
     found = SignIn.objects.filter(session_id=request.session.session_key, person_id=request.user.pk).select_related("person").first()
     # Only while reading. A save must not come back as signed out because someone ended the session in the same instant.
     if found and request.method == "GET" and found.last_seen_at < timezone.now() - timedelta(hours=1):

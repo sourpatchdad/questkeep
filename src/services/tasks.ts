@@ -66,6 +66,12 @@ export function checkDraft(d: TaskDraft): TaskDraft {
 export interface Expected {
   task: number;
   occurrence?: { id: Id; version: number };
+  /** For a server. The date that was open then, even when what is being saved does not depend on it. */
+  open?: { id: Id; version: number } | null;
+  /** For a server. Which data the form was opened on. One from before a restore saves nothing. */
+  epoch?: string;
+  /** For a server. The dates it worked out itself, once the person has seen them. */
+  shown?: { date: ISODate | null; here: { date: ISODate; time: ISOTime } | null };
 }
 
 /** Everything a person can set that decides when a date's reminder rings. An all-day one follows the person's own zone, not the task's. */
