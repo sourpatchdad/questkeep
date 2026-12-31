@@ -48,10 +48,14 @@ export function CharacterForm({ first = false, onDone, onSkip, extra }: { first?
   const [part, setPart] = useState<'body' | 'hair' | 'clothes'>('body');
   const [pose, setPose] = useState<AnimationName>('idle');
   const [problem, setProblem] = useState('');
-  // The saved details can arrive after this opened, such as right after a save. They fill in a form nobody has touched.
+  // The saved details can arrive after this opened, such as right after a save. They fill in whatever nobody has touched.
   const [from, setFrom] = useState(extra);
-  if (extra && extra !== from && name === (from?.name ?? '') && pronouns === (from?.pronouns ?? '') && JSON.stringify(look) === JSON.stringify(from?.appearance ?? STARTER_LOOK)) {
-    setFrom(extra); setLook(extra.appearance); setName(extra.name); setPronouns(extra.pronouns);
+  if (extra && extra !== from) {
+    const was = from?.appearance ?? STARTER_LOOK, part = <K extends keyof Appearance>(k: K) => ({ [k]: look[k] === was[k] ? extra.appearance[k] : look[k] });
+    setFrom(extra);
+    setLook(Object.assign({}, ...(Object.keys(look) as (keyof Appearance)[]).map(part)) as Appearance);
+    if (name === (from?.name ?? '')) setName(extra.name);
+    if (pronouns === (from?.pronouns ?? '')) setPronouns(extra.pronouns);
   }
   const set = (p: Partial<Appearance>) => setLook({ ...look, ...p });
   const any = <T extends { id: string }>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)]!.id;

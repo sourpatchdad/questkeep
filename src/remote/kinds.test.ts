@@ -105,10 +105,22 @@ it('does not take an older copy, or someone else’s, for this one', async () =>
 
 const setting = (more: object) => (s: wire.State) => { s.me.settings = { ...s.me.settings, ...more } as never; };
 const looks = (more: object) => (s: wire.State) => { s.character = { ...s.character!, ...more } as never; };
+type Set = (s: wire.State, w: wire.WholeTask) => void;
 /** Two conditions of the server that this change would both write over. */
-type Pair = { [K in KindName]: [kind: K, what: string, args: Args<K>, before: (s: wire.State) => void, after: (s: wire.State) => void] }[KindName];
+type Pair = { [K in KindName]: [kind: K, what: string, args: Args<K>, before: Set, after: Set] }[KindName];
 const face = { name: 'Rob', pronouns: '', appearance: { hair: 'long', skin: 'a' } };
+const monthly = (more: object = {}) => ({ kind: 'calendar', freq: 'month', interval: 1, month: { mode: 'dates', days: [31] }, shortMonth: 'last-day', start: '2027-01-31', end: { type: 'never' }, ...more }) as NonNullable<TaskDraft['recurrence']>;
+const series = (more: object = {}): TaskDraft => ({ ...run, recurrence: monthly(), dueDate: '2027-01-31', ...more });
+/** The task repeats, and its open date has these details of its own. */
+const repeats = (own: object | null, at: object = {}, more: object = {}): Set => (_s, w) => { Object.assign(w.task, series(more)); Object.assign(date(w), { scheduledDate: '2027-01-31', dueDate: '2027-01-31', dueTime: null, override: own, ...at }); };
 const PAIRS: Pair[] = [
+  ['edit', 'the same detail on the open date', edit(series({ notes: 'Mine' })), repeats(null), repeats({ notes: 'Gate code' })],
+  ['edit', 'any detail of the open date, by a new schedule', edit(series({ recurrence: monthly({ interval: 2 }) })), repeats(null), repeats({ title: 'Run far' })],
+  ['edit', 'the day of the open date, by a new schedule', edit(series({ recurrence: monthly({ interval: 2 }) })), repeats(null), repeats(null, { dueDate: '2027-02-02' })],
+  ['edit', 'the time of the open date', edit(series({ dueTime: '09:00' })), repeats(null), repeats(null, { dueTime: '18:00' })],
+  ['edit', 'the rule for short months', edit(series({ recurrence: monthly({ interval: 2 }) })), repeats(null), repeats(null, {}, { recurrence: monthly({ shortMonth: 'skip' }) })],
+  ['wear', 'the other hand', { slot: 'mainHand', item: 'fishing-rod' }, () => undefined, (s) => { s.belongings.equipped = { offHand: 'lantern' }; }],
+  ['buy', 'what is worn there', { item: 'fishing-rod', use: true }, () => undefined, (s) => { s.belongings.equipped = { mainHand: 'x' }; }],
   ['character', 'hair', face, looks({}), looks({ appearance: { hair: 'curly', skin: 'a' } })],
   ['character', 'skin', face, looks({}), looks({ appearance: { hair: 'short', skin: 'b' } })],
   ['character', 'pronouns', face, looks({}), looks({ pronouns: 'they' })],
@@ -122,7 +134,7 @@ const PAIRS: Pair[] = [
   ['unlist', 'its name', { id: 'home-list', name: 'Home' }, () => undefined, (s) => { s.space.lists[0]!.name = 'Garden'; }],
 ];
 it.each(PAIRS)('%s: shows when %s was changed since the person looked', async (kind, _what, args, before, after) => {
-  const shown = async (set: (s: wire.State) => void) => { const l = await look(kind, args as never, set as never); expect(l.done).toBeUndefined(); return [l.now, l.rows]; };
+  const shown = async (set: Set) => { const l = await look(kind, args as never, set as never); expect(l.done).toBeUndefined(); return [l.now, l.rows]; };
   expect(await shown(before)).not.toEqual(await shown(after));
 });
 
@@ -146,4 +158,18 @@ it('knows every part of a character by name', () => {
   expect(new Set(PARTS.map(([part]) => part))).toEqual(new Set(Object.keys(STARTER_LOOK)));
   expect(knownAppearance(STARTER_LOOK)).toBe(true);
   expect(knownAppearance({ ...STARTER_LOOK, hair: 'nobody drew this' })).toBe(false);
+});
+
+it('names what an edit of every date would replace on the open one, and nothing it would leave', async () => {
+  const own = { notes: 'Gate code', title: 'Run far', assigneeId: 'robin' };
+  expect((await look('edit', edit(series({ notes: 'Mine' })), repeats(own, { dueDate: '2027-02-02' }))).rows).toEqual([
+    { name: 'Notes', yours: 'Mine', now: 'None' }, { name: 'Notes on Sun, Jan 31', yours: 'Mine', now: 'Gate code' },
+  ]);
+  expect((await look('edit', edit(series({ recurrence: monthly({ interval: 2, shortMonth: 'skip' }) })), repeats(own, { dueDate: '2027-02-02' }))).rows).toEqual([
+    { name: 'Repeats', yours: 'Every 2 months on the 31st. Skips a month that is too short', now: 'Every month on the 31st. Uses the last day of a month that is too short' },
+    { name: 'Name on Sun, Jan 31', yours: 'Run', now: 'Run far' }, { name: 'Notes on Sun, Jan 31', yours: 'None', now: 'Gate code' },
+    { name: 'Moved from Sun, Jan 31', yours: 'Back on the schedule', now: 'Due Tue, Feb 2, 2027' },
+  ]);
+  // Saved as asked, so the details of one date say nothing against it.
+  expect((await look('edit', edit(series()), repeats(own))).done).toBeDefined();
 });

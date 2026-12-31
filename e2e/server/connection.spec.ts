@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { STATUS } from '../../src/domain/errors.ts';
 import { add, coins, finish, go, NOW, own, quick, task, tellTime, toast } from '../helpers.ts';
-import { beat, checking, connection, held, inTime, settled } from './kit.ts';
+import { beat, checking, connection, held, inTime, makeAgain, settled } from './kit.ts';
 
 for (const [how, way] of [['is lost', 'unheard'], ['is a page from a proxy', 'proxy'], ['never comes because the save never arrived', 'lost']] as const) {
   test(`when the answer to a save ${how}, the task is added once`, async ({ page }) => {
@@ -118,7 +118,7 @@ test('after a minute the person can compare and make the change again, and a lat
   await compare.click();
   await expect(page.getByText('This was not saved, and it will not be unless you make it again.')).toBeVisible();
   await page.unroute('**/api/spaces/*/tasks');
-  await page.getByRole('button', { name: 'Make this change again' }).click();
+  await makeAgain(page);
   await settled(page);
   await expect(finish(page, 'Oil the gate')).toHaveCount(1);
   // The first copy was held up somewhere, and arrives now.
@@ -183,7 +183,7 @@ test('a waiting change that another device overtook is not saved over it, and bo
   await expect(row).toContainText('Paint the front fence');
   await expect(row).toContainText('Paint the back fence');
   expect((await held(page)).titles).toEqual(['Paint the back fence']);
-  await page.getByRole('button', { name: 'Make this change again' }).click();
+  await makeAgain(page);
   await settled(page);
   await expect(task(page, 'Paint the front fence')).toBeVisible();
   expect((await held(page)).titles).toEqual(['Paint the front fence']);

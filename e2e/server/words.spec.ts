@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { add, finish, go, NOW, own, quick, task, tellTime, toast } from '../helpers.ts';
-import { beat, checking, connection, inTime, settled } from './kit.ts';
+import { beat, checking, connection, inTime, makeAgain, settled } from './kit.ts';
 
 /* Nothing someone typed may be the only copy and then go without a word. */
 
@@ -138,7 +138,7 @@ test('making a change again never covers something the person was not shown', as
   // And news that comes in by itself is shown too.
   await other({ title: 'Paint the back fence', notes: 'Even longer notes' });
   await inTime(page, page.getByRole('row', { name: /^Notes/ }).filter({ hasText: 'Even longer notes' }));
-  await page.getByRole('button', { name: 'Make this change again' }).click();
+  await makeAgain(page);
   await settled(page);
   await expect(finish(page, 'Paint the front fence')).toBeVisible();
 });
@@ -434,15 +434,13 @@ test('a character changed on another device is shown before this one is saved ov
   await expect(row('Hair color')).toContainText('Ink');
   await expect(page.getByText('What is there now changed in the meantime.')).toBeVisible();
   expect(sent).toHaveLength(before);
-  await page.getByRole('button', { name: 'Make this change again' }).click();
-  // The clock may only jump once the answer is in, or the jump cuts the question off.
-  await toast(page, 'Saved.');
+  await makeAgain(page);
   expect(sent).toHaveLength(before + 1);
   await settled(page);
 });
 
 for (const typed of [false, true]) {
-  test(`the character form ${typed ? 'keeps what someone typed' : 'takes on the saved details'} when those arrive after it opened`, async ({ page }) => {
+  test(`the character form ${typed ? 'keeps what someone typed and takes on the rest of' : 'takes on'} the saved details when they arrive after it opened`, async ({ page }) => {
     await own(page);
     const name = page.getByLabel('Name', { exact: true }), pronouns = page.getByLabel('Pronouns (optional)');
     await go(page, 'character');
@@ -459,8 +457,59 @@ for (const typed of [false, true]) {
     const news = page.waitForResponse('**/api/state*');
     open();
     await (await news).finished();
-    if (typed) await page.waitForTimeout(400);
-    await expect(name).toHaveValue(typed ? 'Robin' : 'Juniper');
+    await expect(name).toHaveValue('Juniper');
     await expect(pronouns).toHaveValue(typed ? 'they' : '');
   });
 }
+
+for (const what of ['notes', 'schedule'] as const) {
+  test(`an edit of every date made again says first what one date would lose (${what})`, async ({ page }) => {
+    await own(page);
+    await add(page, 'Water plants every day');
+    const line = await connection(page);
+    line.writes('lost');
+    await page.getByRole('button', { name: /^Water plants/ }).click();
+    if (what === 'notes') await page.getByLabel('Notes').fill('All of them');
+    else await page.getByRole('radio', { name: 'After I finish it' }).check({ force: true });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(checking(page)).toBeVisible();
+    // Another device writes something on this date only, and moves it.
+    const mine = line.sent[0]!, id = mine.url().split('/').at(-1)!;
+    type Whole = { task: { version: number; notes: string } & Record<string, unknown>; dates: { id: string; version: number; dueDate: string; override: object | null }[] };
+    const whole = async () => (await (await page.request.get(`/api/tasks/${id}`)).json()) as Whole;
+    const w = await whole(), body = mine.postDataJSON() as { draft: object };
+    const r = await page.request.fetch(mine.url(), {
+      method: 'PATCH', headers: { ...mine.headers(), 'idempotency-key': crypto.randomUUID() },
+      data: { draft: { ...body.draft, recurrence: w.task.recurrence, notes: 'Gate code 12', dueDate: '2027-01-14' }, scope: 'one', expect: { task: w.task.version, occurrence: { id: w.dates[0]!.id, version: w.dates[0]!.version } } },
+    });
+    expect(r.ok(), await r.text()).toBe(true);
+    line.writes('open');
+    await inTime(page, page.getByRole('row', { name: /^Notes on Tue, Jan 12/ }));
+    await expect(page.getByRole('row', { name: /^Notes on/ })).toContainText('Gate code 12');
+    const moved = page.getByRole('row', { name: /^Moved from Tue, Jan 12/ });
+    await expect(moved).toHaveCount(what === 'schedule' ? 1 : 0);
+    await makeAgain(page);
+    await settled(page);
+    // The server replaced what the table said it would, and nothing else.
+    const open = (await whole()).dates.at(-1)!;
+    expect([open.override, open.dueDate]).toEqual([null, what === 'schedule' ? '2027-01-12' : '2027-01-14']);
+  });
+}
+
+test('a form that comes back does not say that one date was changed when it was not', async ({ page }) => {
+  await own(page);
+  await add(page, 'Water plants every day');
+  const other = await second(page);
+  await page.getByRole('button', { name: /^Water plants/ }).click();
+  await page.getByLabel('Notes').fill('All of them');
+  await finish(other, 'Water plants').click();
+  await toast(other, 'coins');
+  page.on('dialog', (d) => void d.accept());
+  await page.reload();
+  await expect(page.getByLabel('Notes')).toHaveValue('All of them');
+  await expect(page.getByText('You also changed')).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('radio', { name: 'Only one date' }).check({ force: true });
+  await page.getByLabel('Notes').fill('Just this one');
+  await page.getByRole('dialog').getByRole('radio', { name: 'Every date' }).check({ force: true });
+  await expect(page.getByText('You also changed only this date.')).toBeVisible();
+});

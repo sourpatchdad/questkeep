@@ -1,6 +1,6 @@
 import { PARTS } from '../domain/appearance.ts';
 import { findItem, SLOTS } from '../domain/catalog.ts';
-import { formatTime, formatWithYear, type ISODate, type ISOTime } from '../domain/dates.ts';
+import { formatShort, formatTime, formatWithYear, type ISODate, type ISOTime } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import { describeRule, sameRule } from '../domain/recurrence.ts';
 import type { Character, Id, ReminderSpec, SavedLook, Task, TaskDraft, TaskList, TaskOccurrence, UserSettings, Wallet } from '../domain/types.ts';
@@ -62,10 +62,17 @@ const standing = (w: wire.WholeTask, d: wire.DateAnswer) => {
 const REMINDER = (r: ReminderSpec | null) => (!r ? 'None' : r.type === 'at-due' ? 'When it is due' : r.type === 'before' ? `${r.minutes} minutes before` : day(r.date, r.time));
 const PRIORITY = ['None', 'Low', 'Medium', 'High'];
 
+/** What a rule does in a month without its day, for the days where that matters. */
+const shortMonths = (r: NonNullable<TaskDraft['recurrence']>) => {
+  if (r.kind !== 'calendar' || (r.freq !== 'month' && r.freq !== 'year')) return '';
+  const days = r.month ? (r.month.mode === 'dates' ? r.month.days : []) : [Number(r.start.slice(8))];
+  return days.some((d) => d > 28) ? (r.shortMonth === 'skip' ? '. Skips a month that is too short' : '. Uses the last day of a month that is too short') : '';
+};
+
 type Fields = Pick<TaskDraft, 'title' | 'notes' | 'dueDate' | 'dueTime' | 'timezone' | 'reminder' | 'priority' | 'effort' | 'tags' | 'subtasks' | 'listId' | 'assigneeId' | 'recurrence'>;
 const LABELS: [keyof Fields, string, (v: never, lists: readonly wire.ListAnswer[], members: readonly wire.Member[]) => string][] = [
   ['title', 'Name', (v: string) => v], ['notes', 'Notes', (v: string) => v || 'None'],
-  ['recurrence', 'Repeats', (v: TaskDraft['recurrence']) => (v ? describeRule(v) : 'No')], ['dueDate', 'Due date', (v: string | null) => day(v, null)], ['dueTime', 'Time', (v: string | null) => (v ? formatTime(v) : 'None')],
+  ['recurrence', 'Repeats', (v: TaskDraft['recurrence']) => (v ? `${describeRule(v)}${shortMonths(v)}` : 'No')], ['dueDate', 'Due date', (v: string | null) => day(v, null)], ['dueTime', 'Time', (v: string | null) => (v ? formatTime(v) : 'None')],
   ['timezone', 'Time zone', (v: string) => v.replaceAll('_', ' ')], ['reminder', 'Reminder', REMINDER], ['listId', 'List', (v: string | null, lists) => (v ? lists.find((l) => l.id === v)?.name ?? 'A list that is gone' : 'Inbox')],
   ['assigneeId', 'Assigned to', (v: string | null, _l, members) => (v ? members.find((m) => m.userId === v)?.name ?? 'Someone who left' : 'Anyone')],
   ['subtasks', 'Steps', (v: { title: string }[]) => v.map((x) => x.title).join('; ') || 'None'], ['priority', 'Priority', (v: number) => PRIORITY[v]!], ['effort', 'Effort', (v: string) => v], ['tags', 'Tags', (v: string[]) => v.map((t) => `#${t}`).join(' ') || 'None'],
@@ -81,6 +88,19 @@ async function differences(mine: Fields, now: Fields, which: readonly (keyof Fie
   return differ.map(([f, name, say]) => ({ name, yours: say(mine[f] as never, lists, members), now: say(now[f] as never, lists, members) }));
 }
 const ONE_DATE = ['title', 'notes', 'priority', 'tags', 'effort', 'assigneeId', 'subtasks', 'dueDate', 'dueTime'] as const;
+
+/** What the open date has of its own that an edit of every date would replace. The server decides this the same way. */
+async function replaced(mine: Fields, whole: wire.WholeTask, open: wire.DateAnswer | null, read: Read): Promise<Row[]> {
+  const task = taskOf(whole.task);
+  if (!open || !task.recurrence) return [];
+  const own = (open.override ?? {}) as Partial<Fields>, same = sameRule(task.recurrence, mine.recurrence), on = formatShort(open.scheduledDate ?? open.dueDate!);
+  const lost = (Object.keys(own) as (keyof Fields)[]).filter((f) => (same || (f === 'assigneeId' && mine.recurrence) ? unlike(f, mine, task) : true));
+  const rows = (await differences(mine, { ...mine, ...own }, lost, read)).map((r) => ({ ...r, name: `${r.name} on ${on}` }));
+  const moved = open.dueDate !== open.scheduledDate, retimed = open.dueTime !== task.dueTime;
+  if (same ? retimed && (mine.dueTime !== task.dueTime || mine.timezone !== task.timezone) : moved || retimed)
+    rows.push({ name: `Moved from ${on}`, yours: same ? `Due ${day(open.dueDate, mine.dueTime)}` : 'Back on the schedule', now: `Due ${day(open.dueDate, open.dueTime)}` });
+  return rows;
+}
 
 /** A finish, skip, or move: something about one date that only an open date allows. */
 async function onDate<A extends OnDate, V>(a: A, read: Read, done: (d: wire.DateAnswer) => { value: V } | null): Promise<Look<A, V>> {
@@ -101,7 +121,12 @@ const unequal = (pairs: [name: string, yours: string, now: string][]): Row[] => 
 const onOff = (v: unknown) => (v ? 'On' : 'Off');
 const SETTINGS: { [K in keyof UserSettings]: [name: string, say: (v: UserSettings[K]) => string] } = {
   theme: ['Theme', (v) => ({ system: 'Match device', light: 'Light', dark: 'Dark' })[v] ?? v], game: ['Character and rewards', onOff], reduceMotion: ['Reduce motion', onOff],
-  allDayReminderTime: ['Reminders for all-day tasks', formatTime], browserNotifications: ['Notifications', onOff],
+  allDayReminderTime: ['All-day tasks remind at', formatTime], browserNotifications: ['Notifications', onOff],
+};
+/** What putting an item on would put away: whatever is in its place, and in a second one it needs. */
+const worn = (s: wire.State, slot: string, item: string | null): string => {
+  const also = item ? findItem(item)?.alsoUses : undefined;
+  return Object.entries(s.belongings.equipped).filter(([at, id]) => id && id !== item && (at === slot || (item && (at === also || findItem(id)?.alsoUses === slot)))).map(([, id]) => `the ${itemName(id!)}`).join(' and ');
 };
 const coins = (s: wire.State): Wallet => s.belongings.wallet;
 const BELONGINGS = () => ['belongings'];
@@ -140,7 +165,7 @@ export const KINDS = {
       const task = taskOf(whole.task), value = { task, open: open && dateOf(open) };
       if (a.scope === 'series') {
         const rows = await differences(mine, task, all, read);
-        return { ...(rows.length ? {} : { done: { value } }), rows, now: `“${task.title}” is saved with other details.`, again: { ...a, expect: versions } };
+        return { ...(rows.length ? {} : { done: { value } }), rows: [...rows, ...(rows.length ? await replaced(mine, whole, open, read) : [])], now: `“${task.title}” is saved with other details.`, again: { ...a, expect: versions } };
       }
       const here = open && open.id === a.expect.occurrence?.id ? open : null;
       const now = here ? { ...task, ...(here.override as Partial<Fields> | null), dueDate: here.dueDate, dueTime: here.dueTime } : task;
@@ -324,8 +349,8 @@ export const KINDS = {
     words: (a) => `Remove the list “${a.name}”`,
     value: () => undefined,
     async look(a, read) {
-      const l = (await read.state()).space.lists.find((x) => x.id === a.id);
-      return own(a, l ? `The list “${l.name}” is still there.` : 'That list is gone.', !l, undefined);
+      const { lists, tasks } = (await read.state()).space, l = lists.find((x) => x.id === a.id), n = tasks.filter((t) => t.listId === a.id && !t.deletedAt).length;
+      return own(a, l ? `The list “${l.name}” is still there${n ? `, with ${n === 1 ? 'one task that would move' : `${n} tasks that would move`} to the inbox` : ''}.` : 'That list is gone.', !l, undefined);
     },
   }),
 
@@ -336,7 +361,8 @@ export const KINDS = {
     value: (b) => ({ replayed: false, wallet: b.wallet }),
     async look(a, read) {
       const s = await read.state();
-      return own(a, `You do not own it. You have ${coins(s).coins} coins.`, s.belongings.inventory.some((i) => i.itemId === a.item), { replayed: true, wallet: coins(s) });
+      const slot = findItem(a.item)?.slot, on = a.use && slot ? worn(s, slot, a.item) : '';
+      return own(a, `You do not own it. You have ${coins(s).coins} coins.${on ? ` You are using ${on}.` : ''}`, s.belongings.inventory.some((i) => i.itemId === a.item), { replayed: true, wallet: coins(s) });
     },
   }),
 
@@ -346,8 +372,8 @@ export const KINDS = {
     words: (a) => (a.item ? `Put on the ${itemName(a.item)}` : 'Put something away'),
     value: (w) => w.removed,
     async look(a, read) {
-      const on = (await read.state()).belongings.equipped[a.slot] ?? null;
-      return own(a, on ? `The ${itemName(on)} is in that place.` : 'Nothing is in that place.', on === a.item, []);
+      const s = await read.state(), now = worn(s, a.slot, a.item);
+      return own(a, now ? `You are using ${now}.` : 'Nothing is in that place.', (s.belongings.equipped[a.slot] ?? null) === a.item, []);
     },
   }),
 

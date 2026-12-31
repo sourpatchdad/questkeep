@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { add, finish, NOW, quick, tellTime } from '../helpers.ts';
-import { beat, checking, held, inTime, ownServer, settled } from './kit.ts';
+import { beat, checking, held, inTime, makeAgain, ownServer, settled } from './kit.ts';
 
 // Each stops, restarts, or restores a server, so they have one to themselves and take turns.
 test.describe.configure({ mode: 'serial', timeout: 60_000 });
@@ -88,7 +88,7 @@ for (const [when, late] of [['', false], [', also when an answer from before the
   // The notice stays until someone has seen it.
   await page.reload();
   await page.getByRole('button', { name: 'I have looked' }).click();
-  await page.getByRole('button', { name: 'Make this change again' }).click();
+  await makeAgain(page);
   await settled(page);
   expect((await held(page)).titles).toEqual(['Oil the gate']);
   expect(sent.at(-1)!.key).not.toBe(sent[0]!.key);
