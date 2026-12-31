@@ -647,11 +647,11 @@ describe('signing out', () => {
     void t.s.tasks.create(t.me, 'home', draft('Buy a present for Sam')).catch(() => undefined);
     await pass(500);
     expect([t.list().length, t.conn.saver.all().map((w) => w.words)]).toEqual([0, ['Add “Buy a present for Sam”']]);
-    t.conn.saver.forget();
+    t.conn.leave(t.conn.saver.all().map((w) => w.key));
     t.conn.close();
-    expect(t.at.kept.size).toBe(0);
+    expect(t.at.left).toBe(0);
     await pass(30_000);
-    expect(t.at.kept.size).toBe(0);
+    expect([...t.at.kept.keys()]).toEqual(['questkeep.left.robin']);
   });
 
   it('writes nothing down for a change that stood in line', async () => {
@@ -662,46 +662,16 @@ describe('signing out', () => {
     void t.s.tasks.reschedule(t.me, 'a-1', '2027-01-06').catch(() => undefined);
     await pass(100);
     const w = watch(t.s.tasks.update(t.me, 'a', draft('Run', { notes: 'Private' })));
-    t.conn.saver.forget();
+    t.conn.leave(t.conn.saver.all().map((w) => w.key));
     await pass(30_000);
-    expect([w.state, w.error?.code, t.at.kept.size]).toEqual(['failed', 'dropped', 0]);
+    expect([w.state, w.error?.code, t.at.left]).toEqual(['failed', 'signed-out', 0]);
   });
 
   it('leaves what someone else on this browser has waiting', async () => {
     const t = await open();
     t.at.box.put({ key: 'theirs', who: 'sam', epoch: 'epoch-1', firstSent: START, kind: 'me', args: { patch: { name: 'Sam' } }, step: 'asking' });
-    t.conn.saver.forget();
-    expect([...t.at.kept.keys()]).toEqual(['questkeep.waiting.theirs']);
-  });
-
-  it('that did not work is over, and a session that expires later keeps what waits', async () => {
-    const t = await open();
-    t.conn.leaving();
-    await pass(70_000);
-    server.fail(ADD, 'before');
-    server.fail(/changes/, 'before');
-    void t.s.tasks.create(t.me, 'home', draft('Water plants')).catch(() => undefined);
-    await pass(0);
-    server.signedOut = true;
-    await pass(6_000);
-    expect([t.heard.left, t.heard.stopped.includes('signed-out'), t.at.left]).toEqual([0, true, 1]);
-  });
-
-  it('finishes when it turns out to have worked, and only then', async () => {
-    const t = await open();
-    server.fail(ADD, 'before');
-    void t.s.tasks.create(t.me, 'home', draft('Water plants')).catch(() => undefined);
-    await pass(0);
-    t.conn.leaving();
-    await pass(6_000);
-    expect([t.heard.left, server.titles], 'still signed in').toEqual([0, ['Water plants']]);
-    server.fail(ADD, 'before');
-    void t.s.tasks.create(t.me, 'home', draft('Feed cat')).catch(() => undefined);
-    await pass(0);
-    server.signedOut = true;
-    t.conn.leaving();
-    await pass(6_000);
-    expect([t.heard.left > 0, t.heard.stopped, [...t.at.kept.keys()]]).toEqual([true, [], ['questkeep.left.robin']]);
+    t.conn.leave(['theirs']);
+    expect([...t.at.kept.keys()]).toEqual(['questkeep.waiting.theirs', 'questkeep.left.robin']);
   });
 });
 
@@ -807,17 +777,30 @@ describe('two tabs', () => {
     void two.s.tasks.reschedule(two.me, 'a-1', '2027-01-06').catch(() => undefined);
     await pass(100);
     const w = watch(two.s.tasks.update(two.me, 'a', draft('Run', { notes: 'Private' })));
-    one.conn.leave();
+    one.conn.leave(one.conn.saver.all().map((x) => x.key));
+    one.conn.close();
     await pass(10_000);
-    expect([w.state, w.error?.code, [...at.kept.keys()]]).toEqual(['failed', 'dropped', ['questkeep.left.robin']]);
+    expect([w.state, w.error?.code, [...at.kept.keys()]]).toEqual(['failed', 'signed-out', ['questkeep.left.robin']]);
     two.conn.heard();
-    expect(two.heard.left).toBe(1);
-    // Only once each. Signing in again is not undone by the tab that heard late.
-    server.slow = 0;
-    const later = await openTab(server, at);
+    expect(two.heard.stopped).toEqual(['signed-out']);
+  });
+
+  it('leave what the person writes after signing in again, however late the other one wakes', async () => {
+    const { at, one, two } = await both();
+    one.conn.leave([]);
+    one.conn.close();
+    const later = await open(at);
+    server.fail(ADD, 'before');
+    server.fail(/changes/, 'before');
+    const w = watch(later.s.tasks.create(later.me, 'home', draft('Ten minutes of words')));
+    await pass(0);
     two.conn.heard();
+    expect(at.left).toBe(1);
     later.conn.heard();
-    expect(later.heard.left).toBe(0);
+    await pass(6_000);
+    expect([w.state, server.titles, two.heard.stopped]).toEqual(['saved', ['Ten minutes of words'], []]);
+    // It is the same person, so the tab that slept through it all still works.
+    expect((await two.s.tasks.create(two.me, 'home', draft('From the old tab'))).title).toBe('From the old tab');
   });
 
   it('settle two changes at once without forgetting either', () => {

@@ -64,7 +64,7 @@ export function saver(a: Around) {
   /** Once it is over nothing wakes this any more, and the lock has to be free for whoever comes next. */
   const beat = () => (over ? Promise.resolve() : new Promise<void>((r) => { wake.push(r); }));
   /** Who signed out in another tab signed out here too. */
-  const before = a.box.left(a.who), gone = () => forgotten || a.box.left(a.who) !== before;
+  const gone = () => forgotten || a.box.left(a.who);
   const mine = () => a.box.of(a.who);
   const find = (key: string) => mine().find((w) => w.key === key);
 
@@ -240,7 +240,7 @@ export function saver(a: Around) {
       // Two quick changes to one thing go one after the other. That is seconds, because a first copy is.
       const queued = () => !over && clash().some((w) => sending.has(w.key) || (w.step === 'asking' && a.now() - w.firstSent < 3000));
       if (queued()) await holdPage(async () => { while (queued()) await new Promise((r) => setTimeout(r, 30)); });
-      if (gone()) throw new DomainError('dropped', 'This was not saved, because you signed out.');
+      if (gone()) throw new DomainError('signed-out', 'This was not saved, because you signed out.');
       if (!over && clash().length) throw new DomainError('conflict', 'Questkeep does not know yet whether your last change to this was saved. Settle that one first, at the top of the page.');
       const outcome = start(fresh(kind, args, epoch), undefined, written) as Promise<Value<K>>;
       return outcome;
@@ -327,8 +327,8 @@ export function saver(a: Around) {
     /** Everything of this person's that is written down, in words, also what is on its way. */
     all: () => mine().map((w) => ({ key: w.key, words: kindOf(w.kind)?.words(w.args) ?? 'A change this version cannot show' })),
     gone,
-    /** The person signed out, and none of it may stay on this device. */
-    forget() { forgotten = true; halt(); a.box.clear(a.who); },
+    /** The person signed out and agreed that these go. */
+    forget(keys: readonly string[]) { forgotten = true; halt(); a.box.remove(a.who, keys); },
 
     /** Signing out, or someone else signing in. What waits stays written down for this person. */
     stop: halt,

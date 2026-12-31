@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { add, finish, NOW, quick, tellTime } from '../helpers.ts';
-import { beat, checking, held, ownServer, settled } from './kit.ts';
+import { beat, checking, held, inTime, ownServer, settled } from './kit.ts';
 
 // Each stops, restarts, or restores a server, so they have one to themselves and take turns.
 test.describe.configure({ mode: 'serial', timeout: 60_000 });
@@ -52,8 +52,7 @@ test('a change that waits is never sent to a restored server', async ({ browser 
   await page.request.get('/test/restore');
   lose = false;
   const old = sent.length;
-  await beat(page);
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await inTime(page, page.getByRole('heading', { name: 'Sign in' }));
   await page.getByLabel('Username').fill('robin');
   await page.getByLabel('Password', { exact: true }).fill('three-made-up-words');
   await page.getByRole('button', { name: 'Sign in' }).click();

@@ -11,11 +11,11 @@ async function known(page: Page) {
   await page.clock.install({ time: new Date(NOW) });
   await tellTime(page);
   await page.goto('/');
-  return async () => {
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-    await page.getByLabel('Username').fill(me.username);
-    await page.getByLabel('Password', { exact: true }).fill(WORDS);
-    await page.getByRole('button', { name: 'Sign in' }).click();
+  return async (tab = page) => {
+    await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await tab.getByLabel('Username').fill(me.username);
+    await tab.getByLabel('Password', { exact: true }).fill(WORDS);
+    await tab.getByRole('button', { name: 'Sign in' }).click();
   };
 }
 const expire = (page: Page) => page.context().clearCookies({ name: 'questkeep' });
@@ -126,8 +126,7 @@ test('making a change again never covers something the person was not shown', as
   };
   await other({ title: 'Paint the back fence' });
   line.writes('open');
-  await beat(page);
-  await expect(page.getByRole('row', { name: /^Name/ })).toBeVisible();
+  await inTime(page, page.getByRole('row', { name: /^Name/ }));
   await expect(page.getByRole('row', { name: /^Notes/ })).toHaveCount(0);
   await other({ title: 'Paint the back fence', notes: 'Long notes from the phone' });
   // Before the page has heard of it.
@@ -136,8 +135,7 @@ test('making a change again never covers something the person was not shown', as
   expect(await notes(page)).toEqual(['Long notes from the phone']);
   // And news that comes in by itself is shown too.
   await other({ title: 'Paint the back fence', notes: 'Even longer notes' });
-  await beat(page);
-  await expect(page.getByRole('row', { name: /^Notes/ })).toContainText('Even longer notes');
+  await inTime(page, page.getByRole('row', { name: /^Notes/ }).filter({ hasText: 'Even longer notes' }));
   await page.getByRole('button', { name: 'Make this change again' }).click();
   await settled(page);
   await expect(finish(page, 'Paint the front fence')).toBeVisible();
@@ -233,8 +231,7 @@ test('a save that was on its way when the session ended goes again after signing
   await quick(page).fill('Water plants');
   await quick(page).press('Enter');
   await expire(page);
-  await beat(page);
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await inTime(page, page.getByRole('heading', { name: 'Sign in' }));
   open();
   await signIn();
   await settled(page);
@@ -271,8 +268,8 @@ test('a task that another tab found saved is not called unsaved or offered again
   await expect(finish(page, 'Water plants')).toHaveCount(1);
 });
 
-test('signing out in one tab signs out the other and removes what was typed there', async ({ page }) => {
-  await own(page);
+test('signing out in one tab signs out the other, and what was typed there waits for the same person', async ({ page }) => {
+  const signIn = await known(page);
   await add(page, 'Paint the fence');
   const other = await second(page);
   await other.getByRole('button', { name: /^Paint the fence/ }).click();
@@ -281,7 +278,9 @@ test('signing out in one tab signs out the other and removes what was typed ther
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  expect(await other.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('private');
+  await expect(other.getByText('You signed out in another tab.')).toBeVisible();
+  await signIn(other);
+  await expect(other.getByLabel('Notes')).toHaveValue('Something private');
 });
 
 test('a sign-out nobody answered is finished when the app opens again', async ({ page }) => {

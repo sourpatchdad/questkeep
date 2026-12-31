@@ -13,7 +13,7 @@ import { Door } from './Door.tsx';
 import { http } from './http.ts';
 import { outbox } from './outbox.ts';
 import { connect, type Server, type Status } from './server.ts';
-import { typedText } from './typed.ts';
+import { finishLeaving, stillIn, typedText } from './typed.ts';
 import type * as wire from './wire.ts';
 
 const ask = http();
@@ -33,12 +33,7 @@ export function ServerApp() {
   useEffect(() => { if (where.at !== 'in') document.documentElement.dataset.theme = night ? 'dark' : 'light'; }, [night, where.at]);
   const start = useCallback(async () => {
     const r = await ask<wire.SessionAnswer>('GET', '/session');
-    if (r.got === 'answer') {
-      // A sign-out from before this page opened, whose answer never came. Now it is certain how it ended.
-      const box = outbox(localStorage), who = box.unsure();
-      if (who && r.value.me?.id !== who) { box.clear(who); typedText(sessionStorage, who).clear(); }
-      box.leaving(null);
-    }
+    if (r.got === 'answer') finishLeaving(sessionStorage, outbox(localStorage), r.value.me?.id ?? null);
     if (r.got === 'answer') setWhere(r.value.me ? { at: 'in', session: r.value as SignedIn } : { at: 'door' });
     else setWhere({ at: r.got === 'refusal' && r.code === 'update-needed' ? 'old' : 'away' });
   }, []);
@@ -57,7 +52,11 @@ export function ServerApp() {
     setLink(null);
     setWhere({ at: 'in', session });
   };
-  const stopped = useCallback((code: 'signed-out' | 'update-needed', said?: string) => setWhere(code === 'update-needed' ? { at: 'old' } : { at: 'door', ...(said ? { said } : {}) }), []);
+  const stopped = useCallback((code: 'signed-out' | 'update-needed', said?: string) => {
+    if (code === 'update-needed') return setWhere({ at: 'old' });
+    const asked = finishLeaving(sessionStorage, outbox(localStorage), null);
+    setWhere({ at: 'door', ...(said && !asked ? { said } : {}) });
+  }, []);
 
   if (where.at === 'starting') return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
   if (where.at === 'old') return <Cover title="Questkeep was updated"><p>Reload to go on. Anything you typed here is kept, and so is any change that was still being checked.</p><button type="button" className="button primary" onClick={() => location.reload()}>Reload</button></Cover>;
@@ -95,7 +94,7 @@ function SignedInApp({ session, stopped }: { session: SignedIn; stopped: (code: 
         data: () => setVersion((v) => v + 1),
         status: () => { const next = c.status(); setStatus((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next)); },
         restored: () => setRestored(true), stopped,
-        left: () => { typedText(sessionStorage, session.me.id).clear(); stopped('signed-out'); },
+        known: () => stillIn(sessionStorage),
       },
     });
     const lost = () => c.lost(), now = () => void c.poll(), seen = () => { if (!document.hidden) void c.poll(); }, heard = (e: StorageEvent) => { if (box.isMine(e.key)) c.heard(); };

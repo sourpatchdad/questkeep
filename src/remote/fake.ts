@@ -171,10 +171,10 @@ export type Browser = ReturnType<typeof browser>;
 let keys = 0;
 /** One open tab, signed in. */
 export async function openTab(server: FakeServer, at: Browser = browser(), told: Partial<Told> = {}, box: Outbox = at.box) {
-  const mine = new Set<string>(), heard = { data: 0, restored: 0, left: 0, stopped: [] as string[] };
+  const mine = new Set<string>(), heard = { data: 0, restored: 0, stopped: [] as string[] };
   const conn = connect({
     ask: server.ask, session: { me: server.me(), csrf: 'x', epoch: server.epoch, now: Date.now() }, box, hold: at.hold(mine), newId: () => `key-${++keys}`, sleep: { hidden: () => false },
-    told: { data: () => { heard.data++; }, status: () => undefined, restored: () => { heard.restored++; }, left: () => { heard.left++; }, stopped: (code) => { heard.stopped.push(code); }, ...told },
+    told: { data: () => { heard.data++; }, status: () => undefined, restored: () => { heard.restored++; }, known: () => undefined, stopped: (code) => { heard.stopped.push(code); }, ...told },
   });
   await conn.services.session.load(null);
   void conn.poll();

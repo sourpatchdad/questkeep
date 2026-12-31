@@ -27,7 +27,7 @@ export interface Waiting {
 /** `stopped` was not saved, and the server made sure that it never will be. With `unclear` it would not say. */
 export type Why = 'restored' | 'too-old' | 'refused' | 'stopped' | 'unclear';
 
-const PREFIX = 'questkeep.waiting.', SETTLED = 'questkeep.settled.', LEFT = 'questkeep.left.', LEAVING = 'questkeep.leaving';
+const PREFIX = 'questkeep.waiting.', SETTLED = 'questkeep.settled.', LEFT = 'questkeep.left.';
 
 /** How a change ended. With `again` it was made again, and `by` is the request that carries it now. */
 export type Ended = { how: 'saved' } | { how: 'dropped' } | { how: 'again'; by: string };
@@ -53,26 +53,26 @@ export function outbox(store: Storage) {
      */
     note(who: Id, key: string, ended: Ended) {
       try { store.setItem(`${SETTLED}${who}.${key}`, JSON.stringify({ ...ended, at: Date.now() })); } catch { return; /* Then a form may come back, and the person sees what is there. */ }
-      const old = names(`${SETTLED}${who}.`).map((n) => ({ n, at: parsed<{ at: number }>(n)?.at ?? 0 })).sort((a, b) => b.at - a.at);
-      for (const { n } of old.slice(50)) store.removeItem(n);
+      // Never the one just written, whatever the clock says.
+      const old = names(`${SETTLED}${who}.`).filter((n) => n !== `${SETTLED}${who}.${key}`).map((n) => ({ n, at: parsed<{ at: number }>(n)?.at ?? 0 })).sort((a, b) => b.at - a.at);
+      for (const { n } of old.slice(49)) store.removeItem(n);
     },
     ended: (who: Id, key: string) => parsed<Ended>(`${SETTLED}${who}.${key}`),
     /** Whether a change was written down here and is waiting or settled. Its text is then not the only copy. */
     knows: (who: Id, key: string) => store.getItem(PREFIX + key) !== null || store.getItem(`${SETTLED}${who}.${key}`) !== null,
-    /** Remove everything of one person's, also what is on its way. */
-    clear(who: Id) {
-      for (const n of names(PREFIX)) if (parsed<Waiting>(n)?.who === who) store.removeItem(n);
-      for (const n of names(`${SETTLED}${who}.`)) store.removeItem(n);
-      if (store.getItem(LEAVING) === who) store.removeItem(LEAVING);
+    /** Remove these changes, and what they made again. Only what the person agreed to lose, because another tab may have written more since. */
+    remove(who: Id, keys: readonly string[]) {
+      for (const key of keys) {
+        const w = parsed<Waiting>(PREFIX + key);
+        if (w?.who !== who) continue;
+        if (w.replaces) store.removeItem(PREFIX + w.replaces);
+        store.removeItem(PREFIX + key);
+      }
     },
-    /** Tell the other tabs that this person signed out here. */
-    leave(who: Id) { try { store.setItem(LEFT + who, crypto.randomUUID()); } catch { /* They find out when they next ask the server. */ } },
-    /** Something else after each sign-out in this browser. */
-    left: (who: Id) => store.getItem(LEFT + who),
-    /** Someone asked to sign out and got no answer. Remembered in case the page closes before one comes. Null once that is over. */
-    leaving(who: Id | null) { try { if (who) store.setItem(LEAVING, who); else store.removeItem(LEAVING); } catch { /* This page still knows. */ } },
-    /** Who that was. */
-    unsure: () => store.getItem(LEAVING),
+    /** This person signed out in this browser. It holds until they sign in again, so a tab that wakes later finds only what is true then. */
+    leave(who: Id) { try { store.setItem(LEFT + who, 'yes'); } catch { /* The other tabs find out when they next ask the server. */ } },
+    back(who: Id) { store.removeItem(LEFT + who); },
+    left: (who: Id) => store.getItem(LEFT + who) !== null,
     of: (who: Id) => all().filter((w) => w.who === who),
     /** Throws when the browser will not store it. */
     put(w: Waiting) { store.setItem(PREFIX + w.key, JSON.stringify(w)); },

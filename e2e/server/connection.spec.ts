@@ -257,8 +257,7 @@ test('someone else signing in on the same browser neither sees nor sends what wa
   await expect(checking(page)).toBeVisible();
   await page.request.post('/test/start', { data: { name: 'Sam' } });
   line.writes('open');
-  await beat(page);
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await inTime(page, page.getByRole('heading', { name: 'Sign in' }));
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   const before = line.sent.length;
