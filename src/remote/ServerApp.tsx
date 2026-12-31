@@ -79,14 +79,17 @@ function SignedInApp({ session, stopped }: { session: SignedIn; stopped: (code: 
   const [version, setVersion] = useState(0);
   const [status, setStatus] = useState<Status>({ connected: true, heard: 0, waiting: [] });
   const [restored, setRestored] = useState(() => { const had = localStorage.getItem(EPOCH); return !!had && had !== session.epoch; });
+  // A full store costs the notice after a restore. The server refuses old changes either way.
+  const saw = (epoch: string) => { try { localStorage.setItem(EPOCH, epoch); } catch { /* Nothing else depends on it. */ } };
   useEffect(() => {
     const box = outbox(localStorage);
-    if (!localStorage.getItem(EPOCH)) localStorage.setItem(EPOCH, session.epoch);
+    if (!localStorage.getItem(EPOCH)) saw(session.epoch);
     const c = connect({
       ask, session, box, told: {
         data: () => setVersion((v) => v + 1),
         status: () => { const next = c.status(); setStatus((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next)); },
         restored: () => setRestored(true), stopped,
+        left: () => { typedText(sessionStorage, session.me.id).clear(); stopped('signed-out'); },
       },
     });
     const lost = () => c.lost(), now = () => void c.poll(), seen = () => { if (!document.hidden) void c.poll(); }, heard = (e: StorageEvent) => { if (box.isMine(e.key)) c.saver.heard(); };
@@ -103,7 +106,7 @@ function SignedInApp({ session, stopped }: { session: SignedIn; stopped: (code: 
     };
   }, [session, stopped]);
   if (!server) return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
-  return <Opened {...{ session, server, version, status, stopped }} restored={restored} seen={() => { localStorage.setItem(EPOCH, server.epoch()); setRestored(false); }} />;
+  return <Opened {...{ session, server, version, status, stopped }} restored={restored} seen={() => { saw(server.epoch()); setRestored(false); }} />;
 }
 
 function Opened({ session, server, version, status, restored, seen, stopped }: { session: SignedIn; server: Server; version: number; status: Status; restored: boolean; seen: () => void; stopped: (code: 'signed-out', said?: string) => void }) {
@@ -114,7 +117,7 @@ function Opened({ session, server, version, status, restored, seen, stopped }: {
   const { page } = useRoute();
   const [problem, setProblem] = useState('');
   const typed = useMemo(() => typedText(sessionStorage, me), [me]);
-  const link = useMemo<Link>(() => ({ connected: status.connected, unsettled: new Map(status.waiting.flatMap((w) => w.touches.map((t) => [t, w.step] as const))), epoch: server.epoch, typed }), [status, server, typed]);
+  const link = useMemo<Link>(() => ({ connected: status.connected, unsettled: new Map(status.waiting.flatMap((w) => w.touches.map((t) => [t, w.step] as const))), waiting: new Map(status.waiting.map((w) => [w.key, w.step])), knows: server.saver.knows, epoch: server.epoch, typed }), [status, server, typed]);
   // The text is kept through a reload, but not once the tab is closed, and the browser does not say which one this is.
   useEffect(() => {
     const warn = (e: Event) => { if (typed.any()) e.preventDefault(); };
@@ -122,6 +125,9 @@ function Opened({ session, server, version, status, restored, seen, stopped }: {
     return () => removeEventListener('beforeunload', warn);
   }, [typed]);
   const context = useMemo(() => ({ server, status, session, typed, left: () => stopped('signed-out') }), [server, status, session, typed, stopped]);
+  // Its choice is at the top of every other page.
+  const elsewhere = page === 'welcome' && link.unsettled.get('character') === 'choose';
+  useEffect(() => { if (elsewhere) go('today'); }, [elsewhere]);
 
   if (loaded.state === 'loading') return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
   if (!data) return <Away retry={retry} />;

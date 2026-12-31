@@ -25,6 +25,8 @@ export interface Told {
   restored(): void;
   /** This person has to sign in again, or reload for a new version. */
   stopped(code: 'signed-out' | 'update-needed', message: string): void;
+  /** The person asked to sign out and the answer was lost, and now it is certain that it worked. */
+  left(): void;
 }
 
 export interface Status { connected: boolean; /** When the server last answered, by its own clock. */ heard: number; waiting: Listed[] }
@@ -36,13 +38,18 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
   const who = session.me.id;
   let offset = session.now - Date.now(), heard = session.now, connected = true, over = false;
   let current = session.epoch, loaded = session.epoch, seen = '', last: AppData | null = null;
+  /** Until when a load that failed is not tried again, unless the connection was gone in between. */
+  let rest = 0, leaving = false;
   let timer: ReturnType<typeof setTimeout> | undefined, asking: Promise<void> | null = null, twice = false;
   const clock: Clock = { now: () => Date.now() + offset };
   const ask: Ask = (method, path, how = {}) => send(method, path, { ...how, headers: { 'Questkeep-Person': who, ...how.headers } });
 
   const setConnected = (on: boolean) => { if (on !== connected) { connected = on; told.status(); } };
   const epochNow = (epoch: string) => { if (epoch !== current) { current = epoch; told.restored(); } };
-  const stop = (code: 'signed-out' | 'update-needed' | 'restored', message: string) => { if (code === 'restored') void poll(); else told.stopped(code, message); };
+  const stop = (code: 'signed-out' | 'update-needed' | 'restored', message: string) => {
+    if (code === 'restored') void poll();
+    else if (code === 'signed-out' && leaving) { save.forget(); told.left(); } else told.stopped(code, message);
+  };
   /** Everything that decides whether what is on screen is still right. */
   const mark = ({ now: _, ...c }: wire.Changes) => JSON.stringify([c.epoch, c.me, c.today, Object.entries(c.spaces).sort(), [...c.due].sort()]);
 
@@ -55,13 +62,14 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
     const before = Date.now(), r = await ask<wire.Changes>('GET', '/changes', { within: POLL });
     if (over) return;
     if (r.got === 'nothing') return setConnected(false);
-    if (r.got === 'refusal') { setConnected(true); if (r.code === 'signed-out' || r.code === 'update-needed') told.stopped(r.code, r.message); return; }
+    if (r.got === 'refusal') { setConnected(true); if (r.code === 'signed-out' || r.code === 'update-needed') stop(r.code, r.message); return; }
+    leaving = false;
     offset = r.value.now - Math.round((before + Date.now()) / 2);
     heard = r.value.now;
     const back = !connected;
     setConnected(true);
     epochNow(r.value.epoch);
-    if (mark(r.value) !== seen || back) told.data();
+    if ((mark(r.value) !== seen && Date.now() >= rest) || back) told.data();
     save.tick();
     // Also when nothing moved: a change that waits long enough gets another button.
     told.status();
@@ -97,7 +105,7 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
       for (const t of tasks) older.tasks.set(t.id, t);
       return { dates, tasks, before: r.value.before };
     }
-    if (r.got === 'refusal' && r.code === 'signed-out') told.stopped('signed-out', r.message);
+    if (r.got === 'refusal' && r.code === 'signed-out') stop('signed-out', r.message);
     else if (r.got === 'nothing') void poll();
     throw new DomainError('offline', r.got === 'refusal' ? r.message : 'Older dates could not be read. Try again in a moment.');
   };
@@ -128,8 +136,9 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
           return { state: 'ready', data: last };
         }
         if (r.got === 'refusal' && r.code !== 'signed-out' && r.code !== 'update-needed' && space) return this.load(null);
-        if (r.got === 'refusal' && (r.code === 'signed-out' || r.code === 'update-needed')) told.stopped(r.code, r.message);
+        if (r.got === 'refusal' && (r.code === 'signed-out' || r.code === 'update-needed')) stop(r.code, r.message);
         seen = '';
+        rest = Date.now() + EVERY;
         void poll();
         // What was loaded before stays on screen, with a line that says it may be old.
         if (last) return { state: 'ready', data: last };
@@ -137,18 +146,18 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
       },
     },
     tasks: {
-      async create(_me, space, draft, id = newId(), shown) {
+      async create(_me, space, draft, id = newId(), shown, sent) {
         const date = draft.recurrence ? firstDate(draft.recurrence) : draft.dueDate;
-        return (await save.save('add', { space, id, draft, shown: shown ?? shownFor(draft, date) })).task;
+        return (await save.save('add', { space, id, draft, shown: shown ?? shownFor(draft, date) }, undefined, sent)).task;
       },
-      async update(_me, id, draft, { scope = 'series', expect } = {}) {
+      async update(_me, id, draft, { scope = 'series', expect, sent } = {}) {
         const task = taskAt(id), dates = last!.space.occurrences.filter((o) => o.taskId === id), open = dates.find((o) => o.status === 'open');
         if (!task) throw new DomainError('not-found', 'That task no longer exists.');
         const seenOpen = expect && 'open' in expect ? expect.open ?? null : open ? { id: open.id, version: open.version } : null;
         const changed = scope === 'series' && !sameRule(task.recurrence, draft.recurrence), settled = dates.filter((o) => o.status !== 'open');
         const begins = () => (draft.recurrence ? openingDate(draft.recurrence, settled, settlingDay(draft, last!.user, clock.now()), last!.user.timezone) : draft.dueDate);
         const shown = expect?.shown ?? (changed ? shownFor(draft, begins()) : undefined);
-        return save.save('edit', { task: id, was: task.title, draft, scope, expect: { task: expect?.task ?? task.version, occurrence: seenOpen }, ...(shown ? { shown } : {}) }, expect?.epoch);
+        return save.save('edit', { task: id, was: task.title, draft, scope, expect: { task: expect?.task ?? task.version, occurrence: seenOpen }, ...(shown ? { shown } : {}) }, expect?.epoch, sent);
       },
       complete: async (_me, id, version) => save.save('finish', dateAt(id, version)),
       skip: async (_me, id, version) => save.save('skip', dateAt(id, version)),
@@ -199,6 +208,8 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
     // While connected the time would only make every answer look like news.
     status: (): Status => ({ connected, heard: connected ? 0 : heard, waiting: save.list() }),
     epoch: () => loaded,
+    /** Signing out got no answer. If it turns out that it worked, what was to be removed is removed then. */
+    leaving() { leaving = true; void poll(); },
     /** The browser says the network is gone, which is quicker than asking. */
     lost: () => setConnected(false),
     close() { over = true; clearTimeout(timer); save.stop(); },

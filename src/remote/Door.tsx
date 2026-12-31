@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { APP_NAME } from '../ui/components/Shell.tsx';
 import { Field } from '../ui/components/kit.tsx';
 import { Mark } from '../ui/components/Sprite.tsx';
@@ -34,7 +34,13 @@ interface Props { ask: Ask; link: 'join' | 'recover' | null; said?: string; /** 
 /** Everything before someone is signed in. */
 export function Door(props: Props) {
   // Only the app ever sees the part after `#`. The server gets it when the form is sent.
-  const [token] = useState(() => location.hash.slice(1));
+  const [token, setToken] = useState(() => location.hash.slice(1));
+  // Another link pasted here changes only that part, so the page does not load again.
+  useEffect(() => {
+    const turn = () => setToken(location.hash.slice(1));
+    addEventListener('hashchange', turn);
+    return () => removeEventListener('hashchange', turn);
+  }, []);
   return props.link === 'join' ? <Join {...props} token={token} /> : props.link === 'recover' ? <Recover {...props} token={token} /> : <SignIn {...props} />;
 }
 

@@ -24,9 +24,10 @@ export interface Waiting {
   /** The change this one makes again, in case the page closes between writing this and removing that. */
   replaces?: string;
 }
-export type Why = 'restored' | 'too-old' | 'refused' | 'unsure';
+/** `stopped` was not saved, and the server made sure that it never will be. With `unclear` it would not say. */
+export type Why = 'restored' | 'too-old' | 'refused' | 'stopped' | 'unclear';
 
-const PREFIX = 'questkeep.waiting.';
+const PREFIX = 'questkeep.waiting.', SETTLED = 'questkeep.settled.';
 
 /** One entry per change, so two tabs never write over each other's. */
 export function outbox(store: Storage) {
@@ -40,7 +41,19 @@ export function outbox(store: Storage) {
     const replaced = new Set(found.map((w) => w.replaces));
     return found.filter((w) => !replaced.has(w.key)).sort((a, b) => a.firstSent - b.firstSent);
   };
+  const settled = (who: Id): string[] => { try { return JSON.parse(store.getItem(SETTLED + who) ?? '[]') as string[]; } catch { return []; } };
   return {
+    /** Remember that a change was settled, so a form that sent it does not come back as if it had not. Only ids are kept, and only the latest. */
+    note(who: Id, key: string) { try { store.setItem(SETTLED + who, JSON.stringify([...settled(who), key].slice(-50))); } catch { /* Then the form comes back, and the person sees what is there. */ } },
+    /** Whether a change was written down here and is waiting or settled. Its text is then not the only copy. */
+    knows: (who: Id, key: string) => store.getItem(PREFIX + key) !== null || settled(who).includes(key),
+    /** Remove everything of one person's, also what is on its way. */
+    clear(who: Id) {
+      for (const name of Array.from({ length: store.length }, (_, i) => store.key(i)!).filter((n) => n.startsWith(PREFIX))) {
+        try { if ((JSON.parse(store.getItem(name)!) as Waiting).who === who) store.removeItem(name); } catch { /* Not ours to read. */ }
+      }
+      store.removeItem(SETTLED + who);
+    },
     of: (who: Id) => all().filter((w) => w.who === who),
     /** Throws when the browser will not store it. */
     put(w: Waiting) { store.setItem(PREFIX + w.key, JSON.stringify(w)); },

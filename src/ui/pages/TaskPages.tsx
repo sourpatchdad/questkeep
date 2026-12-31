@@ -186,6 +186,6 @@ export function CompletedPage() {
     if (byDay.at(-1)?.[0] === d) byDay.at(-1)![1].push(r); else byDay.push([d, [r]]);
   }
   let body: ReactNode = byDay.map(([d, rows]) => <Section key={d} title={['Today', 'Yesterday'].includes(relativeDay(d, today)) ? relativeDay(d, today) : formatLong(d)} tone="plain" count={rows.length}>{rows.map((r) => <TaskRow key={r.key} row={r} history showList />)}</Section>);
-  if (!all.length) body = more ? <p className="hint" role="status">Looking for older ones.</p> : <Empty title="Nothing finished yet.">Finished tasks collect here, and you can reopen them.</Empty>;
+  if (!all.length) body = more ? busy ? <p className="hint" role="status">Looking for older ones.</p> : <Empty title="Nothing finished lately." action={<button type="button" className="button" onClick={() => void load()}>Look for older ones</button>} /> : <Empty title="Nothing finished yet.">Finished tasks collect here, and you can reopen them.</Empty>;
   return <><PageHead title="Completed" />{body}{(all.length > limit || (more && all.length > 0)) && <button type="button" className="button wide" disabled={busy} onClick={() => { if (all.length < limit + 60) void load(); setLimit(limit + 60); }}>Show older</button>}</>;
 }

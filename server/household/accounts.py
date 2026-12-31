@@ -144,7 +144,9 @@ def sign_in(request: HttpRequest, username: str, password: str, device: str) -> 
 
 
 def sign_out(request: HttpRequest) -> None:
-    logout(request)
+    # A tab that still shows someone else must not sign out whoever is here now. That someone is signed out already.
+    if request.headers.get("Questkeep-Person", str(request.user.pk)) == str(request.user.pk):
+        logout(request)
 
 
 def devices(person: Person, here: SignIn) -> list[dict[str, Any]]:

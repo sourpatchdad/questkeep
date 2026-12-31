@@ -49,14 +49,15 @@ const WHY: Record<NonNullable<Listed['why']>, string> = {
   restored: 'The server was restored from a backup before this got an answer, so it was not sent again.',
   'too-old': 'This waited for more than a day, so it was not sent again.',
   refused: 'This was not saved.',
-  unsure: 'This was not saved, and it will not be unless you make it again.',
+  unclear: 'Questkeep could not find out whether this was saved.',
+  stopped: 'This was not saved, and it will not be unless you make it again.',
 };
 
 /** A change that is the person's to decide about: what it says, what is there now, and two ways on. */
 function Choose({ w }: { w: Listed }) {
-  const saver = useSaver(), { link, attempt, toast } = useApp();
+  const saver = useSaver(), { link, attempt, toast, space } = useApp();
   const [look, setLook] = useState<Look<unknown, unknown> | null>(null);
-  const [problem, setProblem] = useState(false);
+  const [problem, setProblem] = useState(false), [moved, setMoved] = useState(false);
   const connected = link!.connected;
   // Looking may find that the change is there after all, and then it leaves the list by itself.
   useEffect(() => {
@@ -64,19 +65,24 @@ function Choose({ w }: { w: Listed }) {
     let gone = false;
     saver.compare(w.key).then((l) => { if (!gone) { setLook(l); setProblem(false); } }, (e: unknown) => { if (!(e instanceof DomainError)) console.error(e); if (!gone) setProblem(true); });
     return () => { gone = true; };
-  }, [saver, w.key, w.said, connected]);
-  const again = () => void attempt(async () => { await saver.again(w.key); toast('Saved.'); });
+  }, [saver, w.key, w.said, connected, space]);
+  const again = () => void attempt(async () => {
+    // Something else may be there since this was drawn, and nobody saves over what they have not seen.
+    const other = await saver.again(w.key, look!);
+    if (other === 'saved') toast('Saved.'); else if (other) { setLook(other); setMoved(true); }
+  });
   return (
     <div className="notice">
       <h2>{w.words}</h2>
-      <p>{WHY[w.why ?? 'unsure']}{w.said && ` ${w.said}`}</p>
-      {look && !look.rows?.length && <p>{look.now}</p>}
+      <p>{WHY[w.why ?? 'unclear']}{w.said && ` ${w.said}`}</p>
+      {look && (!look.rows?.length || !look.again) && <p>{look.now}</p>}
       {!!look?.rows?.length && (
         <table>
           <thead><tr><th scope="col"><span className="sr">Detail</span></th><th scope="col">Your change</th><th scope="col">There now</th></tr></thead>
           <tbody>{look.rows.map((r) => <tr key={r.name}><th scope="row">{r.name}</th><td>{r.yours}</td><td>{r.now}</td></tr>)}</tbody>
         </table>
       )}
+      {moved && <p role="alert">What is there now changed in the meantime. Look at it before you make this change again.</p>}
       {problem && <p role="alert">What is there now could not be read. This tries again when the connection is back.</p>}
       <div className="actions">
         {look?.again !== null && <button type="button" className="button small primary" disabled={!look || w.busy || !connected} onClick={again}>Make this change again</button>}

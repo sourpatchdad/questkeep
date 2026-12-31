@@ -17,6 +17,8 @@ function watch<T>(p: Promise<T>) {
   return w;
 }
 const open = async (...a: Parameters<typeof openTab> extends [FakeServer, ...infer R] ? R : never) => { const t = await openTab(server, ...a); await pass(0); return t; };
+/** Look at what is there now, and then make the change again over it, the way the page has a person do it. */
+const remake = async (t: Awaited<ReturnType<typeof openTab>>, key: string) => t.conn.saver.again(key, (await t.conn.saver.compare(key))!);
 const ADD = /POST .*\/tasks$/, FINISH = /finish/, STOP = /stop/;
 
 describe('a save that gets its answer', () => {
@@ -24,7 +26,7 @@ describe('a save that gets its answer', () => {
     const t = await open();
     const w = watch(t.s.tasks.create(t.me, 'home', draft('Water plants')));
     await pass(0);
-    expect([w.state, server.titles, t.list(), t.at.kept.size]).toEqual(['saved', ['Water plants'], [], 0]);
+    expect([w.state, server.titles, t.list(), t.at.left]).toEqual(['saved', ['Water plants'], [], 0]);
     expect(t.heard.data).toBeGreaterThan(0);
   });
 
@@ -34,18 +36,18 @@ describe('a save that gets its answer', () => {
     const w = watch(t.s.tasks.create(t.me, 'home', draft('Water plants')));
     await pass(0);
     expect([w.state, w.error?.code, w.error?.message, w.error?.details]).toEqual(['failed', 'stale', 'Look again.', { shown: { date: '2027-01-06', here: null } }]);
-    expect([server.titles, t.at.kept.size]).toEqual([[], 0]);
+    expect([server.titles, t.at.left]).toEqual([[], 0]);
   });
 
   it('is written down before it is sent', async () => {
     const t = await open();
     let kept = -1;
     const real = server.ask;
-    server.ask = (m, p, h) => { if (ADD.test(`${m} ${p}`)) kept = t.at.kept.size; return real(m, p, h); };
+    server.ask = (m, p, h) => { if (ADD.test(`${m} ${p}`)) kept = t.at.left; return real(m, p, h); };
     // The connection was made with the first `ask`, so open one that uses this.
     const u = await open(t.at);
     await u.s.tasks.create(u.me, 'home', draft('Water plants'));
-    expect([kept, server.titles, t.at.kept.size]).toEqual([1, ['Water plants'], 0]);
+    expect([kept, server.titles, t.at.left]).toEqual([1, ['Water plants'], 0]);
   });
 
   it('is not sent when the browser cannot write it down', async () => {
@@ -104,10 +106,10 @@ describe('a save that gets no answer', () => {
     void t.s.tasks.create(t.me, 'home', draft('Water plants'));
     await pass(0);
     t.crash();
-    expect(t.at.kept.size).toBe(1);
+    expect(t.at.left).toBe(1);
     const back = await open(t.at);
     await pass(0);
-    expect([server.titles, back.list(), t.at.kept.size, server.acted.length]).toEqual([['Water plants'], [], 0, 1]);
+    expect([server.titles, back.list(), t.at.left, server.acted.length]).toEqual([['Water plants'], [], 0, 1]);
   });
 
   it('is sent after a reload when it never arrived', async () => {
@@ -146,9 +148,9 @@ describe('a repeat that is refused', () => {
     expect(server.titles).toEqual(['Run']);
     const look = await t.conn.saver.compare(t.list()[0]!.key);
     expect(look?.rows).toEqual([{ name: 'Name', yours: 'Run far', now: 'Run' }]);
-    await t.conn.saver.again(t.list()[0]!.key);
+    await remake(t, t.list()[0]!.key);
     await pass(0);
-    expect([w.state, server.titles, t.list(), t.at.kept.size]).toEqual(['saved', ['Run far'], [], 0]);
+    expect([w.state, server.titles, t.list(), t.at.left]).toEqual(['saved', ['Run far'], [], 0]);
   });
 
   it('cannot be saved by a late copy once the person made it again', async () => {
@@ -160,7 +162,7 @@ describe('a repeat that is refused', () => {
     server.refuseNext = { code: 'forbidden', message: 'Not now.' };
     await pass(6_000);
     expect(t.list()).toMatchObject([{ step: 'choose', why: 'refused', said: 'Not now.' }]);
-    await t.conn.saver.again(t.list()[0]!.key);
+    await remake(t, t.list()[0]!.key);
     server.arrive();
     await pass(0);
     expect(server.titles).toEqual(['Run', 'Run']);
@@ -220,9 +222,9 @@ describe('comparing after a minute', () => {
     const { t, w, key } = await stuck('late');
     const look = await t.conn.saver.compare(key);
     expect(look?.now).toBe('You have one task called “Run”.');
-    expect(t.list()).toMatchObject([{ step: 'choose', why: 'unsure' }]);
+    expect(t.list()).toMatchObject([{ step: 'choose', why: 'stopped' }]);
     server.faults = [];
-    await t.conn.saver.again(key);
+    await remake(t, key);
     server.arrive();
     await pass(6_000);
     expect([w.state, server.titles, server.acted.length]).toEqual(['saved', ['Run', 'Run'], 1]);
@@ -234,7 +236,7 @@ describe('comparing after a minute', () => {
     t.conn.saver.drop(key);
     server.arrive();
     await pass(6_000);
-    expect([w.state, w.error?.code, server.titles, t.at.kept.size]).toEqual(['failed', 'dropped', ['Run'], 0]);
+    expect([w.state, w.error?.code, server.titles, t.at.left]).toEqual(['failed', 'dropped', ['Run'], 0]);
   });
 
   it('settles it when the server did save it', async () => {
@@ -267,8 +269,8 @@ describe('after 24 hours', () => {
     expect([server.titles, server.arrived]).toEqual([[], []]);
     expect(back.list()).toMatchObject([{ step: 'choose', why: 'too-old' }]);
     const key = back.list()[0]!.key;
-    await back.conn.saver.again(key);
-    expect([server.titles, back.list(), t.at.kept.size]).toEqual([['Water plants'], [], 0]);
+    await remake(back, key);
+    expect([server.titles, back.list(), t.at.left]).toEqual([['Water plants'], [], 0]);
     expect(server.arrived[0], 'it is a new request').not.toBe(key);
   });
 
@@ -300,7 +302,7 @@ describe('after a restore', () => {
     expect(t.list()).toMatchObject([{ step: 'choose', why: 'restored' }]);
     expect(t.heard.restored).toBe(1);
     await t.s.session.load(null);
-    await t.conn.saver.again(t.list()[0]!.key);
+    await remake(t, t.list()[0]!.key);
     await pass(0);
     expect([w.state, server.titles]).toEqual(['saved', ['Water plants']]);
   });
@@ -335,22 +337,22 @@ describe('making a change again', () => {
   it('keeps the words when it is refused, and takes the dates the server gave', async () => {
     const { back, key } = await waitingForChoice();
     server.refuseNext = { code: 'stale', message: 'The dates came out differently.', details: { shown: { date: '2027-01-09', here: null } } };
-    await expect(back.conn.saver.again(key)).rejects.toMatchObject({ code: 'stale' });
+    await expect(remake(back, key)).rejects.toMatchObject({ code: 'stale' });
     expect(back.list()).toMatchObject([{ step: 'choose', why: 'refused', said: 'The dates came out differently.' }]);
     expect(back.list()[0]!.words).toContain('Two cups');
     expect(back.list()[0]!.words).toContain('Jan 9');
-    expect(back.at.kept.size).toBe(1);
+    expect(back.at.left).toBe(1);
   });
 
   it('is unknown again when it gets no answer', async () => {
     const { back, key } = await waitingForChoice();
     server.fail(ADD, 'after');
     server.fail(/changes/, 'before');
-    const again = watch(back.conn.saver.again(key));
+    const again = watch(remake(back, key));
     await pass(0);
     expect([again.state, back.list()[0]?.step, back.list().length]).toEqual(['waiting', 'asking', 1]);
     await pass(6_000);
-    expect([again.state, server.titles, back.at.kept.size]).toEqual(['saved', ['Water plants'], 0]);
+    expect([again.state, server.titles, back.at.left]).toEqual(['saved', ['Water plants'], 0]);
   });
 
   it('never brings back the one it replaced when the page closes in between', async () => {
@@ -358,17 +360,19 @@ describe('making a change again', () => {
     const drop = vi.spyOn(back.at.box, 'drop').mockImplementationOnce(() => undefined);
     server.fail(ADD, 'after');
     server.fail(/changes/, 'before');
-    void back.conn.saver.again(key).catch(() => undefined);
+    void remake(back, key).catch(() => undefined);
     await pass(0);
     back.crash();
     drop.mockRestore();
     const last = await open(back.at);
-    expect([server.titles, last.list(), back.at.kept.size]).toEqual([['Water plants'], [], 0]);
+    expect([server.titles, last.list(), back.at.left]).toEqual([['Water plants'], [], 0]);
   });
 
   it('pressed twice makes it once', async () => {
     const { back, key } = await waitingForChoice();
-    await Promise.all([back.conn.saver.again(key), back.conn.saver.again(key)]);
+    const seen = (await back.conn.saver.compare(key))!;
+    const said = await Promise.all([back.conn.saver.again(key, seen), back.conn.saver.again(key, seen)]);
+    expect(said, 'and only one press says so').toEqual(['saved', null]);
     expect([server.titles, server.acted.length]).toEqual([['Water plants'], 1]);
   });
 });
@@ -446,7 +450,7 @@ describe('someone else', () => {
     server.person = 'sam';
     const sam = await open(t.at);
     await pass(30_000);
-    expect([sam.list(), server.titles, t.at.kept.size]).toEqual([[], [], 1]);
+    expect([sam.list(), server.titles, t.at.left]).toEqual([[], [], 1]);
     sam.crash();
     server.person = 'robin';
     await open(t.at);
@@ -469,9 +473,13 @@ describe('someone else', () => {
 describe('the connection', () => {
   it('shows as lost within ten seconds when the server hangs instead of refusing', async () => {
     const t = await open();
+    await pass(20_000);
+    const last = Date.now();
     server.slow = 60_000;
     await pass(9_500);
     expect(t.conn.status().connected).toBe(false);
+    // What is on screen is from the last answer, not from when the page opened.
+    expect(last - t.conn.status().heard).toBeLessThan(5_100);
   });
 
   it('shows as lost within ten seconds and refuses to pretend', async () => {
@@ -481,7 +489,7 @@ describe('the connection', () => {
     expect(t.conn.status().connected).toBe(false);
     const w = watch(t.s.tasks.create(t.me, 'home', draft('Water plants')));
     await pass(0);
-    expect([w.error?.code, w.error?.message, t.at.kept.size]).toEqual(['offline', NOT_CONNECTED, 0]);
+    expect([w.error?.code, w.error?.message, t.at.left]).toEqual(['offline', NOT_CONNECTED, 0]);
     server.up = true;
     await pass(6_000);
     expect(t.conn.status().connected).toBe(true);
@@ -513,4 +521,214 @@ describe('the connection', () => {
     const real = Date.now();
     expect(Math.abs(t.s.clock.now() - real)).toBeLessThan(5);
   });
+});
+
+describe('words that are written down nowhere else', () => {
+  async function queued() {
+    const t = await open();
+    server.add('a', draft('Run'));
+    await t.s.session.load(null);
+    server.slow = 9_000;
+    const written: string[] = [];
+    void t.s.tasks.reschedule(t.me, 'a-1', '2027-01-06').catch(() => undefined);
+    await pass(500);
+    const w = watch(t.s.tasks.update(t.me, 'a', draft('Run', { notes: 'Typed for ten minutes' }), { sent: (key) => written.push(key) }));
+    await pass(500);
+    return { t, w, written };
+  }
+  const notes = () => server.tasks.get('a')!.task.notes;
+
+  it('are not called written down while the change stands in line', async () => {
+    const { t, w, written } = await queued();
+    expect([written, t.at.left, w.state]).toEqual([[], 1, 'waiting']);
+    await pass(10_000);
+    expect([written.length, w.state, notes(), t.conn.saver.knows(written[0]!)]).toEqual([1, 'saved', 'Typed for ten minutes', true]);
+  });
+
+  it('are kept when the session ends while the change stands in line', async () => {
+    const { t, written } = await queued();
+    t.conn.close();
+    // At once, because the page may be next to go.
+    await pass(100);
+    expect(written).toHaveLength(1);
+    await pass(10_000);
+    server.slow = 0;
+    const back = await open(t.at);
+    expect(back.conn.saver.knows(written[0]!)).toBe(true);
+    await pass(6_000);
+    // Saved, or shown to the person because the move changed the task first. Never gone.
+    expect(notes() === 'Typed for ten minutes' || back.list().some((l) => l.step === 'choose')).toBe(true);
+  });
+
+  it('stay with the form when the first copy is refused', async () => {
+    const t = await open();
+    server.refuseNext = { code: 'stale', message: 'Look again.' };
+    let key = '';
+    const w = watch(t.s.tasks.create(t.me, 'home', draft('Water plants'), 'x', undefined, (k) => { key = k; }));
+    await pass(0);
+    expect([w.state, key !== '', t.conn.saver.knows(key)]).toEqual(['failed', true, false]);
+  });
+});
+
+describe('something new since the person looked', () => {
+  it('is shown to them before anything is saved over it', async () => {
+    const t = await open();
+    server.add('a', draft('Run'));
+    await t.s.session.load(null);
+    server.fail(/PATCH/, 'before');
+    void t.s.tasks.update(t.me, 'a', draft('Run far')).catch(() => undefined);
+    const task = server.tasks.get('a')!.task;
+    task.version = 7;
+    await pass(6_000);
+    const key = t.list()[0]!.key, seen = (await t.conn.saver.compare(key))!;
+    Object.assign(task, { notes: 'An hour of typing on the phone', version: 8 });
+    const sent = server.arrived.length, now = await t.conn.saver.again(key, seen);
+    expect([task.title, task.notes, server.arrived.length - sent, t.list().length]).toEqual(['Run', 'An hour of typing on the phone', 0, 1]);
+    expect(now).toMatchObject({ rows: [{ name: 'Name' }, { name: 'Notes', now: 'An hour of typing on the phone' }] });
+    expect(await t.conn.saver.again(key, now as typeof seen), 'once they have seen it').toBe('saved');
+    expect(task.title).toBe('Run far');
+  });
+});
+
+describe('what the app says about a change it cannot settle', () => {
+  it('lets go of one the rules refuse', async () => {
+    const t = await open();
+    server.add('a', draft('Run'));
+    await t.s.session.load(null);
+    server.fail(/PATCH/, 'error');
+    const w = watch(t.s.tasks.update(t.me, 'a', draft('Run', { notes: 'Bring water', tags: Array.from({ length: 13 }, (_, i) => `t${i}`) })));
+    await pass(6_000);
+    expect(t.list()).toMatchObject([{ step: 'choose', why: 'refused' }]);
+    const key = t.list()[0]!.key;
+    expect(await t.conn.saver.compare(key)).toMatchObject({ now: 'Keep a task to 12 tags.', again: null, rows: [{ name: 'Name' }, { name: 'Notes', yours: 'Bring water' }] });
+    t.conn.saver.drop(key);
+    await pass(0);
+    expect([w.state, w.error?.code, t.at.kept.has(`questkeep.waiting.${key}`)]).toEqual(['failed', 'dropped', false]);
+    expect((await t.s.tasks.complete(t.me, 'a-1')).changed).toBe(true);
+  });
+
+  it('hands it over even when what is there now makes no sense to it', async () => {
+    const t = await open(), log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    server.add('a', draft('Run'));
+    await t.s.session.load(null);
+    server.fail(FINISH, 'before');
+    void t.s.tasks.complete(t.me, 'a-1').catch(() => undefined);
+    Object.assign(server.tasks.get('a')!, { dates: [null, server.tasks.get('a')!.dates[0]] });
+    server.refuseNext = { code: 'stale', message: 'Changed.' };
+    await pass(6_000);
+    expect(t.list()).toMatchObject([{ step: 'choose', why: 'refused', said: 'Changed.' }]);
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it('does not call something unsaved that the server can no longer tell', async () => {
+    const t = await open();
+    server.add('a', draft('Run'));
+    await t.s.session.load(null);
+    server.fail(/PATCH/, 'after');
+    server.fail(/changes/, 'before');
+    void t.s.tasks.update(t.me, 'a', draft('Run far')).catch(() => undefined);
+    await pass(0);
+    t.crash();
+    await pass(25 * HOUR);
+    Object.assign(server.tasks.get('a')!.task, { title: 'Run farther', version: 3 });
+    // Pressed before the app got to it by itself.
+    server.fail(/changes/, 'before');
+    const back = await openTab(server, t.at);
+    await back.conn.saver.compare(back.list()[0]!.key);
+    expect(back.list()).toMatchObject([{ step: 'choose', why: 'too-old' }]);
+  });
+});
+
+describe('signing out', () => {
+  it('counts what is on its way, and leaves nothing on the device', async () => {
+    const t = await open();
+    server.slow = 9_000;
+    void t.s.tasks.create(t.me, 'home', draft('Buy a present for Sam')).catch(() => undefined);
+    await pass(500);
+    expect([t.list().length, t.conn.saver.all().map((w) => w.words)]).toEqual([0, ['Add “Buy a present for Sam”']]);
+    t.conn.saver.forget();
+    t.conn.close();
+    expect(t.at.kept.size).toBe(0);
+    await pass(30_000);
+    expect(t.at.kept.size).toBe(0);
+  });
+
+  it('writes nothing down for a change that stood in line', async () => {
+    const t = await open();
+    server.add('a', draft('Run'));
+    await t.s.session.load(null);
+    server.slow = 9_000;
+    void t.s.tasks.reschedule(t.me, 'a-1', '2027-01-06').catch(() => undefined);
+    await pass(100);
+    const w = watch(t.s.tasks.update(t.me, 'a', draft('Run', { notes: 'Private' })));
+    t.conn.saver.forget();
+    await pass(30_000);
+    expect([w.state, w.error?.code, t.at.kept.size]).toEqual(['failed', 'dropped', 0]);
+  });
+
+  it('leaves what someone else on this browser has waiting', async () => {
+    const t = await open();
+    t.at.box.put({ key: 'theirs', who: 'sam', epoch: 'epoch-1', firstSent: START, kind: 'me', args: { patch: { name: 'Sam' } }, step: 'asking' });
+    t.conn.saver.forget();
+    expect([...t.at.kept.keys()]).toEqual(['questkeep.waiting.theirs']);
+  });
+
+  it('that did not work is over, and a session that expires later keeps what waits', async () => {
+    const t = await open();
+    t.conn.leaving();
+    await pass(6_000);
+    server.fail(ADD, 'before');
+    server.fail(/changes/, 'before');
+    void t.s.tasks.create(t.me, 'home', draft('Water plants')).catch(() => undefined);
+    await pass(0);
+    server.signedOut = true;
+    await pass(6_000);
+    expect([t.heard.left, t.heard.stopped.includes('signed-out'), t.at.left]).toEqual([0, true, 1]);
+  });
+
+  it('finishes when it turns out to have worked, and only then', async () => {
+    const t = await open();
+    server.fail(ADD, 'before');
+    void t.s.tasks.create(t.me, 'home', draft('Water plants')).catch(() => undefined);
+    await pass(0);
+    t.conn.leaving();
+    await pass(6_000);
+    expect([t.heard.left, server.titles], 'still signed in').toEqual([0, ['Water plants']]);
+    server.fail(ADD, 'before');
+    void t.s.tasks.create(t.me, 'home', draft('Feed cat')).catch(() => undefined);
+    await pass(0);
+    server.signedOut = true;
+    t.conn.leaving();
+    await pass(6_000);
+    expect([t.heard.left > 0, t.heard.stopped, t.at.kept.size]).toEqual([true, [], 0]);
+  });
+});
+
+it('a page that cannot be read is asked for every few seconds, not without a pause', async () => {
+  let load = () => {};
+  const t = await openTab(server, browser(), { data: () => load() });
+  await pass(0);
+  server.slow = 60;
+  server.fail(/GET \/state/, ...Array<'error'>(1000).fill('error'));
+  let asked = 0;
+  load = () => { asked++; void t.s.session.load(null); };
+  server.rev++;
+  await pass(20_000);
+  expect(asked).toBeGreaterThan(1);
+  expect(asked).toBeLessThan(7);
+});
+
+it('a save another tab took over still ends, and lets the page go', async () => {
+  const at = browser(), one = await openTab(server, at), two = await openTab(server, at);
+  await pass(0);
+  const put = at.box.put;
+  // The other tab's beat comes between writing it down and sending it.
+  at.box.put = (w) => { put(w); at.box.put = put; two.conn.saver.tick(); };
+  const w = watch(one.s.tasks.create(one.me, 'home', draft('Water plants')));
+  await pass(0);
+  expect(w.state).toBe('waiting');
+  one.conn.saver.heard();
+  await pass(6_000);
+  expect([w.state, w.error?.code, server.titles, at.kept.has('questkeep.waiting.key-1')]).toEqual(['failed', 'dropped', ['Water plants'], false]);
 });

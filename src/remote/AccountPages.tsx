@@ -67,26 +67,33 @@ export function SettingsPage() {
 }
 
 function SignOut() {
-  const { server, status, typed, left } = useServer();
-  const { attempt } = useApp();
-  const ask = useAsk();
-  const [sure, setSure] = useState(false);
-  const loose = status.waiting.length;
+  const { server, typed, left } = useServer();
+  const { attempt, me } = useApp();
+  /** What would be lost, once someone presses the button. */
+  const [sure, setSure] = useState<{ key: string; words: string }[] | null>(null);
+  const loose = sure?.length ?? 0;
   const out = () => void attempt(async () => {
-    await ask('DELETE', '/session', undefined, 'The server did not answer, so you are still signed in. Try again.');
-    for (const w of server.saver.list()) server.saver.drop(w.key);
+    const r = await server.ask('DELETE', '/session');
+    if (r.got === 'refusal' && r.code !== 'signed-out') throw new DomainError(r.code, r.message);
+    if (r.got === 'nothing') {
+      // It may have worked all the same, so ask.
+      const now = await server.ask<wire.SessionAnswer>('GET', '/session');
+      if (now.got !== 'answer') { server.leaving(); throw new DomainError('offline', 'The server did not answer, so you may or may not be signed out. Try again in a moment.'); }
+      if (now.value.me?.id === me) throw new DomainError('offline', 'That did not work, and you are still signed in. Try again.');
+    }
+    server.saver.forget();
     typed.clear();
     left();
   });
   return (
     <>
-      <button type="button" className="button" onClick={() => (loose || typed.any() ? setSure(true) : out())}>Sign out</button>
+      <button type="button" className="button" onClick={() => { const all = server.saver.all(); if (all.length || typed.any()) setSure(all); else out(); }}>Sign out</button>
       {sure && (
-        <Dialog title="Sign out?" onClose={() => setSure(false)}>
+        <Dialog title="Sign out?" onClose={() => setSure(null)}>
           <div className="stack">
             <p>{loose ? `${loose === 1 ? 'One change is' : `${loose} changes are`} not settled yet. Signing out removes ${loose === 1 ? 'it' : 'them'} from this device, so ${loose === 1 ? 'it' : 'they'} may never be saved.` : 'Some of what you typed here is not saved. Signing out removes it from this device.'}</p>
-            {loose > 0 && <ul>{status.waiting.map((w) => <li key={w.key}>{w.words}</li>)}</ul>}
-            <div className="actions"><button type="button" className="button" onClick={() => setSure(false)}>Stay signed in</button><button type="button" className="button danger" onClick={() => { setSure(false); out(); }}>Sign out and remove</button></div>
+            {loose > 0 && <ul>{sure.map((w) => <li key={w.key}>{w.words}</li>)}</ul>}
+            <div className="actions"><button type="button" className="button" onClick={() => setSure(null)}>Stay signed in</button><button type="button" className="button danger" onClick={() => { setSure(null); out(); }}>Sign out and remove</button></div>
           </div>
         </Dialog>
       )}

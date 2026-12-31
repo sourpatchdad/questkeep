@@ -1,0 +1,228 @@
+import { expect, test, type Page } from '@playwright/test';
+import { add, finish, go, NOW, own, quick, task, tellTime, toast } from '../helpers.ts';
+import { beat, checking, connection, inTime, settled } from './kit.ts';
+
+/* Nothing someone typed may be the only copy and then go without a word. */
+
+const WORDS = 'three-made-up-words';
+/** Someone with a password, and a way to sign them in again. */
+async function known(page: Page) {
+  const me = await (await page.request.post('/test/start', { data: { password: WORDS } })).json() as { username: string };
+  await page.clock.install({ time: new Date(NOW) });
+  await tellTime(page);
+  await page.goto('/');
+  return async () => {
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await page.getByLabel('Username').fill(me.username);
+    await page.getByLabel('Password', { exact: true }).fill(WORDS);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+  };
+}
+const expire = (page: Page) => page.context().clearCookies({ name: 'questkeep' });
+const notes = async (page: Page) => ((await (await page.request.get('/api/state')).json()) as { space: { tasks: { notes: string }[] } }).space.tasks.map((t) => t.notes);
+const waiting = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('questkeep.waiting.')).length);
+const move = async (page: Page, title: string) => {
+  await page.getByRole('button', { name: `Actions for ${title}` }).click();
+  await page.getByRole('menuitem', { name: /next Monday/i }).click();
+};
+const write = async (page: Page, title: string, text: string) => {
+  await page.getByRole('button', { name: new RegExp(`^${title}`) }).click();
+  await page.getByLabel('Notes').fill(text);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+};
+/** A gate that writes to `path` stand at until it opens. */
+async function gate(page: Page, path: string) {
+  let open = () => {};
+  const opened = new Promise<void>((r) => { open = r; });
+  await page.route(path, async (route) => { if (route.request().method() !== 'GET') await opened; return route.fallback().catch(() => {}); });
+  return open;
+}
+
+test('an edit that stands in line behind another change is kept when the session ends', async ({ page }) => {
+  const signIn = await known(page);
+  await add(page, 'Paint the fence');
+  const open = await gate(page, '**/api/dates/*/due');
+  await move(page, 'Paint the fence');
+  await write(page, 'Paint the fence', 'Ten minutes of typing');
+  await expire(page);
+  open();
+  await signIn();
+  await expect(quick(page)).toBeVisible();
+  // The move may have come first, and then the person decides about the edit with its words in front of them.
+  await expect(async () => {
+    await beat(page);
+    if ((await notes(page))[0] === 'Ten minutes of typing') return;
+    await expect(page.getByRole('region', { name: 'Changes to look at' })).toContainText('Ten minutes of typing', { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+});
+
+test('an edit that stands in line comes back as typed when the page reloads', async ({ page }) => {
+  await known(page);
+  await add(page, 'Paint the fence');
+  const open = await gate(page, '**/api/dates/*/due');
+  await move(page, 'Paint the fence');
+  await write(page, 'Paint the fence', 'Ten minutes of typing');
+  await expect(page.getByRole('dialog').getByText('Saving', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  page.on('dialog', (d) => void d.accept());
+  await page.reload();
+  open();
+  await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
+  await expect(page.getByRole('dialog')).toContainText('This was not saved yet.');
+});
+
+test('a form does not say it is safe to close because of another change to the same task', async ({ page }) => {
+  await own(page);
+  await add(page, 'Paint the fence');
+  const line = await connection(page);
+  line.writes('proxy');
+  await move(page, 'Paint the fence');
+  await expect(checking(page)).toBeVisible();
+  await write(page, 'Paint the fence', 'Ten minutes of typing');
+  await expect(page.getByRole('dialog').getByText('Saving', { exact: true })).toBeVisible();
+  await expect(page.getByText('You can close this.')).toHaveCount(0);
+  await page.clock.fastForward(4_000);
+  // The first change is still unknown, so this one was not sent, and the form says so and keeps the words.
+  await expect(page.getByRole('dialog')).toContainText('Settle that one first');
+  await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
+  line.writes('open');
+  await beat(page);
+  await expect(async () => { await beat(page); expect(await waiting(page)).toBe(0); }).toPass({ timeout: 8_000 });
+  await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
+});
+
+test('a form that was saved after all does not come back as not saved', async ({ page }) => {
+  const signIn = await known(page);
+  await add(page, 'Paint the fence');
+  await expire(page);
+  await write(page, 'Paint the fence', 'Two coats');
+  // Reading everything takes longer than saving one thing.
+  await page.route('**/api/state*', async (route) => { const r = await route.fetch(); await new Promise((d) => setTimeout(d, 800)); return route.fulfill({ response: r }); });
+  await signIn();
+  await settled(page);
+  await expect(finish(page, 'Paint the fence')).toBeVisible();
+  await expect.poll(() => notes(page)).toEqual(['Two coats']);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('making a change again never covers something the person was not shown', async ({ page }) => {
+  await own(page);
+  await add(page, 'Paint the fence');
+  const line = await connection(page);
+  line.writes('lost');
+  await page.getByRole('button', { name: /^Paint the fence/ }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Paint the front fence');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(checking(page)).toBeVisible();
+  const mine = line.sent[0]!, body = mine.postDataJSON() as { draft: object; expect: object };
+  /** The same task, saved from another device. */
+  const other = async (draft: object) => {
+    const id = mine.url().split('/').at(-1)!, w = await (await page.request.get(`/api/tasks/${id}`)).json() as { task: { version: number }; dates: { id: string; version: number }[] };
+    const r = await page.request.fetch(mine.url(), {
+      method: 'PATCH', headers: { ...mine.headers(), 'idempotency-key': crypto.randomUUID() },
+      data: { ...body, draft: { ...body.draft, ...draft }, expect: { task: w.task.version, occurrence: { id: w.dates[0]!.id, version: w.dates[0]!.version } } },
+    });
+    expect(r.ok(), await r.text()).toBe(true);
+  };
+  await other({ title: 'Paint the back fence' });
+  line.writes('open');
+  await beat(page);
+  await expect(page.getByRole('row', { name: /^Name/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^Notes/ })).toHaveCount(0);
+  await other({ title: 'Paint the back fence', notes: 'Long notes from the phone' });
+  // Before the page has heard of it.
+  await page.getByRole('button', { name: 'Make this change again' }).click();
+  await expect(page.getByRole('row', { name: /^Notes/ })).toContainText('Long notes from the phone');
+  expect(await notes(page)).toEqual(['Long notes from the phone']);
+  // And news that comes in by itself is shown too.
+  await other({ title: 'Paint the back fence', notes: 'Even longer notes' });
+  await beat(page);
+  await expect(page.getByRole('row', { name: /^Notes/ })).toContainText('Even longer notes');
+  await page.getByRole('button', { name: 'Make this change again' }).click();
+  await settled(page);
+  await expect(finish(page, 'Paint the front fence')).toBeVisible();
+});
+
+test('an edit the rules refuse can be let go when its first answer was lost', async ({ page }) => {
+  await own(page);
+  await add(page, 'Paint the fence');
+  const line = await connection(page);
+  line.writes('proxy');
+  await page.getByRole('button', { name: /^Paint the fence/ }).click();
+  await page.getByLabel('Tags').fill('a b c d e f g h i j k l m');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(checking(page)).toBeVisible();
+  line.writes('open');
+  await inTime(page, page.getByRole('button', { name: 'Drop it' }));
+  await expect(page.getByRole('region', { name: 'Changes to look at' })).toContainText('Keep a task to 12 tags.');
+  await expect(page.getByRole('button', { name: 'Make this change again' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Drop it' }).click();
+  await settled(page);
+  expect(await waiting(page)).toBe(0);
+});
+
+test('signing out while a save is on its way asks first and leaves nothing behind', async ({ page }) => {
+  await own(page);
+  const open = await gate(page, '**/api/spaces/*/tasks');
+  await quick(page).fill('Buy a present for Sam');
+  await quick(page).press('Enter');
+  await go(page, 'settings');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Buy a present for Sam');
+  await page.getByRole('button', { name: 'Sign out and remove' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  open();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('present');
+});
+
+test('signing out finishes when only its answer was lost, and says so when nobody knows', async ({ page }) => {
+  await own(page);
+  await go(page, 'settings');
+  let reads = false;
+  await page.route('**/api/**', async (route) => {
+    if (route.request().method() !== 'DELETE') return reads ? route.fallback() : route.abort();
+    await route.fetch();
+    return route.abort();
+  });
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await toast(page, 'you may or may not be signed out');
+  reads = true;
+  await expect(async () => { await beat(page); await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 500 }); }).toPass({ timeout: 8_000 });
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+});
+
+test('a second link pasted into the same tab is the one that is used', async ({ page }) => {
+  await page.goto('/join#old-one');
+  await page.getByLabel('Your name').fill('Sam');
+  await page.getByLabel('Username').fill(`s${Date.now()}`);
+  await page.getByLabel(/^Password/).fill(WORDS);
+  await page.goto('/join#new-one');
+  const sent = page.waitForRequest('**/api/join');
+  await page.getByRole('button', { name: 'Create my account' }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ token: 'new-one' });
+});
+
+test('older dates that could not be read can be asked for again', async ({ page }) => {
+  await page.request.post('/test/start');
+  await tellTime(page);
+  const then = await page.context().newPage();
+  await then.clock.install({ time: new Date('2026-09-01T10:00:00-05:00') });
+  await then.goto('/');
+  await add(then, 'Paint the fence');
+  await finish(then, 'Paint the fence').click();
+  await toast(then, 'Finished');
+  await then.close();
+  let fail = true, asked = 0;
+  await page.route('**/api/spaces/*/history*', (route) => { asked++; return fail ? route.abort() : route.fallback(); });
+  await page.clock.install({ time: new Date(NOW) });
+  await page.goto('/#/completed');
+  const look = page.getByRole('button', { name: 'Look for older ones' });
+  await expect(look).toBeVisible();
+  await expect(page.getByText('Looking for older ones.')).toHaveCount(0);
+  await page.waitForTimeout(1_500);
+  expect(asked, 'it does not keep asking by itself').toBeLessThan(4);
+  fail = false;
+  await look.click();
+  await expect(task(page, 'Paint the fence')).toBeVisible();
+});

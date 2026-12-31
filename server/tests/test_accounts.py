@@ -528,6 +528,11 @@ def test_a_tab_that_shows_someone_else_is_signed_out() -> None:
     assert Person.objects.get(pk=sam.pk).name == "Sam"
     assert send(browser, "PATCH", "/me", {"name": "S"}, **headers(), **{"Questkeep-Person": str(sam.pk)})[1]["name"] == "S"
     assert who_is(browser) == "sam"
+    # Its sign-out button would otherwise sign Sam out.
+    assert send(browser, "DELETE", "/session", **old)[0] == 200
+    assert who_is(browser) == "sam"
+    assert send(browser, "DELETE", "/session", **{"Questkeep-Person": str(sam.pk)})[0] == 200
+    assert who_is(browser) is None
 
 
 # Looking after the server

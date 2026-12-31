@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Task, TaskOccurrence } from '../domain/types.ts';
 import type { SpaceSnapshot } from '../domain/views.ts';
 import { useApp } from './state.tsx';
@@ -8,12 +8,16 @@ const NONE: Older = { of: '', dates: [], tasks: [], before: undefined };
 
 /** The space together with settled dates that were too old to load with it. The browser build always has them all. */
 export function useOlder({ list, enough }: { list?: string; /** How many the page can do without asking for more. */ enough: (s: SpaceSnapshot) => boolean }): { wide: SpaceSnapshot; more: boolean; busy: boolean; load: () => Promise<void> } {
-  const { space, s, attempt } = useApp();
-  const of = `${space.space.id} ${list ?? ''}`;
+  const { space, s, attempt, link } = useApp();
+  // A restored server may not have the dates that were read before.
+  const of = `${link?.epoch() ?? ''} ${space.space.id} ${list ?? ''}`;
+  const now = useRef(of);
+  now.current = of;
   const [kept, setOlder] = useState<Older>(NONE);
   // The same page can turn to another list or space, whose dates are others.
   const older = kept.of === of ? kept : NONE;
-  const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState<string | null>(null);
+  const busy = reading === of;
   const wide = useMemo(() => {
     if (!older.dates.length) return space;
     // What was loaded last wins, because a date from an older page may have been reopened since.
@@ -23,7 +27,7 @@ export function useOlder({ list, enough }: { list?: string; /** How many the pag
   const more = !!s.tasks.history && older.before !== null;
   const load = async () => {
     if (!more || busy) return;
-    setBusy(true);
+    setReading(of);
     await attempt(async () => {
       const known = new Set(wide.occurrences.map((o) => o.id));
       let { dates, tasks, before } = older, fresh = false;
@@ -33,10 +37,11 @@ export function useOlder({ list, enough }: { list?: string; /** How many the pag
         fresh = page.dates.some((o) => !known.has(o.id));
         dates = [...dates, ...page.dates]; tasks = [...tasks, ...page.tasks]; before = page.before;
       }
-      setOlder({ of, dates, tasks, before });
+      if (now.current === of) setOlder({ of, dates, tasks, before });
     });
-    setBusy(false);
+    setReading((r) => (r === of ? null : r));
   };
-  useEffect(() => { if (more && !enough(space)) void load(); }, [of]);
+  // Once per page. When that failed, again with the next thing the server sends, which it does when the connection is back.
+  useEffect(() => { if (more && older.before === undefined && !enough(space)) void load(); }, [of, space]);
   return { wide, more, busy, load };
 }

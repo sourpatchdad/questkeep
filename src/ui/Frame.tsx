@@ -51,10 +51,9 @@ export function Frame({ s, device, link, data, setSpace, frame: { target, edit, 
   useEffect(() => {
     const kept = link?.typed.get('editor') as KeptForm | undefined;
     if (!kept) return;
-    const { tasks } = data.space, id = kept.taskId ?? kept.newId, task = tasks.find((t) => t.id === id);
-    // One that was already on its way is among the waiting changes, or arrived. Opening it as well would invite saving it twice.
-    const arrived = kept.taskId ? !task || task.version !== kept.expect?.task : !!task;
-    if (kept.sent && (link!.unsettled.has(`task:${id}`) || arrived)) return link!.typed.set('editor', null);
+    // Its own request waits or was settled. Opening the form as well would invite saving it twice.
+    if (kept.sent && link!.knows(kept.sent)) return link!.typed.set('editor', null);
+    const task = kept.taskId && data.space.tasks.find((t) => t.id === kept.taskId);
     edit(kept.taskId && task ? { kind: 'task', taskId: kept.taskId, spaceId: kept.spaceId, kept } : { kind: 'new', draft: kept.scope === 'one' && kept.one ? kept.one : kept.series, only: true, spaceId: kept.spaceId, kept: { ...kept, taskId: null, scope: 'series', series: kept.scope === 'one' && kept.one ? kept.one : kept.series, one: null, tags: { ...kept.tags, series: kept.tags[kept.scope] } } });
   }, []);
   return (

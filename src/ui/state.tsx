@@ -18,6 +18,10 @@ export interface Link {
   connected: boolean;
   /** What still has a change waiting, such as `task:` and an id. Nothing about it may look settled. */
   unsettled: ReadonlyMap<string, 'asking' | 'choose'>;
+  /** The same by request, for the form that sent it. */
+  waiting: ReadonlyMap<string, 'asking' | 'choose'>;
+  /** Whether a request was written down on this device, and so waits or was settled. */
+  knows(request: string): boolean;
   /** Which data is on screen. A form sends the one it was opened on. */
   epoch(): string;
   /** What someone has typed and not saved. It stays in this tab through a reload or an expired session. */
@@ -51,7 +55,7 @@ interface AppValue extends AppData {
 export type EditTarget = ({ kind: 'row'; key: Id } | { kind: 'task'; taskId: Id } | { kind: 'new'; draft?: Partial<TaskDraft>; onSaved?: () => void; /** The draft is the only copy of what someone typed, so closing asks first. */ only?: boolean }) & { spaceId?: Id; /** What was typed before the page closed or the session ended. */ kept?: KeptForm; /** The dates a server worked out. */ shown?: Expected['shown'] };
 
 /** The editor as it was, for putting back. */
-export interface KeptForm { taskId: Id | null; spaceId: Id; newId: Id; scope: 'series' | 'one'; series: TaskDraft; one: TaskDraft | null; tags: { series: string; one: string }; step: string; expect: Expected | null; named: boolean; /** It was on its way when the page closed. */ sent: boolean }
+export interface KeptForm { taskId: Id | null; spaceId: Id; newId: Id; scope: 'series' | 'one'; series: TaskDraft; one: TaskDraft | null; tags: { series: string; one: string }; step: string; expect: Expected | null; named: boolean; /** The request that carries it, once that is written down. Until then this is the only copy. */ sent: string | null }
 
 const Ctx = createContext<AppValue | null>(null);
 export const useApp = (): AppValue => {

@@ -1,5 +1,6 @@
 import { findItem } from '../domain/catalog.ts';
 import { formatTime, formatWithYear, type ISODate, type ISOTime } from '../domain/dates.ts';
+import { DomainError } from '../domain/errors.ts';
 import { describeRule, sameRule } from '../domain/recurrence.ts';
 import type { Character, Id, ReminderSpec, SavedLook, Task, TaskDraft, TaskList, TaskOccurrence, UserSettings, Wallet } from '../domain/types.ts';
 import type { Snooze } from '../services/reminders.ts';
@@ -115,7 +116,14 @@ export const KINDS = {
     words: (a) => `Change “${a.was}”${a.scope === 'one' ? ' on one date' : ''}`,
     value: ({ task, open }) => ({ task: taskOf(task), open: open && dateOf(open) }),
     async look(a, read) {
-      const whole = await read.task(a.task), mine = checkDraft(a.draft);
+      const whole = await read.task(a.task);
+      let mine: TaskDraft;
+      try { mine = checkDraft(a.draft); } catch (e) {
+        if (!(e instanceof DomainError)) throw e;
+        // The rules refuse these details, so no server saved them and none will. The words are still the person's to copy.
+        const { title, notes } = a.draft;
+        return { now: e.message, again: null, rows: [{ name: 'Name', yours: title, now: whole?.task.title ?? 'Gone' }, ...(notes ? [{ name: 'Notes', yours: notes, now: whole ? whole.task.notes || 'None' : 'Gone' }] : [])] };
+      }
       const open = whole && openIn(whole);
       const all = Object.keys(mine) as (keyof Fields)[];
       if (!whole || whole.task.deletedAt) return { now: GONE, again: null, rows: [{ name: 'Name', yours: mine.title, now: 'Gone' }, ...(mine.notes ? [{ name: 'Notes', yours: mine.notes, now: 'Gone' }] : [])] };

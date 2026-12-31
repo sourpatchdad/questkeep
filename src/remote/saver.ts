@@ -60,7 +60,7 @@ export function saver(a: Around) {
   const sending = new Set<string>();
   const promised = new Map<string, Promised>();
   const busy = new Set<string>();
-  let wake: (() => void)[] = [], over = false;
+  let wake: (() => void)[] = [], over = false, forgotten = false;
   const beat = () => new Promise<void>((r) => { wake.push(r); });
   const mine = () => a.box.of(a.who);
   const find = (key: string) => mine().find((w) => w.key === key);
@@ -84,8 +84,11 @@ export function saver(a: Around) {
   }
 
   /** The one it replaced goes first, so a page that closes in between never brings that one back. */
-  const drop = (w: Waiting) => { if (w.replaces) a.box.drop(w.replaces); a.box.drop(w.key); };
+  const drop = (w: Waiting) => { if (w.replaces) replace(w.replaces); a.box.drop(w.key); };
+  const replace = (key: string) => { a.box.note(a.who, key); a.box.drop(key); };
   const settle = (w: Waiting, how: { value: unknown } | { error: DomainError }) => {
+    // Noted before it goes, so nobody finds it in neither place.
+    if ('value' in how || how.error.code === 'dropped') a.box.note(w.who, w.key);
     drop(w);
     const p = promised.get(w.key);
     promised.delete(w.key);
@@ -104,25 +107,30 @@ export function saver(a: Around) {
   /**
    * Have the server say for certain whether a change was saved, and refuse any copy still on its way.
    * Without that, one could arrive after the person made the change again, and both would count.
-   * True when it was saved, which settles it. False when it was not and never will be.
+   * Null once that settles it. Otherwise why it is the person's turn: it was not saved and never will be,
+   * or the server cannot tell any more. Those are two different things to say.
    */
-  async function stop(w: Waiting): Promise<boolean> {
+  async function stop(w: Waiting): Promise<Why | null> {
     const r = await a.ask<wire.Outcome>('POST', '/requests/stop', { headers: headers(w) });
-    if (over || !find(w.key)) return true;
+    if (over || !find(w.key)) return null;
     if (r.got === 'answer') {
-      if (r.value.saved) settle(w, { value: kindOf(w.kind)!.value(r.value.answer, w.args) });
-      return r.value.saved;
+      if (!r.value.saved) return 'stopped';
+      settle(w, { value: kindOf(w.kind)!.value(r.value.answer, w.args) });
+      return null;
     }
-    // These two are about every copy of it, so none can be saved from here on.
-    if (r.got === 'refusal' && (r.code === 'restored' || r.code === 'too-old' || r.code === 'not-found')) return false;
+    // No copy can be saved from here on. Whether one was before, these do not say.
+    if (r.got === 'refusal' && (r.code === 'restored' || r.code === 'too-old')) return r.code;
+    if (r.got === 'refusal' && r.code === 'not-found') return 'unclear';
     throw unread(r);
   }
 
   /** Look whether an old change is there. If it is, that settles it. If not, the person decides. */
   async function compareOr(w: Waiting, why: Why, said?: string): Promise<void> {
-    const look = await compared(w).catch(() => null);
+    let look: Look<unknown, unknown> | null = null;
+    // Without a connection it waits for the next beat. Anything else that goes wrong here must not keep it from the person.
+    try { look = await compared(w); } catch (e) { if (e instanceof DomainError && e.code === 'offline') return; console.error(e); }
     if (over || !find(w.key)) return;
-    if (look?.done) settle(w, look.done); else if (look) leaveToPerson(w, why, said);
+    if (look?.done) settle(w, look.done); else leaveToPerson(w, why, said);
   }
 
   const send = (w: Waiting) => {
@@ -145,12 +153,15 @@ export function saver(a: Around) {
       case 'slow-down': return;
       case 'restored': a.check(); return leaveToPerson(w, 'restored');
       case 'too-old': return compareOr(w, 'too-old');
-      default: if (!(await stop(w))) await compareOr(w, 'refused', r.message);
+      default: {
+        const why = await stop(w);
+        if (why) await compareOr(w, why === 'stopped' ? 'refused' : why, r.message);
+      }
     }
   }
 
   /** Work on a change until its outcome is known or it is the person's turn. Only one tab does. */
-  function follow(key: string, first: (() => Promise<void>) | null): void {
+  function follow(key: string, first: (() => Promise<void>) | null, notRun: () => void = () => {}): void {
     const run = a.hold(`questkeep.waiting.${key}`, async () => {
       if (first) { await first(); if (find(key)?.step === 'asking') await beat(); }
       for (;;) {
@@ -161,14 +172,17 @@ export function saver(a: Around) {
         if (find(key)?.step !== 'asking') return;
         await beat();
       }
-    }).then(() => undefined, (e: unknown) => { console.error(e); }).finally(() => { working.delete(key); });
+    }).then((ran) => { if (ran === null) notRun(); }, (e: unknown) => { console.error(e); notRun(); }).finally(() => { working.delete(key); });
     working.set(key, run);
   }
 
   /** Write a change down, send it, and follow it. Resolves once it is saved, and rejects once it is certain that it is not. */
-  function start(w: Waiting, back?: (e: DomainError) => void): Promise<unknown> {
+  function start(w: Waiting, back?: (e: DomainError) => void, written?: (key: string) => void): Promise<unknown> {
     try { a.box.put(w); } catch { throw new DomainError('offline', 'This browser could not write the change down first, so it was not sent. Free up some space, or allow this site to store data.'); }
+    written?.(w.key);
     const outcome = new Promise<unknown>((give, fail) => { promised.set(w.key, { give, fail }); });
+    // The session ended while this stood in line. It goes with the next one.
+    if (over) return outcome;
     sending.add(w.key);
     let gone = () => {};
     // Closing now is safe for the change, which is written down. It would only leave the person not knowing.
@@ -187,8 +201,17 @@ export function saver(a: Around) {
       if (r.code === 'stale' || r.code === 'conflict' || r.code === 'not-found') a.saved();
       if (r.code === 'restored') a.stopped(r.code, r.message);
       if (back) { back(e); const p = promised.get(w.key); promised.delete(w.key); p?.fail(e); a.changed(); } else settle(w, { error: e });
-    });
+      // Another tab saw it first and sends it. How it ends is heard from there.
+    }, () => { gone(); heard(); });
     return outcome;
+  }
+
+  const halt = () => { over = true; const now = wake; wake = []; for (const f of now) f(); };
+
+  /** Another tab changed the list. A change that tab settled is settled here too. */
+  function heard() {
+    for (const [key, p] of promised) if (!sending.has(key) && !find(key)) { promised.delete(key); a.saved(); p.fail(new DomainError('dropped', 'That change was settled in another tab.')); }
+    a.changed();
   }
 
   const fresh = <K extends KindName>(kind: K, args: Args<K>, epoch: string): Waiting => ({ key: a.newId(), who: a.who, epoch, firstSent: a.now(), kind, args, step: 'asking' });
@@ -196,14 +219,16 @@ export function saver(a: Around) {
   return {
     read,
 
-    async save<K extends KindName>(kind: K, args: Args<K>, epoch: string = a.loaded()): Promise<Value<K>> {
+    async save<K extends KindName>(kind: K, args: Args<K>, epoch: string = a.loaded(), /** Told its id once it is written down. Until then the form that sent it is the only copy. */ written?: (key: string) => void): Promise<Value<K>> {
       if (!a.connected()) throw new DomainError('offline', NOT_CONNECTED);
       const touches = new Set((kindOf(kind) as AnyKind).touches(args));
       const clash = () => mine().filter((w) => kindOf(w.kind)?.touches(w.args).some((t) => touches.has(t)));
       // Two quick changes to one thing go one after the other. That is seconds, because a first copy is.
-      while (clash().some((w) => sending.has(w.key) || (w.step === 'asking' && a.now() - w.firstSent < 3000))) await new Promise((r) => setTimeout(r, 30));
-      if (clash().length) throw new DomainError('conflict', 'Questkeep does not know yet whether your last change to this was saved. Settle that one first, at the top of the page.');
-      const outcome = start(fresh(kind, args, epoch)) as Promise<Value<K>>;
+      const queued = () => !over && clash().some((w) => sending.has(w.key) || (w.step === 'asking' && a.now() - w.firstSent < 3000));
+      if (queued()) await holdPage(async () => { while (queued()) await new Promise((r) => setTimeout(r, 30)); });
+      if (forgotten) throw new DomainError('dropped', 'This was not saved, because you signed out.');
+      if (!over && clash().length) throw new DomainError('conflict', 'Questkeep does not know yet whether your last change to this was saved. Settle that one first, at the top of the page.');
+      const outcome = start(fresh(kind, args, epoch), undefined, written) as Promise<Value<K>>;
       return outcome;
     },
 
@@ -226,42 +251,54 @@ export function saver(a: Around) {
     async compare(key: string): Promise<Look<unknown, unknown> | null> {
       const w = find(key);
       if (!w || !kindOf(w.kind)) return null;
-      busy.add(key);
+      // While it is still asked about, nothing else may send it. Later this only reads.
+      const asking = w.step === 'asking';
+      if (asking) busy.add(key);
       try {
-        if (w.step === 'asking' && w.epoch === a.current() && (await stop(w))) return null;
+        if (asking) {
+          const why = w.epoch === a.current() ? await stop(w) : 'restored';
+          if (!why) return null;
+          // From here on the person can also drop it, whatever comes of looking.
+          leaveToPerson(w, why);
+        }
         const look = await compared(w);
         const still = find(key);
         if (!still) return null;
         if (look.done) { settle(still, look.done); return null; }
-        if (still.step === 'asking') leaveToPerson(still, 'unsure');
         return look;
-      } finally { busy.delete(key); a.changed(); }
+      } finally { if (asking) busy.delete(key); a.changed(); }
     },
 
-    /** Make a change again, against what is there now. It is a new request. When refused it goes back to waiting for a choice. */
-    async again(key: string): Promise<void> {
+    /**
+     * Make a change again, over what the person saw beside it. It is a new request. When refused it goes back to waiting for a choice.
+     * When something else is there by now, nothing is sent, and the answer is what to show them first.
+     * Null when it was not this call that made it, such as for a second press.
+     */
+    async again(key: string, seen: Look<unknown, unknown>): Promise<Look<unknown, unknown> | 'saved' | null> {
       if (!a.connected()) throw new DomainError('offline', NOT_CONNECTED);
-      if (busy.has(key)) return;
+      if (busy.has(key)) return null;
       busy.add(key);
       a.changed();
       try {
         const old = find(key);
-        if (old?.step !== 'choose') return;
+        if (old?.step !== 'choose') return null;
         const look = await compared(old);
-        if (find(key)?.step !== 'choose') return;
-        if (look.done) return settle(old, look.done);
+        if (find(key)?.step !== 'choose') return null;
+        if (look.done) { settle(old, look.done); return 'saved'; }
+        if (JSON.stringify([look.now, look.rows]) !== JSON.stringify([seen.now, seen.rows])) return look;
         if (!look.again) throw new DomainError('conflict', look.now);
         const next: Waiting = { ...fresh(old.kind as KindName, look.again as never, a.current()), replaces: key };
         const waiting = promised.get(key);
         const done = start(next, (e) => {
           // Not saved, and this is still the only copy of what the person wanted.
           const shown = e.details.shown, args = shown && typeof next.args === 'object' ? { ...next.args, shown } : next.args;
-          a.box.drop(key);
+          replace(key);
           leaveToPerson({ ...next, args }, e.code === 'restored' ? 'restored' : 'refused', e.message);
           if (waiting) promised.set(next.key, waiting);
         });
         promised.delete(key);
         await done.then((value) => waiting?.give(value));
+        return 'saved';
       } finally { busy.delete(key); a.changed(); }
     },
 
@@ -271,14 +308,15 @@ export function saver(a: Around) {
       if (w) settle(w, { error: new DomainError('dropped', 'You removed that change. It was not made again.') });
     },
 
-    /** Another tab changed the list. A change that tab settled is settled here too. */
-    heard() {
-      for (const [key, p] of promised) if (!sending.has(key) && !find(key)) { promised.delete(key); a.saved(); p.fail(new DomainError('dropped', 'That change was settled in another tab.')); }
-      a.changed();
-    },
+    heard,
+    knows: (key: string) => a.box.knows(a.who, key),
+    /** Everything of this person's that is written down, in words, also what is on its way. */
+    all: () => mine().map((w) => ({ key: w.key, words: kindOf(w.kind)?.words(w.args) ?? 'A change this version cannot show' })),
+    /** The person signed out, and none of it may stay on this device. */
+    forget() { forgotten = true; halt(); a.box.clear(a.who); },
 
     /** Signing out, or someone else signing in. What waits stays written down for this person. */
-    stop() { over = true; const now = wake; wake = []; for (const f of now) f(); },
+    stop: halt,
   };
 }
 export type Saver = ReturnType<typeof saver>;

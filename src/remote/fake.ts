@@ -107,6 +107,7 @@ export class FakeServer {
     if (what === 'tasks' && method === 'PATCH') {
       const w = this.tasks.get(id), b = body as { draft: TaskDraft; expect: { task: number } };
       if (!w) return 'not-found';
+      if (b.draft.tags.length > 12) return 'invalid';
       if (b.expect.task !== w.task.version) return 'stale';
       Object.assign(w.task, b.draft, { version: w.task.version + 1 });
       return this.saved(id);
@@ -163,17 +164,17 @@ export function browser() {
     tab.add(name);
     try { return await work(); } finally { if (tab.delete(name)) locks.delete(name); }
   };
-  return { store, kept, box: outbox(store), hold, release: (tab: Set<string>) => { for (const name of tab) locks.delete(name); tab.clear(); } };
+  return { /** How many changes are written down. */ get left() { return [...kept.keys()].filter((k) => k.startsWith('questkeep.waiting.')).length; }, store, kept, box: outbox(store), hold, release: (tab: Set<string>) => { for (const name of tab) locks.delete(name); tab.clear(); } };
 }
 export type Browser = ReturnType<typeof browser>;
 
 let keys = 0;
 /** One open tab, signed in. */
 export async function openTab(server: FakeServer, at: Browser = browser(), told: Partial<Told> = {}, box: Outbox = at.box) {
-  const mine = new Set<string>(), heard = { data: 0, restored: 0, stopped: [] as string[] };
+  const mine = new Set<string>(), heard = { data: 0, restored: 0, left: 0, stopped: [] as string[] };
   const conn = connect({
     ask: server.ask, session: { me: server.me(), csrf: 'x', epoch: server.epoch, now: Date.now() }, box, hold: at.hold(mine), newId: () => `key-${++keys}`, sleep: { hidden: () => false },
-    told: { data: () => { heard.data++; }, status: () => undefined, restored: () => { heard.restored++; }, stopped: (code) => { heard.stopped.push(code); }, ...told },
+    told: { data: () => { heard.data++; }, status: () => undefined, restored: () => { heard.restored++; }, left: () => { heard.left++; }, stopped: (code) => { heard.stopped.push(code); }, ...told },
   });
   await conn.services.session.load(null);
   void conn.poll();

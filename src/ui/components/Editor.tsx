@@ -80,19 +80,22 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   const [named, setNamed] = useState(kept?.named ?? false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** The request that carries this form, once it is written down on this device. */
+  const [request, setRequest] = useState<string | null>(null);
   // Typed text stays in this tab until it is saved or given up. This runs before the form can disappear with an expired session.
   const typed = !!link && !!start && isDirty(start, series, one, tags, step, target);
-  useEffect(() => {
-    if (!link || !start) return;
-    const form: KeptForm = { taskId: start.task?.id ?? null, spaceId: space.space.id, newId, scope, series, one, tags, step, expect, named, sent: saving };
-    link.typed.set('editor', typed ? form : null);
-  }, [link, start, space.space.id, newId, scope, series, one, tags, step, expect, named, saving, typed]);
+  const keep = (sent: string | null) => {
+    const form: KeptForm = { taskId: start?.task?.id ?? null, spaceId: space.space.id, newId, scope, series, one, tags, step, expect, named, sent };
+    link?.typed.set('editor', typed ? form : null);
+  };
+  useEffect(() => { if (link && start) keep(request); }, [link, start, space.space.id, newId, scope, series, one, tags, step, expect, named, request, typed]);
   // An answer can take minutes. By then this form may be closed and another one open, which is not this one's to close.
   const open = useRef(false);
   useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
   const onClose = () => { if (!open.current) return; link?.typed.set('editor', null); shut(); };
   // The change is on its way without an answer, so nothing here may say that it was saved or was not.
-  const unsettled = saving ? link?.unsettled.get(`task:${start?.task?.id ?? newId}`) : undefined;
+  // Another change to the same task may be waiting too, and says nothing about this one.
+  const unsettled = saving && request ? link?.waiting.get(request) : undefined;
   // Now it is for the person to decide, at the top of the page behind this form.
   useEffect(() => { if (unsettled === 'choose') onClose(); }, [unsettled]);
   if (!start) return null;
@@ -104,7 +107,9 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   const asking = !!unsettled;
   const dirty = isDirty(start, series, one, tags, step, target);
   // Only the Discard button discards, so pressing Escape twice loses nothing.
-  const close = () => (dirty && !asking ? setLeaving(true) : onClose());
+  // Seconds, while it is sent or stands in line. Closing then would leave nothing to say how it ended.
+  const sending = !!link && saving && !asking;
+  const close = () => (sending ? undefined : dirty && !asking ? setLeaving(true) : onClose());
   const other = single ? JSON.stringify([series, tags.series]) !== JSON.stringify([start.series, start.series.tags.join(', ')]) : JSON.stringify([one, tags.one]) !== JSON.stringify([start.one, (start.one?.tags ?? []).join(', ')]);
   const held = start.task?.recurrence && start.row?.occ.status === 'open' ? start.row : null;
   const dated = !!(d.recurrence ? d.recurrence.start : d.dueDate);
@@ -127,23 +132,25 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
       subtasks: step.trim() ? [...d.subtasks, { id: crypto.randomUUID(), title: step.trim() }] : d.subtasks,
     };
     setSaving(true);
+    const sent = (id: string) => { setRequest(id); keep(id); };
+    const stay = () => { setSaving(false); setRequest(null); };
     try {
       if (start.task) {
-        const saved = await s.tasks.update(me, start.task.id, draft, { scope: single ? 'one' : 'series', ...(over ? { expect: { ...over, ...(shown ? { shown } : {}), ...(single || (start.task.recurrence && !draft.recurrence) ? {} : { occurrence: undefined }) } } : {}) });
+        const saved = await s.tasks.update(me, start.task.id, draft, { sent, scope: single ? 'one' : 'series', ...(over ? { expect: { ...over, ...(shown ? { shown } : {}), ...(single || (start.task.recurrence && !draft.recurrence) ? {} : { occurrence: undefined }) } } : {}) });
         toast(!saved.open && saved.task.recurrence && start.row?.occ.status === 'open' ? 'Saved. This schedule has no dates left, so nothing is open now.' : 'Saved.');
       } else {
-        await s.tasks.create(me, space.space.id, draft, newId, shown ?? undefined);
+        await s.tasks.create(me, space.space.id, draft, newId, shown ?? undefined, sent);
         if (target.kind === 'new') target.onSaved?.();
         toast(`Added “${draft.title.trim()}”.`);
       }
       onClose();
     } catch (e) {
       const theirs = e instanceof DomainError && e.code === 'stale' ? e.details.shown as typeof dates : null;
-      if (theirs) { setDates(theirs); setSaving(false); return; }
-      if (e instanceof DomainError && (e.code === 'stale' || (e.code === 'restored' && start.task))) { setStale(true); setSaving(false); return; }
+      if (theirs) { setDates(theirs); stay(); return; }
+      if (e instanceof DomainError && (e.code === 'stale' || (e.code === 'restored' && start.task))) { setStale(true); stay(); return; }
       if (!(e instanceof DomainError)) console.error(e);
       setError(e instanceof DomainError ? e.message : 'That did not save. Try again.');
-      setSaving(false);
+      stay();
     }
   };
 
@@ -265,7 +272,8 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
                 onClose();
               })}>{start.task.recurrence ? 'Delete series' : 'Delete'}</button>}
               <span className="spacer" />
-              <button type="button" className="button" onClick={close}>Cancel</button>
+              {sending && <span role="status">Saving</span>}
+              <button type="button" className="button" disabled={sending} onClick={close}>Cancel</button>
               <button type="submit" className="button primary" disabled={saving || !!cannot}>{start.task ? 'Save' : 'Add task'}</button>
             </>
           )}
