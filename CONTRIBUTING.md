@@ -26,6 +26,10 @@ The household server in `server/` has its own checks. [Its guide](server/README.
 
 On a pull request, a check is skipped when it passed on the main branch in the last week with the same files, and it links to that job. The newest result on the main branch counts. When it failed, has not finished, or is in any doubt, the check runs. The main branch always runs every check. To run a skipped check anyway, choose Re-run on GitHub. The lists in `.github/workflows/checks.yml` name what a check never reads, so a new folder counts for every check until you add it there.
 
+A change to anything that decides which checks run needs a review of its own. That means `.github/workflows`, `.github/actions`, the lists of files in them, and the required checks in the settings of the main branch. It also means a check that starts to read a file its list says it never reads, such as a unit test that opens something in `docs/`. Nothing in `.github` changes then, and the check could be skipped wrongly. Put it in a pull request without other changes, say what could now be skipped that ran before, and wait for the maintainer to approve it by name. Passing checks are not enough, because such a change can alter what they check. GitHub does not enforce this rule.
+
+Do not run a failed check again to get a pass. [Flaky tests](docs/FLAKY-TESTS.md) says what to do and lists what was found.
+
 - Date, reward, and permission rules exist in TypeScript and Python. Change the TypeScript first, run `npm run contracts`, then make the server's tests pass. [Contracts](contracts/README.md) explains the files.
 - Read [What must always be true](docs/INVARIANTS.md) before you touch dates, rewards, or storage.
 - Write the failing test first when you fix a bug.
