@@ -1,0 +1,25 @@
+name: Reuse a pass
+description: >-
+  On a pull request, says that a check may be skipped because it passed on the main branch with the same files.
+  Every doubt means that it runs. The steps after this one run unless `skip` is true.
+inputs:
+  job:
+    description: The number of this job, from job.check_run_id.
+    required: true
+  unless:
+    description: Files this check never reads, one pattern a line. Any other file counts, also one in a folder that is new.
+    required: true
+outputs:
+  skip:
+    description: true only when GitHub and Git both confirm the earlier pass.
+    value: ${{ steps.decide.outputs.skip }}
+runs:
+  using: composite
+  steps:
+    - id: decide
+      shell: bash
+      env:
+        JOB: ${{ inputs.job }}
+        UNLESS: ${{ inputs.unless }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/passed.sh"

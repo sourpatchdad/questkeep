@@ -8,10 +8,13 @@ on:
 
 permissions:
   contents: read
+  # To ask GitHub whether the same check passed on the main branch.
+  actions: read
 
 concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces its last run. On the main branch every run finishes.
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   code:
@@ -29,15 +32,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - id: past
+        uses: ./.github/actions/passed
+        with:
+          job: ${{ job.check_run_id }}
+          unless: |
+            docs/**
+            *.md
+            deploy/**
+            server/**
+      - if: steps.past.outputs.skip != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: npm run build:server
+      - if: steps.past.outputs.skip != 'true'
+        run: npm ci
+      - if: steps.past.outputs.skip != 'true'
+        run: npm run typecheck
+      - if: steps.past.outputs.skip != 'true'
+        run: npm test
+      - if: steps.past.outputs.skip != 'true'
+        run: npm run build
+      - if: steps.past.outputs.skip != 'true'
+        run: npm run build:server
+      - if: steps.past.outputs.skip != 'true' && runner.os == 'Linux'
+        run: bash .github/actions/passed/test.sh
 
   server:
     name: Server
@@ -57,12 +77,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: pipx install uv==0.10.5
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy
-      - run: uv run pytest
+      - id: past
+        uses: ./.github/actions/passed
+        with:
+          job: ${{ job.check_run_id }}
+          unless: |
+            docs/**
+            *.md
+            deploy/**
+            src/**
+            public/**
+            e2e/**
+            scripts/**
+            index.html
+            package.json
+            package-lock.json
+            tsconfig.json
+            vite.config.ts
+            playwright*.config.ts
+      - if: steps.past.outputs.skip != 'true'
+        run: pipx install uv==0.10.5
+      - if: steps.past.outputs.skip != 'true'
+        run: uv sync --locked
+      - if: steps.past.outputs.skip != 'true'
+        run: uv run ruff check .
+      - if: steps.past.outputs.skip != 'true'
+        run: uv run ruff format --check .
+      - if: steps.past.outputs.skip != 'true'
+        run: uv run mypy
+      - if: steps.past.outputs.skip != 'true'
+        run: uv run pytest
         env:
           QUESTKEEP_ROUNDS: '200'
 
@@ -78,26 +122,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker compose up -d --build --wait --wait-timeout 180
-      - run: curl --fail --silent --show-error http://localhost:8080/readyz
-      - name: The image holds the app, with every file its page asks for
+      - id: past
+        uses: ./.github/actions/passed
+        with:
+          job: ${{ job.check_run_id }}
+          unless: |
+            docs/**
+            *.md
+            e2e/**
+            scripts/**
+            playwright*.config.ts
+      - if: steps.past.outputs.skip != 'true'
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - if: steps.past.outputs.skip != 'true'
+        run: curl --fail --silent --show-error http://localhost:8080/readyz
+      - if: steps.past.outputs.skip != 'true'
+        name: The image holds the app, with every file its page asks for
         run: |
           curl --fail --silent --show-error http://localhost:8080/ > page.html
           grep --only-matching '/assets/[^"]*' page.html > files.txt
           while read -r file; do curl --fail --silent --show-error --output /dev/null "http://localhost:8080$file"; done < files.txt
-      - name: A change the database refuses leaves no private text in the logs
+      - if: steps.past.outputs.skip != 'true'
+        name: A change the database refuses leaves no private text in the logs
         run: |
           if docker compose exec -T postgres psql -U questkeep -c "INSERT INTO household_person (id, password, username, name, timezone, settings, is_admin, is_active, rev, created_at) VALUES (gen_random_uuid(), '', 'Planted', 'Planted', 'UTC', '{}', false, true, 1, now())" > refused.txt 2>&1; then echo "The database accepted it."; exit 1; fi
           grep person_is_named refused.txt
           docker compose logs > logs.txt
           grep person_is_named logs.txt
           if grep Planted logs.txt; then exit 1; fi
-      - name: Start it again over the same data
+      - if: steps.past.outputs.skip != 'true'
+        name: Start it again over the same data
         run: |
           docker compose down
           docker compose up -d --wait --wait-timeout 180
           curl --fail --silent --show-error http://localhost:8080/readyz
-      - name: Follow the backup guide, losing everything in between
+      - if: steps.past.outputs.skip != 'true'
+        name: Follow the backup guide, losing everything in between
         run: bash rehearse.sh
         env:
           QUESTKEEP_REHEARSE: delete-everything
@@ -114,9 +174,9 @@ jobs:
         browser: [chromium, firefox, webkit]
         build: [browser, server]
     services:
-      # The browser build has no use for it, and starting it costs seconds.
+      # Without an image it does not start. The browser build has no use for it.
       postgres:
-        image: postgres:18
+        image: ${{ matrix.build == 'server' && 'postgres:18' || '' }}
         env:
           POSTGRES_PASSWORD: made-up
         ports: ["5432:5432"]
@@ -125,15 +185,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - id: past
+        uses: ./.github/actions/passed
+        with:
+          job: ${{ job.check_run_id }}
+          unless: |
+            docs/**
+            *.md
+            deploy/**
+            ${{ matrix.build == 'browser' && 'server/**' || '' }}
+      - if: steps.past.outputs.skip != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.build == 'server'
+      - if: steps.past.outputs.skip != 'true'
+        run: npm ci
+      - if: steps.past.outputs.skip != 'true'
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - if: steps.past.outputs.skip != 'true' && matrix.build == 'server'
         run: pipx install uv==0.10.5 && cd server && uv sync --locked
-      - run: npm run test:e2e
+      - if: steps.past.outputs.skip != 'true'
+        run: npm run test:e2e
         env:
           E2E_BROWSER: ${{ matrix.browser }}
           E2E_BUILD: ${{ matrix.build }}
