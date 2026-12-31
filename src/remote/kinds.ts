@@ -1,4 +1,5 @@
-import { findItem } from '../domain/catalog.ts';
+import { PARTS } from '../domain/appearance.ts';
+import { findItem, SLOTS } from '../domain/catalog.ts';
 import { formatTime, formatWithYear, type ISODate, type ISOTime } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import { describeRule, sameRule } from '../domain/recurrence.ts';
@@ -20,7 +21,7 @@ export interface Row { name: string; yours: string; now: string }
 export interface Look<A, V> {
   /** The change is there. The value is what the screen that asked still waits for. */
   done?: { value: V };
-  /** What is there now, in words. */
+  /** What is there now, in words. With `rows`, it has to tell apart everything this change would write over: a difference is how the app knows that something is new. */
   now: string;
   rows?: Row[];
   /** The same change against what is there now, or null when it no longer makes sense. */
@@ -94,6 +95,14 @@ async function onDate<A extends OnDate, V>(a: A, read: Read, done: (d: wire.Date
 /** Something about this person's own things, which one read shows. */
 const own = <A, V>(a: A, now: string, done: boolean, value: V, again: A | null = a): Look<A, V> => ({ ...(done ? { done: { value } } : {}), now, again });
 const itemName = (id: string | null) => (id && findItem(id)?.name) || 'That item';
+const nameIn = (list: readonly { id: string; name: string }[], id: string) => list.find((x) => x.id === id)?.name ?? id;
+/** A row for each pair that differs: its name, what the change says, and what is there now. */
+const unequal = (pairs: [name: string, yours: string, now: string][]): Row[] => pairs.filter(([, yours, now]) => yours !== now).map(([name, yours, now]) => ({ name, yours, now }));
+const onOff = (v: unknown) => (v ? 'On' : 'Off');
+const SETTINGS: { [K in keyof UserSettings]: [name: string, say: (v: UserSettings[K]) => string] } = {
+  theme: ['Theme', (v) => ({ system: 'Match device', light: 'Light', dark: 'Dark' })[v] ?? v], game: ['Character and rewards', onOff], reduceMotion: ['Reduce motion', onOff],
+  allDayReminderTime: ['Reminders for all-day tasks', formatTime], browserNotifications: ['Notifications', onOff],
+};
 const coins = (s: wire.State): Wallet => s.belongings.wallet;
 const BELONGINGS = () => ['belongings'];
 
@@ -241,7 +250,12 @@ export const KINDS = {
     async look(a, read) {
       const { me } = await read.state(), { name, timezone, settings = {} } = a.patch;
       const done = (name === undefined || me.name === tidy(name)) && (timezone === undefined || me.timezone === timezone) && Object.entries(settings).every(([k, v]) => me.settings[k] === v);
-      return own(a, name !== undefined ? `Your name is “${me.name}”.` : timezone ? `Your time zone is ${me.timezone.replaceAll('_', ' ')}.` : 'It has the value it had before, or one chosen since.', done, undefined);
+      const found = own(a, name !== undefined ? `Your name is “${me.name}”.` : timezone ? `Your time zone is ${me.timezone.replaceAll('_', ' ')}.` : 'It has another value.', done, undefined);
+      const rows = unequal([
+        ...(name === undefined ? [] : [['Name', tidy(name), me.name] as [string, string, string]]), ...(timezone === undefined ? [] : [['Time zone', timezone.replaceAll('_', ' '), me.timezone.replaceAll('_', ' ')] as [string, string, string]]),
+        ...(Object.keys(settings) as (keyof UserSettings)[]).map((k): [string, string, string] => { const [label, say] = SETTINGS[k] as [string, (v: unknown) => string]; return [label, say(settings[k]), say(me.settings[k])]; }),
+      ]);
+      return { ...found, rows };
     },
   }),
 
@@ -253,7 +267,10 @@ export const KINDS = {
     async look(a, read) {
       const { character: c, me } = await read.state();
       const done = !!c && c.name === tidy(a.name) && c.pronouns === tidy(a.pronouns) && sorted(c.appearance) === sorted(a.appearance);
-      return { ...own<typeof a, Character>(a, c ? `Your character is “${c.name}”, with another look or name.` : 'You have no character yet.', false, undefined as never), ...(done ? { done: { value: characterOf(me.id, c) } } : {}) };
+      // Someone may have changed one part of it since, so every part that differs is named.
+      const mine = a.appearance as Record<string, string>, theirs = (c?.appearance ?? {}) as Record<string, string>;
+      const rows = c ? unequal([['Name', tidy(a.name), c.name], ['Pronouns', tidy(a.pronouns) || 'None', c.pronouns || 'None'], ...PARTS.map(([part, name, list]): [string, string, string] => [name, nameIn(list, mine[part] ?? 'None'), nameIn(list, theirs[part] ?? 'None')])]) : [];
+      return { ...own<typeof a, Character>(a, c ? `Your character is “${c.name}”, with another look or name.` : 'You have no character yet.', false, undefined as never), rows, ...(done ? { done: { value: characterOf(me.id, c) } } : {}) };
     },
   }),
 
@@ -284,7 +301,7 @@ export const KINDS = {
     value: () => undefined,
     async look(a, read) {
       const x = (await read.state()).spaces.find((s) => s.id === a.space);
-      return own(a, x ? `That space is called “${x.name}”.` : 'That space is gone.', !!x && (a.patch.name === undefined || x.name === tidy(a.patch.name)) && (a.patch.plain === undefined || x.plain === a.patch.plain), undefined, x ? a : null);
+      return own(a, x ? `That space is called “${x.name}”. It shows ${x.plain ? 'tasks only' : 'characters and coins too'}.` : 'That space is gone.', !!x && (a.patch.name === undefined || x.name === tidy(a.patch.name)) && (a.patch.plain === undefined || x.plain === a.patch.plain), undefined, x ? a : null);
     },
   }),
 
@@ -295,8 +312,9 @@ export const KINDS = {
     value: listOf,
     async look(a, read) {
       const { lists } = (await read.state()).space, now = a.id ? lists.filter((l) => l.id === a.id) : lists.filter((l) => !a.had.includes(l.id));
-      const made = now.find((l) => l.name === tidy(a.name) && l.color === a.color && l.icon === a.icon);
-      return { ...(made ? { done: { value: listOf(made) } } : {}), now: a.id && !now.length ? 'That list is gone.' : lists.length ? `Your lists are ${lists.map((l) => `“${l.name}”`).join(', ')}.` : 'You have no lists.', again: a.id && !now.length ? null : a };
+      const made = now.find((l) => l.name === tidy(a.name) && l.color === a.color && l.icon === a.icon), was = a.id ? now[0] : undefined;
+      const rows = was ? unequal([['Name', tidy(a.name), was.name], ['Color', a.color, was.color], ['Icon', a.icon, was.icon]]) : [];
+      return { ...(made ? { done: { value: listOf(made) } } : {}), rows, now: a.id && !now.length ? 'That list is gone.' : lists.length ? `Your lists are ${lists.map((l) => `“${l.name}”`).join(', ')}.` : 'You have no lists.', again: a.id && !now.length ? null : a };
     },
   }),
 
@@ -305,7 +323,10 @@ export const KINDS = {
     touches: (a) => [`list:${a.id}`],
     words: (a) => `Remove the list “${a.name}”`,
     value: () => undefined,
-    look: async (a, read) => own(a, 'That list is still there.', !(await read.state()).space.lists.some((l) => l.id === a.id), undefined),
+    async look(a, read) {
+      const l = (await read.state()).space.lists.find((x) => x.id === a.id);
+      return own(a, l ? `The list “${l.name}” is still there.` : 'That list is gone.', !l, undefined);
+    },
   }),
 
   buy: kind<{ item: Id; use: boolean }, wire.Belongings, { replayed: boolean; wallet: Wallet }>({
@@ -338,7 +359,9 @@ export const KINDS = {
     async look(a, read) {
       const { equipped } = (await read.state()).belongings;
       const wanted = Object.fromEntries(Object.entries(a.items).filter(([, v]) => v));
-      return own(a, 'You are wearing something else.', sorted(wanted) === sorted(equipped), undefined);
+      const item = (id: string | null | undefined) => (id ? findItem(id)?.name ?? `That item (${id})` : 'Nothing');
+      const rows = unequal(SLOTS.map(({ id, name }) => [name, item(wanted[id]), item(equipped[id])]));
+      return { ...own(a, 'You are wearing something else.', sorted(wanted) === sorted(equipped), undefined), rows };
     },
   }),
 
@@ -366,7 +389,10 @@ export const KINDS = {
     touches: BELONGINGS,
     words: (a) => `Change the coat of your ${itemName(a.item)}`,
     value: () => undefined,
-    look: async (a, read) => own(a, 'It has another coat.', (await read.state()).belongings.inventory.some((i) => i.itemId === a.item && i.coat === a.coat), undefined),
+    async look(a, read) {
+      const pet = (await read.state()).belongings.inventory.find((i) => i.itemId === a.item);
+      return own(a, pet?.coat ? `Its coat is ${nameIn(findItem(a.item)?.coats ?? [], pet.coat)}.` : pet ? 'It has its first coat.' : `You do not own the ${itemName(a.item)}.`, pet?.coat === a.coat, undefined);
+    },
   }),
 
   snooze: kind<{ date: Id; how: Snooze; title: string }, wire.Done, void>({

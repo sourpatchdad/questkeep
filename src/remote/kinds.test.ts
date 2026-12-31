@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { STARTER_LOOK } from '../art/character/starter.ts';
+import { knownAppearance, PARTS } from '../domain/appearance.ts';
 import type { TaskDraft } from '../domain/types.ts';
 import { draft, FakeServer, START } from './fake.ts';
 import { KINDS, type Args, type KindName, type Look, type Read } from './kinds.ts';
@@ -99,4 +101,49 @@ it('does not take an older copy, or someone else’s, for this one', async () =>
   expect((await copy({ createdAt: START - 1 })).done).toBeUndefined();
   expect((await copy({ createdBy: 'sam' })).done).toBeUndefined();
   expect((await copy({ deletedAt: START })).done).toBeUndefined();
+});
+
+const setting = (more: object) => (s: wire.State) => { s.me.settings = { ...s.me.settings, ...more } as never; };
+const looks = (more: object) => (s: wire.State) => { s.character = { ...s.character!, ...more } as never; };
+/** Two conditions of the server that this change would both write over. */
+type Pair = { [K in KindName]: [kind: K, what: string, args: Args<K>, before: (s: wire.State) => void, after: (s: wire.State) => void] }[KindName];
+const face = { name: 'Rob', pronouns: '', appearance: { hair: 'long', skin: 'a' } };
+const PAIRS: Pair[] = [
+  ['character', 'hair', face, looks({}), looks({ appearance: { hair: 'curly', skin: 'a' } })],
+  ['character', 'skin', face, looks({}), looks({ appearance: { hair: 'short', skin: 'b' } })],
+  ['character', 'pronouns', face, looks({}), looks({ pronouns: 'they' })],
+  ['me', 'a setting', { patch: { settings: { theme: 'dark' } } }, setting({ theme: 'light' }), setting({ theme: 'system' })],
+  ['me', 'the time for reminders', { patch: { settings: { allDayReminderTime: '07:00' } } }, setting({ allDayReminderTime: '08:00' }), setting({ allDayReminderTime: '09:30' })],
+  ['outfit', 'one place', { items: { head: 'x' } }, (s) => { s.belongings.equipped = { head: 'y' }; }, (s) => { s.belongings.equipped = { head: 'y', waist: 'z' }; }],
+  ['coat', 'the coat', { item: 'pet-dog', coat: 'red' }, (s) => items(s, { coat: 'cream' }), (s) => items(s, { coat: 'cocoa' })],
+  ['list', 'the color', { space: 'home', id: 'home-list', name: 'House', color: 'green', icon: 'leaf', had: [] }, () => undefined, (s) => { s.space.lists[0]!.color = 'plum'; }],
+  ['list', 'the icon', { space: 'home', id: 'home-list', name: 'House', color: 'green', icon: 'leaf', had: [] }, () => undefined, (s) => { s.space.lists[0]!.icon = 'home'; }],
+  ['space', 'its name and what it shows', { space: 'home', patch: { name: 'Den', plain: true } }, () => undefined, (s) => { s.spaces[0]!.plain = true; }],
+  ['unlist', 'its name', { id: 'home-list', name: 'Home' }, () => undefined, (s) => { s.space.lists[0]!.name = 'Garden'; }],
+];
+it.each(PAIRS)('%s: shows when %s was changed since the person looked', async (kind, _what, args, before, after) => {
+  const shown = async (set: (s: wire.State) => void) => { const l = await look(kind, args as never, set as never); expect(l.done).toBeUndefined(); return [l.now, l.rows]; };
+  expect(await shown(before)).not.toEqual(await shown(after));
+});
+
+it('names what differs in a character, a setting, an outfit, and a list', async () => {
+  const c = await look('character', { name: 'Ro', pronouns: '', appearance: { hair: 'tousled', skin: 'honey', build: 'slim' } }, looks({ appearance: { hair: 'tousled', skin: 'peach', build: 'round' }, pronouns: 'they' }));
+  expect(c.rows).toEqual([
+    { name: 'Name', yours: 'Ro', now: 'Rob' }, { name: 'Pronouns', yours: 'None', now: 'they' }, { name: 'Build', yours: 'Narrow', now: 'Round' }, { name: 'Skin', yours: 'Honey', now: 'Peach' },
+  ]);
+  expect((await look('me', { patch: { settings: { theme: 'dark', game: false } } }, setting({ theme: 'system', game: true }))).rows).toEqual([
+    { name: 'Theme', yours: 'Dark', now: 'Match device' }, { name: 'Character and rewards', yours: 'Off', now: 'On' },
+  ]);
+  expect((await look('outfit', { items: { head: null, pet: 'pet-dog' } }, (s) => { s.belongings.equipped = { head: 'gone' }; })).rows).toEqual([
+    { name: 'Head', yours: 'Nothing', now: 'That item (gone)' }, { name: 'Pet', yours: expect.any(String), now: 'Nothing' },
+  ]);
+  expect((await look('list', { space: 'home', id: 'home-list', name: 'House', color: 'plum', icon: 'leaf', had: [] })).rows).toEqual([
+    { name: 'Name', yours: 'House', now: 'Home' }, { name: 'Color', yours: 'plum', now: 'green' },
+  ]);
+});
+
+it('knows every part of a character by name', () => {
+  expect(new Set(PARTS.map(([part]) => part))).toEqual(new Set(Object.keys(STARTER_LOOK)));
+  expect(knownAppearance(STARTER_LOOK)).toBe(true);
+  expect(knownAppearance({ ...STARTER_LOOK, hair: 'nobody drew this' })).toBe(false);
 });

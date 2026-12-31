@@ -36,6 +36,8 @@ function CustomReminder({ minutes, onChange }: { minutes: number; onChange: (min
 
 const reminderId = (r: ReminderSpec | null) => (!r ? 'none' : r.type === 'at-due' ? 'at-due' : r.type === 'exact' ? 'exact' : REMINDERS.some((x) => x.id === String(r.minutes)) ? String(r.minutes) : 'custom');
 
+const DATE_GONE = 'This date was finished or replaced since you opened it. What you typed is still here to copy.';
+
 interface Start { series: TaskDraft; one: TaskDraft | null }
 const isDirty = (start: Start, series: TaskDraft, one: TaskDraft | null, tags: { series: string; one: string }, step: string, target: EditTarget) =>
   JSON.stringify([series, one, tags]) !== JSON.stringify([start.series, start.one, { series: start.series.tags.join(', '), one: (start.one?.tags ?? []).join(', ') }]) || !!step.trim() || (target.kind === 'new' && !!target.only);
@@ -101,7 +103,9 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   if (!start) return null;
 
   const single = scope === 'one' && one !== null;
-  const cannot = start.task?.archivedAt ? 'Restore this task to change it.' : single ? refusal('edit', start.row!.standing) : whole;
+  // What was typed for one date can come back after that date was finished. Then there is no such date to save it on, only text to copy.
+  const settledDate = !!kept && one !== null && (!start.row || start.row.occ.id !== kept.expect?.occurrence?.id);
+  const cannot = start.task?.archivedAt ? 'Restore this task to change it.' : single ? (settledDate || !start.row ? DATE_GONE : refusal('edit', start.row.standing)) : whole;
   const d = single ? one : series;
   const set = (patch: Partial<TaskDraft>) => { setError(null); setDates(null); (single ? setOne : setSeries)({ ...d, ...patch } as TaskDraft); };
   const asking = !!unsettled;
@@ -174,7 +178,7 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
           {kept && !saving && <p className="hint" role="status">This was not saved yet. It is what you had typed before.</p>}
           {cannot && <p className="hint with-icon"><Icon name="lock" size={16} />{cannot}</p>}
           {one && (
-            <Choice label="Change" value={scope} options={[{ id: 'series', name: 'Every date' }, { id: 'one', name: `Only ${formatShort(start.row!.occ.scheduledDate!, today)}` }]} onChange={setScope} />
+            <Choice label="Change" value={scope} options={[{ id: 'series', name: 'Every date' }, { id: 'one', name: settledDate || !start.row ? 'Only one date' : `Only ${formatShort(start.row.occ.scheduledDate!, today)}` }]} onChange={setScope} />
           )}
           {other && <p className="hint" role="status">You also changed {single ? 'every date' : 'only this date'}. Saving here does not save that.</p>}
           <Field label="Name"><input value={d.title} onChange={(e) => set({ title: e.target.value })} maxLength={300} required autoFocus={target.kind === 'new' && !d.title} /></Field>
@@ -261,7 +265,7 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
             </>
           ) : stale ? (
             <>
-              <p role="alert">{canOverwrite ? 'This task changed since you opened it. What you typed is still here.' : single ? 'This date was finished or replaced since you opened it. What you typed is still here to copy.' : 'This task is gone. What you typed is still here to copy.'}</p>
+              <p role="alert">{canOverwrite ? 'This task changed since you opened it. What you typed is still here.' : single ? DATE_GONE : 'This task is gone. What you typed is still here to copy.'}</p>
               <button type="button" className="button" onClick={() => (current && !current.deletedAt ? edit({ kind: 'task', taskId: current.id }) : onClose())}>{current && !current.deletedAt ? 'Discard mine' : 'Close'}</button>
               {canOverwrite && <button type="button" className="button primary" disabled={behind} onClick={overwrite}>Save mine instead</button>}
             </>

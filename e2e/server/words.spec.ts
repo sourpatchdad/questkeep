@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { add, finish, go, NOW, own, quick, task, tellTime, toast } from '../helpers.ts';
 import { beat, checking, connection, inTime, settled } from './kit.ts';
 
@@ -370,3 +370,97 @@ test('what one person leaves behind when a sign-out goes unanswered is neither s
   await expect(quick(other)).toHaveValue('Typed by the first');
   await inTime(other, finish(other, 'Waiting from the first'));
 });
+
+for (const [when, last] of [['the last date of its series', true], ['a date, and the next one is open', false]] as const) {
+  test(`what was typed for one date comes back when another tab finished ${when}`, async ({ page }) => {
+    await own(page);
+    await add(page, 'Water plants every day');
+    if (last) {
+      await page.getByRole('button', { name: /^Water plants/ }).click();
+      await page.getByLabel('Ends').selectOption('count');
+      await page.getByLabel('Number of times').fill('1');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    const other = await second(page);
+    await page.getByRole('button', { name: /^Water plants/ }).click();
+    const form = page.getByRole('dialog');
+    await form.getByRole('radio', { name: 'Only Tue, Jan 12' }).check({ force: true });
+    await form.getByLabel('Notes').fill('Only the ones by the door');
+    await finish(other, 'Water plants').click();
+    await toast(other, 'coins');
+    page.on('dialog', (d) => void d.accept());
+    await page.reload();
+    await expect(form.getByLabel('Notes')).toHaveValue('Only the ones by the door');
+    await expect(form).toContainText('This date was finished or replaced since you opened it. What you typed is still here to copy.');
+    await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    // It does not put the name of another date on it.
+    await expect(form.getByRole('radio', { name: 'Only one date' })).toBeChecked();
+    await form.getByRole('radio', { name: 'Every date' }).check({ force: true });
+    await expect(form.getByLabel('Notes')).toHaveValue('');
+    await form.getByRole('radio', { name: 'Only one date' }).check({ force: true });
+    await expect(form.getByLabel('Notes')).toHaveValue('Only the ones by the door');
+  });
+}
+
+test('a character changed on another device is shown before this one is saved over it', async ({ page }) => {
+  await own(page);
+  let lose = true;
+  const sent: Request[] = [];
+  await page.route('**/api/me/character', (route) => { sent.push(route.request()); return lose ? route.abort() : route.fallback(); });
+  await go(page, 'character');
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Robin');
+  await page.getByRole('radio', { name: 'Broad' }).check({ force: true });
+  await page.getByRole('button', { name: 'Save character' }).click();
+  await expect(checking(page)).toBeVisible();
+  const mine = sent[0]!, body = mine.postDataJSON() as { appearance: object };
+  /** The same character, saved from another device. */
+  const other = async (appearance: object) => {
+    const r = await page.request.fetch(mine.url(), { method: 'PUT', headers: { ...mine.headers(), 'idempotency-key': crypto.randomUUID() }, data: { ...body, appearance: { ...body.appearance, build: 'slim', ...appearance } } });
+    expect(r.ok(), await r.text()).toBe(true);
+  };
+  await other({});
+  const compare = page.getByRole('button', { name: 'Compare with what is there now' });
+  await expect(async () => { await beat(page, 20_000); await expect(compare).toBeVisible({ timeout: 300 }); }).toPass({ timeout: 10_000 });
+  await compare.click();
+  const row = (name: string) => page.getByRole('row', { name: new RegExp(`^${name} `) });
+  await expect(row('Build')).toContainText('Narrow');
+  await expect(row('Hair color')).toHaveCount(0);
+  await other({ hairColor: 'ink' });
+  lose = false;
+  const before = sent.length;
+  // Before the page has heard of it.
+  await page.getByRole('button', { name: 'Make this change again' }).click();
+  await expect(row('Hair color')).toContainText('Ink');
+  await expect(page.getByText('What is there now changed in the meantime.')).toBeVisible();
+  expect(sent).toHaveLength(before);
+  await page.getByRole('button', { name: 'Make this change again' }).click();
+  // The clock may only jump once the answer is in, or the jump cuts the question off.
+  await toast(page, 'Saved.');
+  expect(sent).toHaveLength(before + 1);
+  await settled(page);
+});
+
+for (const typed of [false, true]) {
+  test(`the character form ${typed ? 'keeps what someone typed' : 'takes on the saved details'} when those arrive after it opened`, async ({ page }) => {
+    await own(page);
+    const name = page.getByLabel('Name', { exact: true }), pronouns = page.getByLabel('Pronouns (optional)');
+    await go(page, 'character');
+    await expect(name).toHaveValue('Robin');
+    let open = () => {};
+    const opened = new Promise<void>((r) => { open = r; });
+    await page.route('**/api/state*', async (route) => { await opened; return route.fallback(); });
+    await name.fill('Juniper');
+    await page.getByRole('button', { name: 'Save character' }).click();
+    await expect(page.getByRole('heading', { name: 'Wardrobe', exact: true })).toBeVisible();
+    await go(page, 'character');
+    await expect(name).toHaveValue('Robin');
+    if (typed) await pronouns.fill('they');
+    const news = page.waitForResponse('**/api/state*');
+    open();
+    await (await news).finished();
+    if (typed) await page.waitForTimeout(400);
+    await expect(name).toHaveValue(typed ? 'Robin' : 'Juniper');
+    await expect(pronouns).toHaveValue(typed ? 'they' : '');
+  });
+}

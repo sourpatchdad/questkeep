@@ -5,13 +5,12 @@ import { HAIR_STYLES } from '../../art/character/hair.ts';
 import { DYES, EYE_COLORS, HAIR_COLORS, SKIN_TONES, type Swatch } from '../../art/character/palettes.ts';
 import { ACCESSORIES, BOTTOMS, SHOES, TOPS } from '../../art/character/wear.ts';
 import { STARTER_LOOK } from '../../art/character/starter.ts';
+import { BUILDS } from '../../domain/appearance.ts';
 import { Choice, Field } from '../components/kit.tsx';
 import { APP_NAME, PageHead } from '../components/Shell.tsx';
 import { CharacterSprite, Mark } from '../components/Sprite.tsx';
 import { go } from '../router.ts';
 import { useApp, useMedia } from '../state.tsx';
-
-const BUILDS = [{ id: 'slim', name: 'Narrow' }, { id: 'broad', name: 'Broad' }, { id: 'round', name: 'Round' }] as const;
 
 const PALETTES: { name: string; look: Partial<Appearance> }[] = [
   { name: 'Woodland', look: { topDye: 'forest', bottomDye: 'bark', shoeDye: 'bark', accessoryDye: 'brick' } },
@@ -49,6 +48,11 @@ export function CharacterForm({ first = false, onDone, onSkip, extra }: { first?
   const [part, setPart] = useState<'body' | 'hair' | 'clothes'>('body');
   const [pose, setPose] = useState<AnimationName>('idle');
   const [problem, setProblem] = useState('');
+  // The saved details can arrive after this opened, such as right after a save. They fill in a form nobody has touched.
+  const [from, setFrom] = useState(extra);
+  if (extra && extra !== from && name === (from?.name ?? '') && pronouns === (from?.pronouns ?? '') && JSON.stringify(look) === JSON.stringify(from?.appearance ?? STARTER_LOOK)) {
+    setFrom(extra); setLook(extra.appearance); setName(extra.name); setPronouns(extra.pronouns);
+  }
   const set = (p: Partial<Appearance>) => setLook({ ...look, ...p });
   const any = <T extends { id: string }>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)]!.id;
   const shuffle = () => setLook({
