@@ -27,7 +27,7 @@ export function useFrame(data: AppData | null, pages: Pages) {
   const [target, setTarget] = useState<{ what: EditTarget; n: number; me: string; spaceId: string } | null>(null);
   const at = useRef<{ me: string; spaceId: string; tasks: AppData['space']['tasks'] } | null>(null);
   at.current = data && { me: data.session.actorId, spaceId: data.space.space.id, tasks: data.space.tasks };
-  const edit = useCallback((what: EditTarget | null) => setTarget(what && at.current && { what: what.kept && what.kept.spaceId === at.current.spaceId ? reopened(what.kept, at.current.tasks) : what, n: Date.now(), me: at.current.me, spaceId: what.spaceId ?? at.current.spaceId }), []);
+  const edit = useCallback((what: EditTarget | null) => setTarget(what && at.current && { what: what.kept ? reopened(what.kept, what.kept.spaceId === at.current.spaceId ? at.current.tasks : null) : what, n: Date.now(), me: at.current.me, spaceId: what.spaceId ?? at.current.spaceId }), []);
   const { page } = useRoute();
   const toasts = useToasts();
 

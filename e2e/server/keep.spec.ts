@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { add, finish, own, quick } from '../helpers.ts';
+import { add, finish, go, own, quick } from '../helpers.ts';
 import { beat, checking, connection, held, inTime, makeAgain, settled } from './kit.ts';
 
 /* A wrong press or a screen that stops working must not take the only copy of someone's words. */
@@ -126,28 +126,33 @@ async function refusedLater(page: Page) {
   await own(page);
   await add(page, 'Paint the fence');
   await page.evaluate(() => { location.hash = '#/all'; });
-  let answer = () => {};
-  const asked = new Promise<void>((r) => { answer = r; });
+  let answer = () => {}, asked = Promise.resolve();
   await page.route('**/api/tasks/*', async (route) => { if (route.request().method() === 'PATCH') await asked; return route.fallback(); });
+  const messages = page.locator('.toast', { hasText: 'was not saved. Keep a task to 12 tags.' });
+  /** Save the open form, and go on after the screen stopped working. */
+  const save = async (to: string) => {
+    const before = await messages.count();
+    asked = new Promise<void>((r) => { answer = r; });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('dialog').getByText('Saving', { exact: true })).toBeVisible();
+    const mend = await breaks(page);
+    await mend();
+    await go(page, to);
+    await expect(page.getByRole('heading', { name: STOPPED })).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    answer();
+    await expect(messages).toHaveCount(before + 1);
+  };
   await page.getByRole('button', { name: /^Paint the fence/ }).click();
   await page.getByLabel('Notes').fill('Ten minutes of typing');
   await page.getByLabel('Tags').fill('a b c d e f g h i j k l m');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('dialog').getByText('Saving', { exact: true })).toBeVisible();
-  const mend = await breaks(page);
-  await mend();
-  await page.goBack();
-  await expect(quick(page)).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  answer();
-  const message = page.locator('.toast', { hasText: 'was not saved. Keep a task to 12 tags.' });
-  await expect(message).toBeVisible();
-  return message;
+  await save('today');
+  return { messages, save };
 }
 
 test('a save that is refused after the screen stopped working hands the text back', async ({ page }) => {
-  const message = await refusedLater(page);
-  await message.getByRole('button', { name: 'Open it' }).click();
+  const { messages } = await refusedLater(page);
+  await messages.getByRole('button', { name: 'Open it' }).click();
   await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
   await expect(page.getByLabel('Tags')).toHaveValue('a b c d e f g h i j k l m');
   // Given up here, it does not come back.
@@ -167,6 +172,34 @@ test('text that was handed back survives a reload and another form', async ({ pa
   page.on('dialog', (d) => { asked = true; void d.accept(); });
   await page.reload();
   expect(asked, 'leaving asks first').toBe(true);
+  await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
+});
+
+test('an older message opens the newest text, and a second press opens nothing', async ({ page }) => {
+  const { messages, save } = await refusedLater(page);
+  // Stopped once more, so the form comes back by itself and its message stays.
+  const mend = await breaks(page);
+  await mend();
+  await go(page, 'all');
+  await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
+  await page.getByLabel('Notes').fill('Twenty minutes of typing');
+  await save('today');
+  await messages.first().getByRole('button', { name: 'Open it' }).click();
+  await expect(page.getByLabel('Notes')).toHaveValue('Twenty minutes of typing');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await messages.getByRole('button', { name: 'Open it' }).click();
+  await expect(messages).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('refused text can be opened when the browser has no room to keep it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) { if (k.endsWith('.unsaved')) throw new DOMException('full', 'QuotaExceededError'); set.call(this, k, v); };
+  });
+  const { messages } = await refusedLater(page);
+  await messages.getByRole('button', { name: 'Open it' }).click();
   await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
 });
 

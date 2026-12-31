@@ -45,9 +45,9 @@ const isDirty = (start: Start, series: TaskDraft, one: TaskDraft | null, tags: {
 /** Where forms wait whose save was refused when they were gone. */
 export const UNSAVED = 'unsaved';
 
-/** How to open a form that was kept. When its task is gone, the text becomes a new one, so nobody loses it. */
-export function reopened(kept: KeptForm, tasks: readonly Task[]): EditTarget {
-  if (kept.taskId && tasks.some((t) => t.id === kept.taskId)) return { kind: 'task', taskId: kept.taskId, spaceId: kept.spaceId, kept };
+/** How to open a form that was kept. When its task is gone, the text becomes a new one, so nobody loses it. Null when its space is not loaded, which says nothing about the task. */
+export function reopened(kept: KeptForm, tasks: readonly Task[] | null): EditTarget {
+  if (kept.taskId && (!tasks || tasks.some((t) => t.id === kept.taskId))) return { kind: 'task', taskId: kept.taskId, spaceId: kept.spaceId, kept };
   const series = kept.scope === 'one' && kept.one ? kept.one : kept.series;
   return { kind: 'new', draft: series, only: true, spaceId: kept.spaceId, kept: { ...kept, taskId: null, scope: 'series', series, one: null, tags: { series: kept.tags?.[kept.scope] ?? '', one: '' }, by: { series: true, one: false } } };
 }
@@ -197,17 +197,20 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
       if (link && !open.current) {
         // The screen stopped working while this was on its way, so there is no form left to say it. Unless the text came back by itself, hand it over.
         if (decided(e) || (link.typed.get('editor') as KeptForm | undefined)?.newId === newId) return;
-        const typed = link.typed, others = () => ((typed.get(UNSAVED) as KeptForm[] | undefined) ?? []).filter((k) => k.newId !== newId), mine = form(null);
-        // Kept like any typed text, so a reload offers it too.
-        typed.set(UNSAVED, [...others(), mine]);
+        const typed = link.typed, mine = form(null), all = () => (typed.get(UNSAVED) as KeptForm[] | undefined) ?? [], found = () => all().find((k) => k.newId === newId);
+        const put = (forms: KeptForm[]) => typed.set(UNSAVED, forms.length ? forms : null), others = all().filter((k) => k.newId !== newId);
+        // Kept like any typed text, so a reload offers it too. When the browser has no room, this message holds the only copy.
+        put([...others, mine]);
+        const stored = !!found();
+        if (!stored) put(others);
         toast(`“${clip(draft.title.trim(), 80)}” was not saved. ${e instanceof DomainError ? e.message : ''}`.trim(), { tone: 'error', stay: true, action: { label: 'Open it', run: () => {
-          const rest = others();
-          // The screen stopped working once more, and the form came back by itself.
-          if (rest.length === ((typed.get(UNSAVED) as KeptForm[] | undefined) ?? []).length) return;
-          typed.set('editor', mine);
-          typed.set(UNSAVED, rest.length ? rest : null);
+          // What is kept now may say more than this message knew. When it is gone, the form came back by itself.
+          const now = found() ?? (stored ? null : mine);
+          if (!now) return;
+          put(all().filter((k) => k.newId !== newId));
+          typed.set('editor', now);
           setSpace(space.space.id);
-          edit({ kind: 'new', spaceId: space.space.id, kept: mine });
+          edit({ kind: 'new', spaceId: space.space.id, kept: now });
         } } });
         return;
       }
