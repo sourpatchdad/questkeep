@@ -121,7 +121,8 @@ test('a form that was saved before the screen stopped working does not come back
   await expect(finish(page, 'Paint the front fence')).toHaveCount(1);
 });
 
-test('a save that is refused after the screen stopped working hands the text back', async ({ page }) => {
+/** A save that stands at the door while the screen stops working. The server will refuse it, for too many tags. */
+async function refusedLater(page: Page) {
   await own(page);
   await add(page, 'Paint the fence');
   await page.evaluate(() => { location.hash = '#/all'; });
@@ -137,9 +138,85 @@ test('a save that is refused after the screen stopped working hands the text bac
   await mend();
   await page.goBack();
   await expect(quick(page)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   answer();
-  await page.locator('.toast', { hasText: 'was not saved. Keep a task to 12 tags.' }).getByRole('button', { name: 'Open it' }).click();
+  const message = page.locator('.toast', { hasText: 'was not saved. Keep a task to 12 tags.' });
+  await expect(message).toBeVisible();
+  return message;
+}
+
+test('a save that is refused after the screen stopped working hands the text back', async ({ page }) => {
+  const message = await refusedLater(page);
+  await message.getByRole('button', { name: 'Open it' }).click();
   await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
+  await expect(page.getByLabel('Tags')).toHaveValue('a b c d e f g h i j k l m');
+  // Given up here, it does not come back.
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await page.reload();
+  await expect(quick(page)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('text that was handed back survives a reload and another form', async ({ page }) => {
+  await refusedLater(page);
+  // A form that is opened and closed in between takes nothing with it.
+  await page.getByRole('button', { name: /^Paint the fence/ }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  let asked = false;
+  page.on('dialog', (d) => { asked = true; void d.accept(); });
+  await page.reload();
+  expect(asked, 'leaving asks first').toBe(true);
+  await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
+});
+
+test('a save that stood in line never covers what was typed since', async ({ page }) => {
+  await own(page);
+  await add(page, 'Paint the fence');
+  await page.evaluate(() => { location.hash = '#/all'; });
+  let open = () => {};
+  const opened = new Promise<void>((r) => { open = r; });
+  await page.route('**/api/dates/*/due', async (route) => { await opened; return route.fallback(); });
+  await page.getByRole('button', { name: 'Actions for Paint the fence' }).click();
+  await page.getByRole('menuitem', { name: /next Monday/i }).click();
+  await page.getByRole('button', { name: /^Paint the fence/ }).click();
+  await page.getByLabel('Notes').fill('First words');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('dialog').getByText('Saving', { exact: true })).toBeVisible();
+  const mend = await breaks(page);
+  await mend();
+  await page.goBack();
+  await expect(page.getByLabel('Notes')).toHaveValue('First words');
+  await page.getByLabel('Notes').fill('First words and more');
+  const sent = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  open();
+  await sent;
+  page.on('dialog', (d) => void d.accept());
+  await page.reload();
+  await expect(page.getByLabel('Notes')).toHaveValue('First words and more');
+});
+
+test('the message about a dropped change fits the screen, however long the notes', async ({ page }) => {
+  await own(page);
+  const line = await connection(page);
+  line.writes('lost');
+  await quick(page).fill('Oil the gate');
+  await page.getByRole('button', { name: 'Add details' }).click();
+  await page.getByLabel('Notes').fill('Long notes. '.repeat(400));
+  await page.getByRole('button', { name: 'Add task' }).click();
+  await expect(checking(page)).toBeAttached();
+  await page.keyboard.press('Escape');
+  line.all('lost');
+  await inTime(page, page.locator('.offline'));
+  await beat(page, 25 * 3_600_000);
+  line.all('open');
+  await inTime(page, page.getByRole('button', { name: 'Drop it' }));
+  await page.getByRole('button', { name: 'Drop it' }).click();
+  const undo = page.getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Dismiss message' })).toBeInViewport({ ratio: 1 });
+  await undo.click();
+  await expect(list(page)).toContainText('Long notes. '.repeat(400).trim());
 });
 
 test('a form that stops working itself leaves the app usable and shows what was typed', async ({ page }) => {

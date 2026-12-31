@@ -7,6 +7,7 @@ import type { Outbox, Waiting, Why } from './outbox.ts';
 import type * as wire from './wire.ts';
 
 export const NOT_CONNECTED = 'Not connected. Changes cannot be saved right now.';
+const CLASH = 'Questkeep does not know yet whether your last change to this was saved. Settle that one first, at the top of the page.';
 const DAY = 24 * 3_600_000;
 /** How long the app keeps trying by itself before it offers to compare. */
 export const LONG = 60_000;
@@ -252,7 +253,7 @@ export function saver(a: Around) {
       const queued = () => !over && clash().some((w) => sending.has(w.key) || (w.step === 'asking' && a.now() - w.firstSent < 3000));
       if (queued()) await holdPage(async () => { while (queued()) await new Promise((r) => setTimeout(r, 30)); });
       if (gone()) throw new DomainError('signed-out', 'This was not saved, because you signed out.');
-      if (!over && clash().length) throw new DomainError('conflict', 'Questkeep does not know yet whether your last change to this was saved. Settle that one first, at the top of the page.');
+      if (!over && clash().length) throw new DomainError('conflict', CLASH);
       const outcome = start(fresh(kind, args, epoch), undefined, written) as Promise<Value<K>>;
       return outcome;
     },
@@ -309,6 +310,9 @@ export function saver(a: Around) {
         if (old?.step !== 'choose') return null;
         const look = await compared(old);
         if (find(key)?.step !== 'choose') return null;
+        // A change that came back with Undo can meet a newer one to the same thing. That one would land on top of this without a word.
+        const same = new Set(kindOf(old.kind)!.touches(old.args));
+        if (mine().some((w) => w.key !== key && w.step === 'asking' && kindOf(w.kind)?.touches(w.args).some((t) => same.has(t)))) throw new DomainError('conflict', CLASH);
         if (look.done) { settle(old, look.done); return 'saved'; }
         if (JSON.stringify([look.now, look.rows]) !== JSON.stringify([seen.now, seen.rows])) return look;
         if (!look.again) throw new DomainError('conflict', look.now);

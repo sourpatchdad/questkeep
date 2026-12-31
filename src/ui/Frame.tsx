@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DeviceServices, SharedServices } from '../services/api.ts';
 import type { AppData } from '../services/load.ts';
-import { Editor, FormStopped, reopened } from './components/Editor.tsx';
+import { Editor, FormStopped, reopened, UNSAVED } from './components/Editor.tsx';
 import { Guard } from './components/Guard.tsx';
 import { APP_NAME, Shell, Toasts } from './components/Shell.tsx';
 import { CharacterPage } from './pages/CharacterPage.tsx';
@@ -25,9 +25,9 @@ const GAME_PAGES = new Set(['adventure', 'shop', 'wardrobe', 'character']);
 /** The parts of the frame that outlive a change of person or a failed load. */
 export function useFrame(data: AppData | null, pages: Pages) {
   const [target, setTarget] = useState<{ what: EditTarget; n: number; me: string; spaceId: string } | null>(null);
-  const at = useRef<{ me: string; spaceId: string } | null>(null);
-  at.current = data && { me: data.session.actorId, spaceId: data.space.space.id };
-  const edit = useCallback((what: EditTarget | null) => setTarget(what && at.current && { what, n: Date.now(), me: at.current.me, spaceId: what.spaceId ?? at.current.spaceId }), []);
+  const at = useRef<{ me: string; spaceId: string; tasks: AppData['space']['tasks'] } | null>(null);
+  at.current = data && { me: data.session.actorId, spaceId: data.space.space.id, tasks: data.space.tasks };
+  const edit = useCallback((what: EditTarget | null) => setTarget(what && at.current && { what: what.kept && what.kept.spaceId === at.current.spaceId ? reopened(what.kept, at.current.tasks) : what, n: Date.now(), me: at.current.me, spaceId: what.spaceId ?? at.current.spaceId }), []);
   const { page } = useRoute();
   const toasts = useToasts();
 
@@ -53,11 +53,19 @@ export function Frame({ s, device, link, data, setSpace, frame: { target, edit, 
   const [ready, setReady] = useState(!link);
   useEffect(() => {
     setReady(true);
-    const kept = link?.typed.get('editor') as KeptForm | undefined;
-    if (!kept) return;
+    if (!link) return;
+    let kept = link.typed.get('editor') as KeptForm | undefined;
     // Its own request waits or was settled. Opening the form as well would invite saving it twice.
-    if (kept.sent && link!.knows(kept.sent)) { link!.typed.set('editor', null); return edit(null); }
-    edit(reopened(kept, data.space.tasks));
+    if (kept?.sent && link.knows(kept.sent)) { link.typed.set('editor', null); edit(null); kept = undefined; }
+    if (!kept) {
+      // A save that was refused when its form was gone.
+      const [first, ...rest] = (link.typed.get(UNSAVED) as KeptForm[] | undefined) ?? [];
+      if (!first) return;
+      link.typed.set('editor', first);
+      link.typed.set(UNSAVED, rest.length ? rest : null);
+      kept = first;
+    }
+    edit({ kind: 'new', spaceId: kept.spaceId, kept });
   }, []);
   const open = target && target.me === data.session.actorId && target.spaceId === data.space.space.id ? target : null;
   const editor = open && <Editor key={open.n} target={open.what} onClose={() => edit(null)} />;

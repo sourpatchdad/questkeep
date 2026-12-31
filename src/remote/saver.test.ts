@@ -958,5 +958,45 @@ describe('a change the person dropped and wants back', () => {
   it('is not dropped twice, or after another tab settled it', async () => {
     const { t, key } = await dropped();
     expect(t.conn.saver.drop(key)).toBe(false);
+    t.conn.saver.undrop(key);
+    const two = await open(t.at);
+    await remake(two, key);
+    expect([t.conn.saver.drop(key), t.conn.saver.undrop(key), server.titles]).toEqual([false, false, ['Water plants']]);
+  });
+
+  it('is made once when it comes back while the other tab makes it again', async () => {
+    const at = browser(), { t, key } = await dropped(at);
+    t.conn.saver.undrop(key);
+    const two = await open(at), look = (await two.conn.saver.compare(key))!;
+    server.slow = 50;
+    const other = two.conn.saver.again(key, look);
+    await pass(10);
+    const gone = t.conn.saver.drop(key), back = t.conn.saver.undrop(key);
+    await pass(6_000);
+    await other;
+    expect([gone, back, server.titles, at.left, server.acted.length]).toEqual([true, true, ['Water plants'], 0, 1]);
+  });
+
+  it('is not made again while a newer change to the same thing is unknown', async () => {
+    const t = await open();
+    const name = (n: string) => t.s.people.updateSettings(t.me, { name: n }).catch(() => undefined);
+    server.fail(/PATCH \/me/, 'before');
+    server.fail(/changes/, 'before');
+    void name('Older');
+    await pass(0);
+    const key = t.list()[0]!.key;
+    await t.conn.saver.compare(key);
+    t.conn.saver.drop(key);
+    await pass(6_000);
+    server.fail(/PATCH \/me/, ...Array<'error'>(3).fill('error'));
+    void name('Newer');
+    await pass(0);
+    t.conn.saver.undrop(key);
+    const w = watch(remake(t, key));
+    await pass(10);
+    expect([w.state, w.error?.code]).toEqual(['failed', 'conflict']);
+    // Nothing is lost by that. It still waits for the person once the newer one is settled.
+    await pass(30_000);
+    expect([(server.settings as { name: string }).name, t.list()]).toMatchObject(['Newer', [{ key, step: 'choose' }]]);
   });
 });
