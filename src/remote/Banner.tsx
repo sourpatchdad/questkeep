@@ -71,6 +71,10 @@ function Choose({ w }: { w: Listed }) {
     const other = await saver.again(w.key, look!);
     if (other === 'saved') toast('Saved.'); else if (other) { setLook(other); setMoved(true); }
   });
+  // The list can move under a finger, and this may be the only copy. So the message names the change and stays.
+  const undo = () => toast(`Dropped, and not made again: ${w.words}`, { stay: true, action: { label: 'Undo', run: () => void attempt(async () => {
+    try { if (!saver.undrop(w.key)) toast('That change was settled in the meantime, so it was not put back.'); } catch (e) { undo(); throw e; }
+  }) } });
   return (
     <div className="notice">
       <h2>{w.words}</h2>
@@ -86,7 +90,7 @@ function Choose({ w }: { w: Listed }) {
       {problem && <p role="alert">What is there now could not be read. This tries again when the connection is back.</p>}
       <div className="actions">
         {look?.again !== null && <button type="button" className="button small primary" disabled={!look || w.busy || !connected} onClick={again}>Make this change again</button>}
-        <button type="button" className="button small" disabled={w.busy} onClick={() => { saver.drop(w.key); toast('Dropped. It was not made again.'); }}>Drop it</button>
+        <button type="button" className="button small" disabled={w.busy} onClick={() => { if (saver.drop(w.key)) undo(); }}>Drop it</button>
       </div>
     </div>
   );

@@ -60,6 +60,8 @@ export function saver(a: Around) {
   const sending = new Set<string>();
   const promised = new Map<string, Promised>();
   const busy = new Set<string>();
+  /** What the person gave up on this page, for when they want it back. It goes with the page and with the session. */
+  const dropped = new Map<string, Waiting>();
   let wake: (() => void)[] = [], over = false, forgotten = false;
   /** Once it is over nothing wakes this any more, and the lock has to be free for whoever comes next. */
   const beat = () => (over ? Promise.resolve() : new Promise<void>((r) => { wake.push(r); }));
@@ -218,7 +220,7 @@ export function saver(a: Around) {
     return outcome;
   }
 
-  const halt = () => { over = true; const now = wake; wake = []; for (const f of now) f(); };
+  const halt = () => { over = true; dropped.clear(); const now = wake; wake = []; for (const f of now) f(); };
 
   /** Another tab changed the list. A change that tab settled is settled here too. */
   function heard() {
@@ -324,10 +326,26 @@ export function saver(a: Around) {
       } finally { busy.delete(key); a.changed(); }
     },
 
-    /** Give a change up. Only the person does this. */
-    drop(key: string) {
+    /** Give a change up. Only the person does this. False when it was settled already. */
+    drop(key: string): boolean {
       const w = find(key);
-      if (w) settle(w, { error: new DomainError('dropped', 'You removed that change. It was not made again.') });
+      if (!w) return false;
+      settle(w, { error: new DomainError('dropped', 'You removed that change. It was not made again.') });
+      if (w.step === 'choose') dropped.set(key, w);
+      return true;
+    },
+
+    /**
+     * Take that back. The change is the person's to decide about again, as before, and nothing is sent.
+     * False when there is nothing to put back: another tab settled it, or this person signed out.
+     */
+    undrop(key: string): boolean {
+      const w = dropped.get(key), how = a.box.ended(a.who, key)?.how ?? 'dropped';
+      if (!w || over || gone() || how !== 'dropped' || find(key)) return false;
+      try { a.box.put(w); } catch { throw new DomainError('offline', 'This browser could not store the change, so it was not put back. Free up some space and try again.'); }
+      dropped.delete(key);
+      a.changed();
+      return true;
     },
 
     heard,
