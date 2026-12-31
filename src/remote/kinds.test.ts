@@ -184,3 +184,11 @@ it('says what becomes of a moved date when repeats are turned off, and nothing w
   const timed = await look('edit', edit(series({ dueTime: '09:00' })), repeats(null, { dueTime: '18:00' }));
   expect(timed.rows).toContainEqual({ name: 'Time on Sun, Jan 31', yours: '9:00 AM', now: '6:00 PM' });
 });
+
+it('says that finished steps are cleared when a task begins to repeat, with or without a date', async () => {
+  const on = (more: object): Set => (_s, w) => { Object.assign(date(w), { doneSubtasks: ['s'], ...more }); };
+  const names = async (set: Set) => (await look('edit', edit(series()), set)).rows!.map((r) => r.name).filter((n) => n.startsWith('Finished'));
+  expect(await names(on({ scheduledDate: '2027-01-05', dueDate: '2027-01-05' }))).toEqual(['Finished steps on Tue, Jan 5']);
+  expect(await names(on({ scheduledDate: null, dueDate: null }))).toEqual(['Finished steps']);
+  expect((await look('edit', edit({ ...run, title: 'Swim' }), on({}))).rows!.map((r) => r.name)).toEqual(['Name']);
+});

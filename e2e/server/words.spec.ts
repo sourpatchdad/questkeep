@@ -520,3 +520,22 @@ test('a form that comes back does not say that one date was changed when it was 
   await page.getByRole('dialog').getByRole('radio', { name: 'Every date' }).check({ force: true });
   await expect(page.getByText('You also changed only this date.')).toBeVisible();
 });
+
+test('a form for a task that another device made repeat comes back as it was, also from an earlier version', async ({ page }) => {
+  await own(page);
+  await add(page, 'Water plants');
+  const other = await second(page);
+  await page.getByRole('button', { name: /^Water plants/ }).click();
+  await page.getByLabel('Notes').fill('All of them');
+  await other.getByRole('button', { name: /^Water plants/ }).click();
+  await other.getByRole('radio', { name: 'After I finish it' }).check({ force: true });
+  await other.getByRole('button', { name: 'Save', exact: true }).click();
+  await toast(other, 'Saved.');
+  // An earlier version did not write down which part was changed.
+  await page.evaluate(() => { const k = Object.keys(sessionStorage).find((x) => x.endsWith('.editor'))!, form = JSON.parse(sessionStorage.getItem(k)!) as { by?: object }; delete form.by; sessionStorage.setItem(k, JSON.stringify(form)); });
+  page.on('dialog', (d) => void d.accept());
+  await page.reload();
+  await expect(page.getByLabel('Notes')).toHaveValue('All of them');
+  await expect(page.getByText('You also changed')).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByRole('radio', { name: /^Only/ })).toHaveCount(0);
+});

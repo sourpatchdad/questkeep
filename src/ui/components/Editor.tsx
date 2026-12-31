@@ -64,7 +64,7 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   const whole = start?.task ? refusal('edit', { me, role: space.me.role, createdBy: start.task.createdBy, assigneeId: holderOf(start.task, start.row?.assigneeId ?? null) }) : null;
   const [scope, setScope] = useState<'series' | 'one'>(kept ? kept.scope : whole && start?.one && !refusal('edit', start.row!.standing) ? 'one' : 'series');
   const [series, setSeries] = useState<TaskDraft>(kept?.series ?? start?.series ?? emptyDraft(user.timezone));
-  const [one, setOne] = useState<TaskDraft | null>(kept?.one ?? start?.one ?? null);
+  const [one, setOne] = useState<TaskDraft | null>(kept ? kept.one : start?.one ?? null);
   const [tags, setTags] = useState(kept?.tags ?? { series: (start?.series.tags ?? []).join(', '), one: (start?.one?.tags ?? []).join(', ') });
   const [step, setStep] = useState(kept?.step ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +91,7 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   /** Whether the person changed this part. A form that comes back remembers, because the task may be different by now. */
   const changed = (part: 'series' | 'one') => {
     const now = JSON.stringify([part === 'one' ? one : series, tags[part]]), first = start?.[part] ?? null;
-    return kept ? kept.by[part] || now !== JSON.stringify([kept[part], kept.tags[part]]) : now !== JSON.stringify([first, (first?.tags ?? []).join(', ')]);
+    return kept ? kept.by?.[part] || now !== JSON.stringify([kept[part], kept.tags[part]]) : now !== JSON.stringify([first, (first?.tags ?? []).join(', ')]);
   };
   const by = { series: changed('series'), one: changed('one') };
   const keep = (sent: string | null) => {
