@@ -17,7 +17,7 @@ A pull request can reuse a pass from the main branch, and that pass may have bee
 
 | Test | Failed in | What is known |
 |---|---|---|
-| A late answer closes only the form it belongs to | [WebKit with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/53016615424) | The notes typed into the form were not there, and the cursor was still in the field. Not reproduced. Nothing found in the app empties the field, and the text most likely never reached the page. That is not proven, so it stays here. The test now also checks the text right after typing. When that check fails, the text never arrived. When the later one fails, the app lost it, and that is a fault to fix |
+| A late answer closes only the form it belongs to | [WebKit with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/53016615424) | The notes typed into the form were not there, and the cursor was still in the field. Not reproduced. Nothing found in the app empties the field, and the text most likely never reached the page. That is not proven, so it stays here. The test now also checks the text right after typing. When that check fails, the text was gone before the answer came: it never arrived, or the app dropped it at once. When only the later one fails, it was lost after that, and that is a fault to fix |
 
 ## Settled
 

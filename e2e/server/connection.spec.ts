@@ -305,10 +305,11 @@ test('a late answer closes only the form it belongs to', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: /^Water the ferns/ }).click();
   await page.getByLabel('Notes').fill('Not the cactus');
-  // Checked twice, so a failure says whether the text never arrived or was lost with the answer.
+  // Checked twice, so a failure says whether the text was gone before the answer came or only after it.
   await expect(page.getByLabel('Notes')).toHaveValue('Not the cactus');
   line.writes('open');
-  await settled(page);
+  // Watched for from the start, because the next jump may take the message away again.
+  await Promise.all([page.locator('.toast', { hasText: 'Saved.' }).waitFor(), settled(page)]);
   await expect(page.getByLabel('Notes')).toHaveValue('Not the cactus');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
