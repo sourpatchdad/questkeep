@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { STATUS } from '../../src/domain/errors.ts';
-import { add, coins, finish, go, NOW, own, quick, task, tellTime, toast } from '../helpers.ts';
+import { add, arrive, coins, finish, go, NOW, own, quick, task, tellTime, toast } from '../helpers.ts';
 import { beat, checking, connection, held, inTime, makeAgain, settled } from './kit.ts';
 
 for (const [how, way] of [['is lost', 'unheard'], ['is a page from a proxy', 'proxy'], ['never comes because the save never arrived', 'lost']] as const) {
@@ -130,10 +130,14 @@ test('after a minute the person can compare and make the change again, and a lat
 test('a change that waited more than a day is never sent again by itself', async ({ page }) => {
   await own(page);
   const line = await connection(page);
-  line.all('lost');
+  // Only saves are lost at first. An app that has already noticed a lost connection sends nothing.
+  line.writes('lost');
   await quick(page).fill('Oil the gate');
   await quick(page).press('Enter');
   await expect(checking(page)).toBeVisible();
+  line.all('lost');
+  // A last question may still be out, and its answer would have the save tried once more.
+  await inTime(page, page.locator('.offline'));
   const before = line.sent.length;
   await beat(page, 25 * 3_600_000);
   line.all('open');
@@ -354,6 +358,25 @@ test('dates from months ago are fetched when someone goes looking, and can be re
   await page.getByRole('checkbox', { name: 'Reopen Paint the fence' }).click();
   await go(page, 'all');
   await expect(finish(page, 'Paint the fence')).toHaveCount(1);
+});
+
+test('a new person sees Today only once their character is there, so nothing moves under a press', async ({ page }, info) => {
+  await arrive(page);
+  await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible();
+  let letGo = () => {};
+  const until = new Promise<void>((r) => { letGo = r; });
+  await page.route('**/api/state*', async (route) => { await until; await route.fallback(); });
+  const [answer] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/me/character')), page.getByRole('button', { name: 'Skip for now' }).click()]);
+  expect(answer.ok()).toBe(true);
+  const today = page.getByRole('heading', { name: 'Today', exact: true });
+  await expect(page.getByText('Your character is saved. Opening Questkeep.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Skip for now' })).toBeDisabled();
+  await expect(today).toHaveCount(0);
+  letGo();
+  await expect(today).toBeVisible();
+  // At once, not a moment later. A phone has no room for the panel.
+  if (info.project.name === 'desktop') expect(await page.getByRole('button', { name: 'Hide character panel' }).count()).toBe(1);
+  await expect(page).toHaveURL(/#\/today$/);
 });
 
 test('moving a task to another day keeps its time', async ({ page }) => {

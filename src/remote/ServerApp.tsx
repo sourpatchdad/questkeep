@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DomainError } from '../domain/errors.ts';
 import { APP_NAME } from '../ui/components/Shell.tsx';
 import { Guard } from '../ui/components/Guard.tsx';
 import { Mark } from '../ui/components/Sprite.tsx';
 import { Frame, useFrame, type Pages } from '../ui/Frame.tsx';
 import { FirstCharacter } from '../ui/pages/CharacterPage.tsx';
 import { go, useRoute } from '../ui/router.ts';
-import { useAppData, useMedia, type Link } from '../ui/state.tsx';
+import { useAppData, useFirstCharacter, useMedia, type Link } from '../ui/state.tsx';
 import { AccountPage, PeoplePage, ServerContext, SettingsPage, SpacesPage } from './AccountPages.tsx';
 import { Banner } from './Banner.tsx';
 import { Door } from './Door.tsx';
@@ -120,7 +119,7 @@ function Opened({ session, server, version, status, restored, seen, stopped }: {
   const data = loaded.state === 'ready' ? loaded.data : null;
   const frame = useFrame(data, PAGES);
   const { page } = useRoute();
-  const [problem, setProblem] = useState('');
+  const first = useFirstCharacter(page, data);
   const typed = useMemo(() => typedText(sessionStorage, me), [me]);
   const link = useMemo<Link>(() => ({ connected: status.connected, unsettled: new Map(status.waiting.flatMap((w) => w.touches.map((t) => [t, w.step] as const))), waiting: new Map(status.waiting.map((w) => [w.key, w.step])), knows: server.saver.knows, epoch: server.epoch, typed }), [status, server, typed]);
   // The text is kept through a reload, but not once the tab is closed, and the browser does not say which one this is.
@@ -130,19 +129,15 @@ function Opened({ session, server, version, status, restored, seen, stopped }: {
     return () => removeEventListener('beforeunload', warn);
   }, [typed]);
   const context = useMemo(() => ({ server, status, session, typed, left: () => stopped('signed-out') }), [server, status, session, typed, stopped]);
-  // Its choice is at the top of every other page.
-  const elsewhere = page === 'welcome' && link.unsettled.get('character') === 'choose';
+  // What to do about a save without an answer is offered at the top of every other page, and not on this one.
+  const elsewhere = page === 'welcome' && status.waiting.some((w) => w.touches.includes('character') && (w.step === 'choose' || (w.long && status.connected)));
   useEffect(() => { if (elsewhere) go('today'); }, [elsewhere]);
 
   if (loaded.state === 'loading') return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
   if (!data) return <Away retry={retry} />;
   const banner = <Banner restored={restored} seen={seen} />;
-  if (page === 'welcome' && !data.character) {
-    const save = async (v: Parameters<typeof s.people.saveCharacter>[1]) => {
-      setProblem('');
-      try { await s.people.saveCharacter(me, v); go('today'); } catch (e) { if (!(e instanceof DomainError)) console.error(e); setProblem(e instanceof DomainError ? e.message : 'That did not save. Try again.'); }
-    };
-    return <FirstCharacter save={save} name={data.user.name.slice(0, 24)} problem={link.unsettled.has('character') ? 'Checking whether your character was saved. This page goes on by itself.' : status.connected ? problem : 'Not connected. Changes cannot be saved right now.'} />;
+  if (first) {
+    return <FirstCharacter save={(v) => s.people.saveCharacter(me, v)} name={data.user.name.slice(0, 24)} problem={link.unsettled.has('character') ? 'Checking whether your character was saved. This page goes on by itself.' : status.connected ? undefined : 'Not connected. Changes cannot be saved right now.'} />;
   }
   return (
     <Guard place={page} fallback={<Cover title="This screen stopped working"><p>Your tasks are on the server and are not affected. Reload to carry on.</p><button type="button" className="button primary" onClick={() => location.reload()}>Reload</button></Cover>}>

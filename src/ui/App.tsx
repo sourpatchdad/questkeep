@@ -12,7 +12,7 @@ import { FirstCharacter } from './pages/CharacterPage.tsx';
 import { SettingsPage, SpacesPage } from './pages/SettingsPages.tsx';
 import { Trouble, type Problem } from './pages/Trouble.tsx';
 import { go, useRoute } from './router.ts';
-import { useAppData, useMedia } from './state.tsx';
+import { useAppData, useFirstCharacter, useMedia } from './state.tsx';
 import { World } from './world/World.tsx';
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -44,12 +44,14 @@ function Opened({ s, version }: { s: Services; version: number }) {
   const data = loaded.state === 'ready' ? loaded.data : null;
   const frame = useFrame(data, PAGES);
   const { page } = useRoute();
+  const first = useFirstCharacter(page, data);
   if (loaded.state === 'loading') return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;
   if (loaded.state === 'failed') return <Trouble problem="unread" retry={retry} s={s} setAside={s.session.setAside} />;
   if (loaded.state === 'damaged') return <Trouble problem="inconsistent" detail={loaded.reason} retry={retry} s={s} setAside={s.session.setAside} />;
   if (!data) return <Welcome s={s} />;
   const me = data.session.actorId;
-  if (page === 'welcome' && !data.character) return <FirstCharacter save={async (v) => { await s.people.saveCharacter(me, v); await s.people.updateSettings(me, { name: v.name }); go('today'); }} />;
+  // The character comes last, because the page goes on once it is there.
+  if (first) return <FirstCharacter save={async (v) => { await s.people.updateSettings(me, { name: v.name }); await s.people.saveCharacter(me, v); }} />;
   return <Frame s={s} device={s} data={data} setSpace={setSpace} frame={frame} />;
 }
 

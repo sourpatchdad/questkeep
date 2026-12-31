@@ -6,6 +6,7 @@ import { DYES, EYE_COLORS, HAIR_COLORS, SKIN_TONES, type Swatch } from '../../ar
 import { ACCESSORIES, BOTTOMS, SHOES, TOPS } from '../../art/character/wear.ts';
 import { STARTER_LOOK } from '../../art/character/starter.ts';
 import { BUILDS } from '../../domain/appearance.ts';
+import { DomainError } from '../../domain/errors.ts';
 import { Choice, Field } from '../components/kit.tsx';
 import { APP_NAME, PageHead } from '../components/Shell.tsx';
 import { CharacterSprite, Mark } from '../components/Sprite.tsx';
@@ -39,7 +40,7 @@ function Tiles({ label, list, value, look, prop, onPick, portrait = true }: { la
   );
 }
 
-export function CharacterForm({ first = false, onDone, onSkip, extra }: { first?: boolean; onDone: (v: { name: string; pronouns: string; appearance: Appearance }) => Promise<void>; onSkip?: () => void; extra?: { name: string; pronouns: string; appearance: Appearance } }) {
+export function CharacterForm({ first = false, busy = false, onDone, onSkip, extra }: { first?: boolean; busy?: boolean; onDone: (v: { name: string; pronouns: string; appearance: Appearance }) => Promise<void>; onSkip?: () => void; extra?: { name: string; pronouns: string; appearance: Appearance } }) {
   const phone = useMedia('(max-width: 719px)');
   const still = useMedia('(prefers-reduced-motion: reduce)');
   const [look, setLook] = useState<Appearance>(extra?.appearance ?? STARTER_LOOK);
@@ -90,7 +91,7 @@ export function CharacterForm({ first = false, onDone, onSkip, extra }: { first?
     </>,
   };
   return (
-    <form className="maker" onSubmit={(e) => { e.preventDefault(); if (!name.trim()) { setProblem('Give your character a name.'); document.getElementById('character-name')?.focus(); return; } void onDone({ name, pronouns, appearance: look }); }}>
+    <form className="maker" onSubmit={(e) => { e.preventDefault(); if (busy) return; if (!name.trim()) { setProblem('Give your character a name.'); document.getElementById('character-name')?.focus(); return; } void onDone({ name, pronouns, appearance: look }); }}>
       <div className="maker-stage">
         <div className="maker-ground" role="img" aria-label={`Preview: ${tone?.name} skin, ${HAIR_STYLES.find((h) => h.id === look.hair)?.name.toLowerCase()} hair`}><CharacterSprite look={look} scale={phone ? 3 : 6} animation={pose} still={still} /></div>
         <div className="actions">
@@ -109,8 +110,8 @@ export function CharacterForm({ first = false, onDone, onSkip, extra }: { first?
         {sections[part]}
       </div>
       <div className="maker-foot">
-        {onSkip && <button type="button" className="button" onClick={onSkip}>{first ? 'Skip for now' : 'Cancel'}</button>}
-        <button type="submit" className="button primary">{first ? 'Save and start' : 'Save character'}</button>
+        {onSkip && <button type="button" className="button" disabled={busy} onClick={onSkip}>{first ? 'Skip for now' : 'Cancel'}</button>}
+        <button type="submit" className="button primary" disabled={busy}>{first ? 'Save and start' : 'Save character'}</button>
       </div>
     </form>
   );
@@ -129,11 +130,24 @@ export function CharacterPage() {
 type Form = { name: string; pronouns: string; appearance: Appearance };
 
 /** The first thing a new person makes. Skipping it gives the starter traveler, who can change later. */
-export function FirstCharacter({ save, name = 'Traveler', problem }: { save: (v: Form) => Promise<void>; name?: string; problem?: string }) {
+export function FirstCharacter({ save, name = 'Traveler', problem }: { save: (v: Form) => Promise<unknown>; name?: string; /** Said in place of what the last save ran into. */ problem?: string }) {
+  const [step, setStep] = useState<'open' | 'saving' | 'saved'>('open');
+  const [refused, setRefused] = useState('');
+  // Nothing can be pressed again until this page goes on. A second press would replace the character that was just saved.
+  const send = async (v: Form) => {
+    setStep('saving');
+    setRefused('');
+    try { await save(v); setStep('saved'); } catch (e) {
+      if (!(e instanceof DomainError)) console.error(e);
+      setRefused(e instanceof DomainError ? e.message : 'That did not save. Try again.');
+      setStep('open');
+    }
+  };
+  const wrong = problem ?? refused;
   return (
     <main className="first">
-      <header><div className="brand"><Mark /><span>{APP_NAME}</span></div><h1>Create your character</h1><p>Everything here is free, and you can change it any time.</p>{problem && <p className="problem" role="alert">{problem}</p>}</header>
-      <CharacterForm first onDone={save} onSkip={() => void save({ name, pronouns: '', appearance: STARTER_LOOK })} />
+      <header><div className="brand"><Mark /><span>{APP_NAME}</span></div><h1>Create your character</h1><p>Everything here is free, and you can change it any time.</p>{step === 'saved' ? <p role="status">Your character is saved. {problem ? 'This page goes on once Questkeep answers.' : 'Opening Questkeep.'}</p> : wrong && <p className="problem" role="alert">{wrong}</p>}</header>
+      <CharacterForm first busy={step !== 'open'} onDone={send} onSkip={() => void send({ name, pronouns: '', appearance: STARTER_LOOK })} />
     </main>
   );
 }

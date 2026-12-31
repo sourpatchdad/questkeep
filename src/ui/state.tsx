@@ -9,6 +9,7 @@ import type { AppData, Loaded } from '../services/load.ts';
 import type { DueReminder } from '../services/reminders.ts';
 import type { Expected } from '../services/tasks.ts';
 import { browserChannel } from './notify.ts';
+import { goInstead } from './router.ts';
 import { celebrate } from './events.ts';
 
 export interface Toast { id: number; /** Stays until someone closes it. */ stay?: boolean; text: string; tone: 'plain' | 'reward' | 'error'; action?: { label: string; run: () => void } }
@@ -116,6 +117,23 @@ export function useAppData(s: SharedServices, version: number) {
   const setSpace = useCallback((id: Id) => { localStorage.setItem(SPACE_KEY, id); setSpaceId(id); }, []);
   const retry = useCallback(() => setAgain((n) => n + 1), []);
   return { loaded, setSpace, retry };
+}
+
+/**
+ * Whether to show the page where a new person makes their character. It goes on to Today once that character has loaded.
+ * Going on sooner would open Today without it, and the page would then jump aside under someone's finger.
+ * A character from before, such as while someone starts over, does not count.
+ */
+export function useFirstCharacter(page: string, data: AppData | null): boolean {
+  const making = useRef(false);
+  const here = page === 'welcome', has = data && !!data.character;
+  useEffect(() => {
+    if (!here) making.current = false;
+    else if (has === false) making.current = true;
+    else if (has && making.current) goInstead('today');
+  }, [here, has]);
+  // Until the address has changed too, so Today is drawn once, with everything on it.
+  return here && (has === false || making.current);
 }
 
 /** Messages live above the signed-in person, so one can outlast a restore that changes who that is. */

@@ -191,7 +191,7 @@ export function Toasts({ list, drop }: { list: Toast[]; drop: (id: number) => vo
   );
 }
 
-const WITH_SCENE = new Set(['today', 'upcoming', 'inbox', 'lists', 'list', 'all', 'completed']);
+const WITH_SCENE = new Set(['welcome', 'today', 'upcoming', 'inbox', 'lists', 'list', 'all', 'completed']);
 
 export function Shell({ children, banner }: { children: ReactNode; /** Above every page, for what someone has to know wherever they are. */ banner?: ReactNode }) {
   const { page } = useRoute();
