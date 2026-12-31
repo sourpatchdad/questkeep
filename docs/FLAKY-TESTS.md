@@ -25,7 +25,7 @@ Dates are in UTC. GitHub deletes old logs, so each cause has to make sense witho
 
 | Test | Failed in | Cause | Settled by |
 |---|---|---|---|
-| A late answer closes only the form it belongs to | [Chromium with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/53016615424) | Test. It moved the clock while a question to the server was out. That did nothing, and the next question came after the test had stopped waiting. Reproduced with slow answers | `36ae8e4` |
+| A late answer closes only the form it belongs to | [Chromium with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/53016615424) | Test. It moved the clock while a question to the server was out. That did nothing, and the next question came after the test had stopped waiting. Reproduced with slow answers. The test now waits without moving the clock | `9659a05` |
 | An invitation makes one account | [Firefox with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52993943217) | App. The list of people loaded and pushed the button down during a press. The movement was reproduced, the failed run itself was not | `efc47d8` |
 | Every third Tuesday, quarterly | [Firefox with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52903999318) | App. Today opened before the character had loaded and then moved. The lost press itself was not reproduced | `decb63f` |
 | A change that waited more than a day | [The same run](https://github.com/sourpatchdad/questkeep/actions/runs/52903999318) | Test. It cut the connection while the page was still loading, so the app refused the save. Not reproduced | `decb63f` |
