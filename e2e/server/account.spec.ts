@@ -30,6 +30,31 @@ async function signIn(page: Page, name: string, password = WORDS) {
 }
 const linkOf = async (page: Page) => page.getByRole('dialog').getByLabel('Link', { exact: true }).inputValue();
 
+test('the button to invite someone stays in its place while the list of people loads or fails', async ({ page }) => {
+  await start(page, { name: 'Robin', admin: true });
+  let answer = () => {}, works = true;
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route('**/api/admin/people', async (route) => { await held; return works ? route.fallback() : route.abort(); });
+  const invite = page.getByRole('button', { name: 'Invite someone' }), me = page.getByRole('listitem').filter({ hasText: '(you)' });
+  const place = async () => (await invite.boundingBox())!.y;
+  await go(page, 'people');
+  await expect(invite).toBeVisible();
+  await expect(me).toHaveCount(0);
+  const before = await place();
+  answer();
+  await expect(me).toBeVisible();
+  expect(await place()).toBe(before);
+
+  works = false;
+  await go(page, 'today');
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await go(page, 'people');
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(await place()).toBe(before);
+  await invite.click();
+  expect(await linkOf(page)).toContain('/join#');
+});
+
 test('an invitation makes one account, and the person who sent it sees nothing inside', async ({ page }, info) => {
   await start(page, { name: 'Robin', admin: true });
   await go(page, 'people');
