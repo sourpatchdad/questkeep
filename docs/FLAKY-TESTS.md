@@ -11,7 +11,7 @@ A flaky test passes and fails with the same files. This page lists every one tha
 
 No test is retried by itself, so a flaky test shows as a failed check.
 
-A pull request can reuse a pass from the main branch, and that pass may have been luck. The main branch runs every check after each merge and never reuses one. While a test is on the open list, choose Re-run on a pull request whose check for it was skipped. That runs the check in full.
+A pull request can reuse a pass from the main branch, and that pass may have been luck. The main branch runs every check after each merge and never reuses one. While a test is on the open list, choose Re-run on a pull request whose check for it was skipped. That runs the check in full. Do it again after every new push, because a push starts over and can skip the check again.
 
 ## Open
 
@@ -19,16 +19,19 @@ None.
 
 ## Settled
 
+Dates are in UTC. GitHub deletes old logs, so each cause has to make sense without them.
+
 | Test | Failed in | Cause | Settled by |
 |---|---|---|---|
 | An invitation makes one account | [Firefox with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52993943217) | App. The list of people loaded and pushed the button down during a press. The movement was reproduced, the failed run itself was not | `efc47d8` |
 | Every third Tuesday, quarterly | [Firefox with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52903999318) | App. Today opened before the character had loaded and then moved. The lost press itself was not reproduced | `decb63f` |
-| A change that waited more than a day | [The same run](https://github.com/sourpatchdad/questkeep/actions/runs/52903999318) | Test. It cut the connection while the page was still loading, so the app refused the save | `decb63f` |
-| What was typed for one date comes back | [WebKit with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52901440604) | Test. It pressed a choice while the form was still sliding in | `dbfa2ff` |
+| A change that waited more than a day | [The same run](https://github.com/sourpatchdad/questkeep/actions/runs/52903999318) | Test. It cut the connection while the page was still loading, so the app refused the save. Not reproduced | `decb63f` |
+| What was typed for one date comes back | [WebKit with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52901440604) | Test. It most likely pressed a choice while the form was still sliding in. Not reproduced | `dbfa2ff` |
 | A change that waits is never sent to a restored server | [Firefox and WebKit with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52894532147) | Test. A page may ask once more before it knows about the restore, and the test did not allow for that | `9ac3414` |
 | A new password and tidying up never deadlock | [Server, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52837135338) | Test. On a fast machine one side finished before the other began | `89ad0df` |
 | A new schedule leaves finished dates alone | [WebKit, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52824515619) | Test. It looked while the page before was still on screen | `61883a9` |
-| A restore shows what it holds first | [WebKit, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52766392640) | App. Settings moved while names and copies loaded | `a42f495`, `983f642` |
-| Turning off repeats shows who will have the task | [WebKit, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52764587776) | Test. It pressed a choice while the form was still sliding in | `62c2ac3` |
+| A restore shows what it holds first | [WebKit, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52766392640) | App. The names of the demo people loaded and most likely pushed a button down during a press. Not reproduced | `a42f495` |
+| Turning off repeats shows who will have the task | [WebKit, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52764587776) | Test. It probably pressed a choice before the form had settled. Not reproduced | `62c2ac3` |
+| A read that fails is an error with a retry | [Chromium, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52679526786), and [the next run](https://github.com/sourpatchdad/questkeep/actions/runs/52680151717) | Test. It most likely reloaded before the task was saved. Not reproduced | `0c8f236` |
 
-Five of these nine come from something that moved while a test pressed it. When you add something that loads after its page, put it where it moves nothing a person may be pressing.
+In five of these ten, something most likely moved while a test pressed it. When you add something that loads after its page, put it where it moves nothing a person may be pressing.
