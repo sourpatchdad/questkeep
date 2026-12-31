@@ -40,20 +40,44 @@ for (const [when, how] of [['before it saved the change', 'inside'], ['after it 
   });
 }
 
-test('a change that waits is never sent to a restored server', async ({ browser }) => {
-  const page = await someone(browser, { username: 'robin', password: 'three-made-up-words' });
+for (const [when, late] of [['', false], [', also when an answer from before the restore comes in after it', true]] as const) test(`a restored server never saves a change that waits${when}`, async ({ browser }) => {
+  const username = `robin${Date.now().toString(36)}`, page = await someone(browser, { username, password: 'three-made-up-words' });
   await add(page, 'Water the ferns');
-  let lose = true;
-  const sent: string[] = [];
-  await page.route('**/api/spaces/*/tasks', (route) => { sent.push(route.request().headers()['idempotency-key']!); return lose ? route.abort() : route.fallback(); });
+  let lose = true, hold: boolean = late, letGo = () => {}, caught = () => {};
+  const opened = new Promise<void>((r) => { letGo = r; }), inHand = new Promise<void>((r) => { caught = r; });
+  const sent: { key: string; epoch: string; status?: number }[] = [];
+  await page.route('**/api/spaces/*/tasks', async (route) => {
+    const h = route.request().headers(), one: (typeof sent)[number] = { key: h['idempotency-key']!, epoch: h['questkeep-epoch']! };
+    sent.push(one);
+    if (lose) return route.abort();
+    const answer = await route.fetch();
+    one.status = answer.status();
+    return route.fulfill({ response: answer });
+  });
+  // The server says that all is well, is restored, and only then does the page hear the first part.
+  await page.route('**/api/changes', async (route) => {
+    if (!hold) return route.fallback();
+    hold = false;
+    const answer = await route.fetch();
+    caught();
+    await opened;
+    return route.fulfill({ response: answer });
+  });
   await quick(page).fill('Oil the gate');
   await quick(page).press('Enter');
   await expect(checking(page)).toBeVisible();
+  if (late) await inHand;
   await page.request.get('/test/restore');
   lose = false;
+  letGo();
+  const signIn = page.getByRole('heading', { name: 'Sign in' });
+  if (late) await expect(signIn).toBeVisible(); else await inTime(page, signIn);
+  // Until it knows, the page may ask once more. That names the data from before, so the server refuses it.
   const old = sent.length;
-  await inTime(page, page.getByRole('heading', { name: 'Sign in' }));
-  await page.getByLabel('Username').fill('robin');
+  if (late) expect(old).toBeGreaterThan(1);
+  expect(new Set(sent.map((s) => s.key + s.epoch)).size).toBe(1);
+  expect(sent.filter((s) => s.status === undefined || s.status >= 400)).toHaveLength(old);
+  await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password', { exact: true }).fill('three-made-up-words');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'This server was restored from a backup' })).toBeVisible();
@@ -67,7 +91,8 @@ test('a change that waits is never sent to a restored server', async ({ browser 
   await page.getByRole('button', { name: 'Make this change again' }).click();
   await settled(page);
   expect((await held(page)).titles).toEqual(['Oil the gate']);
-  expect(sent.at(-1)).not.toBe(sent[0]);
+  expect(sent.at(-1)!.key).not.toBe(sent[0]!.key);
+  expect(sent.at(-1)!.epoch).not.toBe(sent[0]!.epoch);
   await page.reload();
   await expect(finish(page, 'Oil the gate')).toHaveCount(1);
   await settled(page);

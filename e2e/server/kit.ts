@@ -39,9 +39,10 @@ export const beat = (page: Page, ms = 5_100) => page.clock.fastForward(ms);
 export const checking = (page: Page) => page.getByText('Checking whether this was saved:');
 /** Something that shows once the server has been asked again, however often that takes. */
 export const inTime = (page: Page, what: Locator) => expect(async () => { if (!(await what.count())) { await beat(page); throw new Error('Not yet'); } }).toPass({ timeout: 8_000, intervals: [100, 250, 500] });
-/** Nothing waits any more. The app asks again every five seconds, so those are let pass quickly. */
+/** Nothing waits any more, and the page is connected, without which it refuses to save. The app asks again every five seconds, so those are let pass quickly. */
 export const settled = (page: Page) => expect(async () => {
   if (await page.getByRole('region', { name: 'Changes to look at' }).count()) { await beat(page); throw new Error('A change still waits'); }
+  if (await page.getByText('Not connected.').count()) { await beat(page); throw new Error('Not connected yet'); }
 }).toPass({ timeout: 8_000, intervals: [100, 250, 500] });
 
 /** A server and database of a test's own, which it may stop, restart, and restore. */
