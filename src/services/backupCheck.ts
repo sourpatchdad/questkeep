@@ -1,6 +1,6 @@
 import { STORES, type Meta, type StoreName, type Stores } from '../data/db.ts';
 import { knownAppearance } from '../domain/appearance.ts';
-import { checkLook, findItem, SLOTS } from '../domain/catalog.ts';
+import { checkLook, findItem, hasCoat, SLOTS } from '../domain/catalog.ts';
 import { isDate, isTime, isZone } from '../domain/dates.ts';
 import { validateRule, WEEKDAYS, type RecurrenceRule } from '../domain/recurrence.ts';
 import { REWARDS } from '../domain/rewards.ts';
@@ -78,7 +78,7 @@ const ROWS: Record<StoreName, Check> = {
   }),
   reminders: shape({ id, taskId: id, workspaceId: id, userId: id, dueAt: ringing, fireAt: ringing, status: one('scheduled', 'dismissed'), deliveredAt: maybe(moment), attempts: whole(0, 1000), holdUntil: maybe(moment) }),
   characters: shape({ userId: id, name: text(24, 1), pronouns: text(24), appearance: (v) => (knownAppearance(v) ? null : 'uses an option this version does not have'), looks: list(shape({ id, name: text(24, 1), items: wornItems }), 8), createdAt: moment }),
-  inventory: shape({ id, userId: id, itemId: id, acquiredAt: moment, nickname: maybe(text(24, 1)) }),
+  inventory: shape({ id, userId: id, itemId: id, acquiredAt: moment, nickname: maybe(text(24, 1)) }, { coat: maybe(id) }),
   equipment: shape({ id, userId: id, slot: one(...SLOTS.map((s) => s.id)), itemId: id }),
   decorations: shape({ id, userId: id, itemId: id }),
   ledger: shape({ id, userId: id, kind: one('task-reward', 'task-reversal', 'purchase', 'demo-grant'), coins: whole(-1e9, 1e9), xp: whole(-1e9, 1e9), key: text(500, 1), occurrenceId: maybe(id), itemId: maybe(id), requestId: maybe(id), use: maybe(flag), createdAt: moment }),
@@ -206,6 +206,9 @@ export function checkStores(stores: Stores): CheckResult {
   const owned = new Set(inventory.map((i) => i.id));
   const owns = (row: { userId: string; itemId: string }) => owned.has(`${row.userId}:${row.itemId}`);
   for (const i of inventory) if (i.id !== `${i.userId}:${i.itemId}` || !people.has(i.userId) || !findItem(i.itemId) || !bought.has(i.id)) bad('An owned item is unknown or was never bought.');
+  // A later version may sell these. This one has no picture for them.
+  if (inventory.some((i) => findItem(i.itemId)?.upcoming)) bad('It has an item from a newer version of Questkeep. Update this one first.');
+  for (const i of inventory) if (!hasCoat(findItem(i.itemId) ?? {}, i.coat)) bad('A pet has a coat it does not come in.');
   if (bought.size !== inventory.length) bad('Something was bought but never delivered.');
   for (const e of equipment) if (e.id !== `${e.userId}:${e.slot}` || !owns(e)) bad('Someone is wearing an item they do not own.');
   for (const u of users) {

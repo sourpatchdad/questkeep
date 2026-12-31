@@ -147,7 +147,7 @@ export interface Reminder {
   holdUntil: number | null;
 }
 
-export type EquipSlot = keyof Loadout | 'pet';
+export type EquipSlot = keyof Loadout | 'pet' | 'petWear';
 export interface SavedLook { id: Id; name: string; items: Partial<Record<EquipSlot, Id | null>> }
 export interface Character {
   userId: Id;
@@ -166,6 +166,8 @@ export interface InventoryItem {
   acquiredAt: number;
   /** A pet's name. */
   nickname: string | null;
+  /** The coat a companion wears now, for one that comes in several. */
+  coat?: string | null;
 }
 
 export interface EquipmentSlot {

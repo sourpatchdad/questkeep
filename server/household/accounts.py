@@ -263,9 +263,10 @@ def recover(request: HttpRequest, token: str, password: str, device: str) -> Per
 
 
 def change_me(person: Person, name: str | None, zone: str | None, change: SettingsChange | None) -> Person:
-    # Reminders for all-day tasks follow the person, so changing either of these changes something in each of their spaces.
+    # Reminders for all-day tasks follow the person, and everyone in a space sees their name.
+    # So these change something in each of their spaces.
     moves = zone is not None or (change is not None and "all_day_reminder_time" in change.model_fields_set)
-    spaces = Space.objects.visible_to(person.pk).values_list("pk", flat=True) if moves else ()
+    spaces = Space.objects.visible_to(person.pk).values_list("pk", flat=True) if moves or name is not None else ()
     with changing(person.pk, spaces=spaces, people=[person.pk]) as work:
         me = work.people[person.pk]
         if name is not None:

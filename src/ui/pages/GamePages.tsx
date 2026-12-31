@@ -137,7 +137,7 @@ export function WardrobePage() {
     if (off.length) toast(`Put away ${listed(off)} to free your hands.`);
   });
   const current: SavedLook['items'] = equipped;
-  const filled = SLOTS.filter((x) => wearable.some((i) => i.slot === x.id)), empty = SLOTS.filter((x) => !filled.includes(x));
+  const filled = SLOTS.filter((x) => wearable.some((i) => i.slot === x.id)), empty = SLOTS.filter((x) => !filled.includes(x) && CATALOG.some((i) => i.slot === x.id));
   return (
     <>
       <PageHead title="Wardrobe"><Tabs here="wardrobe" /></PageHead>
@@ -156,7 +156,7 @@ export function WardrobePage() {
             <section className="looks">
               <h2>Saved looks</h2>
               <ul>
-                <li><button type="button" className="look" onClick={() => void attempt(() => s.shop.wearLook(me, { pet: equipped.pet ?? null }))}><CharacterSprite look={character.appearance} scale={2} still /><span>Starter clothes</span></button></li>
+                <li><button type="button" className="look" onClick={() => void attempt(() => s.shop.wearLook(me, { pet: equipped.pet ?? null, petWear: equipped.petWear ?? null }))}><CharacterSprite look={character.appearance} scale={2} still /><span>Starter clothes</span></button></li>
                 {character.looks.map((l) => (
                   <li key={l.id}>
                     <button type="button" className="look" onClick={() => void attempt(() => s.shop.wearLook(me, l.items))}><CharacterSprite look={character.appearance} loadout={wornOnly(l.items as Equipped)} scale={2} still /><span>{l.name}</span></button>

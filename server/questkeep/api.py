@@ -20,6 +20,7 @@ log = logging.getLogger("questkeep")
 api = NinjaAPI(title="Questkeep", version="1", docs_url=None, openapi_url=None, auth=accounts.current)
 api.add_router("", "questkeep.accounts.router")
 api.add_router("", "questkeep.tasks.router")
+api.add_router("", "questkeep.keep.router")
 
 # What the framework itself refuses, in our words.
 HTTP = {

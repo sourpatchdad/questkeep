@@ -13,6 +13,25 @@
     {"level":13,"title":"Hearthkeeper"},
     {"level":18,"title":"Elder of the Green"}
   ],
+  "listColors": [
+    "forest",
+    "amber",
+    "brick",
+    "lake",
+    "plum",
+    "slate"
+  ],
+  "listIcons": [
+    "leaf",
+    "home",
+    "briefcase",
+    "wrench",
+    "book",
+    "heart",
+    "cart",
+    "flag"
+  ],
+  "appearance": {"build":["slim","broad","round"],"skin":["porcelain","peach","honey","olive","amber","umber","chestnut","espresso"],"eyes":["bright","dot","wide","lashes","sleepy","smiling"],"eyeColor":["dark","brown","hazel","green","blue","gray"],"mouth":["smile","small","grin","side","neutral"],"detail":["none","blush","freckles","brows","stubble","beard","moustache","scar","beauty"],"hair":["tousled","crop","buzz","swept","curls","coils","bob","long","ponytail","bun","braids","locs","headscarf","none"],"hairColor":["ink","walnut","chestnut","copper","wheat","ash","snow","moss","plum","lake"],"top":["tee","shirt","jumper","vest"],"topDye":["forest","amber","brick","lake","plum","oat","bark","charcoal","rose","cloud"],"bottom":["trousers","shorts","skirt"],"bottomDye":["forest","amber","brick","lake","plum","oat","bark","charcoal","rose","cloud"],"shoes":["boots","shoes"],"shoeDye":["forest","amber","brick","lake","plum","oat","bark","charcoal","rose","cloud"],"accessory":["none","kerchief","glasses","headband","sash"],"accessoryDye":["forest","amber","brick","lake","plum","oat","bark","charcoal","rose","cloud"]},
   "permissions": [
     {"action":"finish","role":"member","holder":"nobody","created":true,"settled":true,"refusal":null},
     {"action":"finish","role":"member","holder":"nobody","created":true,"settled":false,"refusal":null},

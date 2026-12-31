@@ -10,6 +10,7 @@ export const SLOTS: readonly { id: EquipSlot; name: string }[] = [
   { id: 'head', name: 'Head' }, { id: 'face', name: 'Face' }, { id: 'neck', name: 'Neck' }, { id: 'outfit', name: 'Outfit' },
   { id: 'cloak', name: 'Cloak' }, { id: 'waist', name: 'Waist' }, { id: 'back', name: 'Bag' },
   { id: 'mainHand', name: 'Right hand' }, { id: 'offHand', name: 'Left hand' }, { id: 'pet', name: 'Pet' },
+  { id: 'petWear', name: 'Pet’s neck' },
 ];
 export const slotName = (s: EquipSlot) => SLOTS.find((x) => x.id === s)!.name;
 
@@ -25,12 +26,17 @@ export interface CosmeticItem {
   price: number;
   minLevel: number;
   description: string;
+  /** The looks a companion comes in, first the one it arrives in. Owning it includes all of them. */
+  coats?: readonly { id: string; name: string }[];
+  /** Not sold yet, because its art is not ready. Take this away to put it in the shop. */
+  upcoming?: true;
 }
 
 const item = (id: string, name: string, category: Category, slot: EquipSlot | null, price: number, description: string, extra: Partial<CosmeticItem> = {}): CosmeticItem =>
   ({ id, name, category, slot, price, minLevel: 1, description, ...extra });
 
-export const CATALOG: readonly CosmeticItem[] = [
+/** Everything a person can own, sold yet or not. */
+export const ITEMS: readonly CosmeticItem[] = [
   item('knit-cap', 'Pompom knit cap', 'headwear', 'head', 30, 'Brick-red wool with a cream cuff.'),
   item('straw-hat', 'Haymaker straw hat', 'headwear', 'head', 40, 'Wide shade for long afternoons.'),
   item('acorn-cap', 'Acorn cap', 'headwear', 'head', 50, 'Someone hollowed out a very large acorn.'),
@@ -69,6 +75,14 @@ export const CATALOG: readonly CosmeticItem[] = [
   item('pet-rabbit', 'Cream rabbit', 'pets', 'pet', 130, 'One ear is always listening.'),
   item('pet-bird', 'Bluebird', 'pets', 'pet', 120, 'Travels light.'),
   item('pet-fox', 'Red fox', 'pets', 'pet', 220, 'Followed you home from the trees.', { minLevel: 4 }),
+  item('pet-doodle', 'Goldendoodle', 'pets', 'pet', 180, 'All curls, and no idea how big it is.', {
+    coats: [{ id: 'golden', name: 'Golden' }, { id: 'cream', name: 'Cream' }, { id: 'cocoa', name: 'Cocoa' }], upcoming: true,
+  }),
+  item('pet-shepherd', 'Mini Australian Shepherd', 'pets', 'pet', 180, 'Rounds up anything that moves, including you.', {
+    coats: [{ id: 'red-tri', name: 'Red tri-color' }, { id: 'black-tri', name: 'Black tri-color' }, { id: 'blue-tri', name: 'Blue tri-color' }], upcoming: true,
+  }),
+  item('companion-collar', 'Leather collar', 'pets', 'petWear', 20, 'Soft leather with a round tag.', { upcoming: true }),
+  item('companion-bandana', 'Plaid bandana', 'pets', 'petWear', 25, 'Folded twice and tied at the back.', { upcoming: true }),
 
   item('decor-planter', 'Flower planter', 'garden', null, 45, 'Poppies and daisies for beside the step.'),
   item('decor-lantern-post', 'Path lantern', 'garden', null, 70, 'Lights the way after dark.'),
@@ -80,8 +94,13 @@ export const CATALOG: readonly CosmeticItem[] = [
   item('decor-flower-arch', 'Rose arch', 'garden', null, 180, 'Frames the front door in bloom.', { minLevel: 4 }),
 ];
 
-const BY_ID = new Map(CATALOG.map((i) => [i.id, i]));
+/** What the shop sells. */
+export const CATALOG: readonly CosmeticItem[] = ITEMS.filter((i) => !i.upcoming);
+const BY_ID = new Map(ITEMS.map((i) => [i.id, i]));
 export const findItem = (id: string): CosmeticItem | undefined => BY_ID.get(id);
+
+/** Whether an owned item can have this coat. Most things have none. */
+export const hasCoat = (it: Pick<CosmeticItem, 'coats'>, coat: string | null | undefined): boolean => (it.coats ? it.coats.some((c) => c.id === coat) : coat === null || coat === undefined);
 
 /** Why a set of worn items cannot be worn together, or null when it can. */
 export function checkLook(worn: Partial<Record<string, string | null>>): string | null {

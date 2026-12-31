@@ -8,7 +8,7 @@ from django.db import IntegrityError, transaction
 from pydantic import TypeAdapter
 
 from rules.dates import is_date, is_time, local_parts, to_instant
-from rules.draft import check_draft
+from rules.draft import check_draft, shorten
 from rules.errors import Refused
 from rules.permissions import Action, Role, holder_of, refusal
 from rules.recurrence import How, first_date, same_rule
@@ -85,7 +85,7 @@ def _moment(at: Any) -> int | None:
     return clock.to_ms(at) if at else None
 
 
-def _here(zone: str, task_zone: str, day: str | None, time: str | None) -> tuple[str, str] | None:
+def here(zone: str, task_zone: str, day: str | None, time: str | None) -> tuple[str, str] | None:
     """The same moment on the viewer's own calendar and clock, or None when nothing needs converting."""
     if not day or not time or zone == task_zone:
         return None
@@ -114,14 +114,14 @@ def task_wire(task: Task) -> Wire:
 def date_wire(task: Task, occ: Occurrence, zone: str) -> Wire:
     """One date as the app holds it. An open one also says when it is due and what that is for this viewer, so no device works it out."""
     is_open = occ.status == Status.OPEN
-    here = _here(zone, task.timezone, occ.due_date, occ.due_time) if is_open else None
+    seen = here(zone, task.timezone, occ.due_date, occ.due_time) if is_open else None
     due_at = to_instant(occ.due_date, occ.due_time, task.timezone) if is_open and occ.due_date and occ.due_time else None
     return {
         "id": str(occ.pk), "taskId": str(occ.task_id), "workspaceId": str(occ.space_id), "revision": occ.revision, "position": occ.position,
         "version": occ.version, "scheduledDate": occ.scheduled_date, "dueDate": occ.due_date, "dueTime": occ.due_time, "status": occ.status,
         "override": occ.override, "doneSubtasks": occ.done_steps, "settledAt": _moment(occ.settled_at), "settledBy": _id(occ.settled_by_id),
         "completions": occ.completions, "successorId": _id(occ.successor_id), "record": occ.record,
-        "dueAt": due_at, "here": {"date": here[0], "time": here[1]} if here else None,
+        "dueAt": due_at, "here": {"date": seen[0], "time": seen[1]} if seen else None,
     }  # fmt: skip
 
 
@@ -215,12 +215,12 @@ def _fill(task: Task, draft: TaskDraft, references: tuple[UUID | None, UUID | No
 def _agree(shown: Shown, zone: str, task: Task, occ: Occurrence | None) -> None:
     """The preview has to match what is about to be saved. When it does not, nothing is, and the answer says what the server makes of it."""
     day = occ.due_date if occ else None
-    here = _here(zone, task.timezone, day, occ.due_time if occ else None)
-    if (shown.date, shown.here) != (day, here):
+    seen = here(zone, task.timezone, day, occ.due_time if occ else None)
+    if (shown.date, shown.here) != (day, seen):
         raise Refused(
             "stale",
             "The dates came out differently than your screen showed. Check them, then save again.",
-            shown={"date": day, "here": {"date": here[0], "time": here[1]} if here else None},
+            shown={"date": day, "here": {"date": seen[0], "time": seen[1]} if seen else None},
         )
 
 
@@ -427,17 +427,12 @@ def set_state(actor: UUID, task_id: UUID, state: State) -> Wire:
         return _saved(task, _me(actor).timezone)
 
 
-def _shorten(text: str, units: int) -> str:
-    """Counted as the browser counts, and never through the middle of an emoji."""
-    return text.encode("utf-16-le")[: units * 2].decode("utf-16-le", "ignore")
-
-
 def duplicate(actor: UUID, task_id: UUID) -> Wire:
     with changing(actor, spaces=[space_of_task(actor, task_id)]) as work:
         task, _ = _task(work, task_id)
         me, now = _me(actor), clock.now()
         copy = Task(
-            space_id=task.space_id, title=f"{_shorten(task.title, 290)} (copy)", created_by=me, created_at=now, updated_at=now,
+            space_id=task.space_id, title=f"{shorten(task.title, 290)} (copy)", created_by=me, created_at=now, updated_at=now,
             subtasks=[Step(id=str(uuid4()), title=s["title"]).wire() for s in task.subtasks],
             **{f: getattr(task, f) for f in COPIED},
         )  # fmt: skip

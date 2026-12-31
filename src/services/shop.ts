@@ -1,5 +1,5 @@
 import type { Tx } from '../data/db.ts';
-import { checkLook, findItem, slotName, type CosmeticItem } from '../domain/catalog.ts';
+import { checkLook, findItem, hasCoat, slotName, type CosmeticItem } from '../domain/catalog.ts';
 import { DomainError } from '../domain/errors.ts';
 import { levelFor } from '../domain/rewards.ts';
 import type { Decoration, EquipSlot, Id, InventoryItem, Wallet } from '../domain/types.ts';
@@ -67,6 +67,7 @@ export function shopService(ctx: ServiceContext) {
       return write(ctx, async (tx) => {
         await requireUser(tx, actor);
         const item = requireItem(itemId);
+        if (item.upcoming) throw new DomainError('not-found', `The ${item.name} is not in the shop yet.`);
         const key = `purchase:${actor}:${itemId}`;
         const wallet = await walletIn(tx, actor);
         const earlier = await tx.objectStore('ledger').index('byKey').get(key);
@@ -77,7 +78,7 @@ export function shopService(ctx: ServiceContext) {
         if (levelFor(wallet.xp).level < item.minLevel) throw new DomainError('level-too-low', `The ${item.name} unlocks at level ${item.minLevel}.`);
         if (wallet.coins < item.price) throw new DomainError('insufficient-coins', `You need ${item.price - wallet.coins} more coins for the ${item.name}.`);
         await tx.objectStore('ledger').add(ledgerEntry(ctx, { userId: actor, kind: 'purchase', coins: -item.price, xp: 0, itemId, requestId, use, key }));
-        await tx.objectStore('inventory').add({ id: `${actor}:${itemId}`, userId: actor, itemId, acquiredAt: ctx.clock.now(), nickname: null });
+        await tx.objectStore('inventory').add({ id: `${actor}:${itemId}`, userId: actor, itemId, acquiredAt: ctx.clock.now(), nickname: null, ...(item.coats && { coat: item.coats[0]!.id }) });
         if (use) {
           if (item.slot) await wear(tx, actor, itemId, item.slot);
           else await place(tx, actor, itemId);
@@ -113,9 +114,19 @@ export function shopService(ctx: ServiceContext) {
     namePet(actor: Id, itemId: Id, name: string): Promise<void> {
       return write(ctx, async (tx) => {
         const owned = await tx.objectStore('inventory').get(`${actor}:${itemId}`);
-        if (!owned || requireItem(itemId).category !== 'pets') throw new DomainError('not-owned', 'You can only name a pet you own.');
+        if (!owned || requireItem(itemId).slot !== 'pet') throw new DomainError('not-owned', 'You can only name a pet you own.');
         owned.nickname = name.trim().slice(0, 24) || null;
         await tx.objectStore('inventory').put(owned);
+      });
+    },
+
+    /** Every coat comes with the companion, so changing it is free. */
+    chooseCoat(actor: Id, itemId: Id, coat: string): Promise<void> {
+      return write(ctx, async (tx) => {
+        const item = requireItem(itemId), owned = await tx.objectStore('inventory').get(`${actor}:${itemId}`);
+        if (!owned) throw new DomainError('not-owned', `You do not own the ${item.name} yet.`);
+        if (!hasCoat(item, coat)) throw new DomainError('invalid', `The ${item.name} does not come in that coat.`);
+        await tx.objectStore('inventory').put({ ...owned, coat });
       });
     },
   };

@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { CATALOG } from '../domain/catalog.ts';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CATALOG, ITEMS, type CosmeticItem } from '../domain/catalog.ts';
 import { levelFor, xpForLevel } from '../domain/rewards.ts';
+import { checkStores } from './backupCheck.ts';
 import { kit, type Kit } from './testKit.ts';
 
 let k: Kit;
@@ -89,6 +90,68 @@ describe('levels', () => {
     expect(levelFor(0)).toMatchObject({ level: 1, into: 0, span: 50 });
     expect(levelFor(149)).toMatchObject({ level: 2, into: 99, span: 100 });
     expect(levelFor(150).level).toBe(3);
+  });
+});
+
+describe('companions', () => {
+  const upcoming = ITEMS.filter((i) => i.upcoming) as { -readonly [K in keyof CosmeticItem]: CosmeticItem[K] }[];
+  /** The shop as it will be once their art is in it. */
+  const open = () => upcoming.forEach((i) => { delete i.upcoming; });
+  const pet = async (id: string) => (await mine()).inventory.find((i) => i.itemId === id);
+  afterEach(() => upcoming.forEach((i) => { i.upcoming = true; }));
+
+  it('are not sold before their art is ready', async () => {
+    await earn(10);
+    expect(upcoming.map((i) => i.id)).toEqual(['pet-doodle', 'pet-shepherd', 'companion-collar', 'companion-bandana']);
+    for (const i of upcoming) await expect(k.s.shop.buy(k.me, i.id, 'r')).rejects.toMatchObject({ code: 'not-found', message: `The ${i.name} is not in the shop yet.` });
+    expect(CATALOG.some((i) => i.upcoming)).toBe(false);
+    expect((await mine()).wallet.coins).toBe(200);
+  });
+  it.each(ITEMS.filter((i) => i.coats))('come with every coat: $name', async ({ id, name, coats }) => {
+    open();
+    await earn(10);
+    await k.s.shop.buy(k.me, id, 'r1', { use: true });
+    expect((await pet(id))!.coat).toBe(coats![0]!.id);
+    for (const c of coats!) {
+      await k.s.shop.chooseCoat(k.me, id, c.id);
+      expect((await pet(id))!.coat).toBe(c.id);
+    }
+    expect((await mine()).wallet.coins).toBe(20);
+    await expect(k.s.shop.chooseCoat(k.me, id, 'tabby')).rejects.toMatchObject({ code: 'invalid', message: `The ${name} does not come in that coat.` });
+  });
+  it('take turns, and each keeps its own name and coat', async () => {
+    open();
+    await earn(30);
+    for (const id of ['pet-dog', 'pet-doodle', 'pet-shepherd', 'companion-collar', 'companion-bandana']) await k.s.shop.buy(k.me, id, id);
+    await k.s.shop.namePet(k.me, 'pet-doodle', 'Waffles');
+    await k.s.shop.chooseCoat(k.me, 'pet-shepherd', 'blue-tri');
+    await k.s.shop.equip(k.me, 'pet-doodle', 'pet');
+    await k.s.shop.equip(k.me, 'companion-collar', 'petWear');
+    expect(await k.s.shop.equip(k.me, 'pet-shepherd', 'pet')).toEqual(['pet-doodle']);
+    expect(await k.s.shop.equip(k.me, 'companion-bandana', 'petWear')).toEqual(['companion-collar']);
+    expect((await mine()).equipped).toEqual({ pet: 'pet-shepherd', petWear: 'companion-bandana' });
+    expect(await pet('pet-doodle')).toMatchObject({ nickname: 'Waffles', coat: 'golden' });
+    expect(await pet('pet-dog')).not.toHaveProperty('coat');
+    await expect(k.s.shop.namePet(k.me, 'companion-collar', 'Buckle')).rejects.toMatchObject({ code: 'not-owned' });
+    for (const coat of ['golden', '']) await expect(k.s.shop.chooseCoat(k.me, 'pet-dog', coat)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(k.s.shop.chooseCoat(k.me, 'pet-cat', 'golden')).rejects.toMatchObject({ code: 'not-owned' });
+
+    // Everything about them survives an export and an import.
+    const before = await mine(), text = await k.s.backup.exportAll();
+    await k.s.shop.chooseCoat(k.me, 'pet-shepherd', 'red-tri');
+    await k.s.shop.unequip(k.me, 'petWear');
+    await k.s.backup.importAll(text);
+    expect(await mine()).toEqual(before);
+    for (const coat of ['tabby', null, undefined]) {
+      const file = JSON.parse(text);
+      file.stores.inventory.find((i: { itemId: string }) => i.itemId === 'pet-doodle').coat = coat;
+      expect(checkStores(file.stores).problems).toEqual(['A pet has a coat it does not come in.']);
+    }
+
+    // A backup from a version that sells them, opened by one that does not.
+    upcoming.forEach((i) => { i.upcoming = true; });
+    await expect(k.s.backup.importAll(text)).rejects.toMatchObject({ code: 'invalid' });
+    expect(checkStores(JSON.parse(text).stores).problems).toEqual(['It has an item from a newer version of Questkeep. Update this one first.']);
   });
 });
 

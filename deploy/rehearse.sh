@@ -48,23 +48,35 @@ add before
 sql "INSERT INTO django_session (session_key, session_data, expire_date) VALUES ('made-up', '', now() + interval '60 days')"
 sql "INSERT INTO household_signin (id, session_id, person_id, device, created_at, last_seen_at) SELECT gen_random_uuid(), 'made-up', id, 'Phone', now(), now() FROM household_person"
 docker compose exec -T web python manage.py recovery_link before </dev/null >/dev/null
-# A repeating task, finished once by the app itself, so a restore has dates, a reminder, and coins to bring back.
+# A repeating task, a character, a hat, and a companion with a name, a coat, and a collar, all by the app itself, so a restore has something to bring back.
 docker compose exec -T web python manage.py shell >/dev/null <<'PYTHON'
 from uuid import uuid4
-from household import clock, tasks
+from household import belongings, clock, tasks
 from household.models import Membership, Person, ServerState, Space
 from household.writing import Asked, once
+from rules.contracts import RULES
 from rules.shapes import TaskDraft
 me = Person.objects.get(username="before")
 home = Space.objects.create(name="Mine", kind="personal", personal_for=me)
 Membership.objects.create(space=home, person=me, role="owner")
 day = {"kind": "calendar", "freq": "day", "interval": 1, "shortMonth": "last-day", "start": "2027-01-05", "end": {"type": "never"}}
 draft = TaskDraft.model_validate({"title": "Walk", "notes": "", "listId": None, "dueDate": "2027-01-05", "dueTime": None, "timezone": "UTC",
-    "reminder": {"type": "at-due"}, "priority": 0, "tags": [], "assigneeId": None, "effort": "medium", "subtasks": [], "recurrence": day})
+    "reminder": {"type": "at-due"}, "priority": 0, "tags": [], "assigneeId": None, "effort": "large", "subtasks": [], "recurrence": day})
 tasks.create(me.pk, home.pk, uuid4(), draft, tasks.Shown("2027-01-05", None))
 date = Space.objects.get().task_set.get().dates.get().pk
 press = Asked("rehearsal", ServerState.objects.get().epoch, clock.to_ms(clock.now()))
 once(me.pk, press, {"finish": 1}, lambda: tasks.finish(me.pk, date, 1), space=lambda: home.pk)
+for _ in range(11):
+    tasks.finish(me.pk, Space.objects.get().task_set.get().dates.get(status="open").pk, 1)
+belongings.save_character(me.pk, "Wren", "", {part: choices[0] for part, choices in RULES["appearance"].items()})
+belongings.buy(me.pk, "knit-cap", True, "rehearsal")
+# Companions are not in the shop until their art is, so this process pretends that it is.
+for item in belongings.ITEMS.values(): item["upcoming"] = False
+belongings.buy(me.pk, "pet-doodle", True, "rehearsal-2")
+belongings.buy(me.pk, "companion-collar", True, "rehearsal-3")
+belongings.name_pet(me.pk, "pet-doodle", "Waffles")
+belongings.choose_coat(me.pk, "pet-doodle", "cocoa")
+belongings.save_look(me.pk, "Winter", {"head": "knit-cap"})
 PYTHON
 # The same press, sent again by a phone that got no answer. Says what the server made of it.
 again() {
@@ -83,10 +95,10 @@ PYTHON
 }
 # Every row of every table, except what a restore is meant to change: who is signed in, open links, and the epoch.
 rows() { sql "SELECT md5(string_agg(table_name || query_to_xml(format('SELECT * FROM %I t ORDER BY t::text', table_name), true, true, '')::text, '' ORDER BY table_name)) FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'household_%' AND table_name NOT IN ('household_serverstate', 'household_signin', 'household_link')"; }
-work() { sql "SELECT (SELECT string_agg(status || ' ' || due_date, ', ' ORDER BY position) FROM household_occurrence), (SELECT count(*) FROM household_reminder), (SELECT sum(coins) FROM household_ledgerentry)"; }
+work() { sql "SELECT (SELECT string_agg(status || ' ' || due_date, ', ' ORDER BY position) FROM household_occurrence), (SELECT count(*) FROM household_reminder), (SELECT sum(coins) FROM household_ledgerentry), (SELECT string_agg(concat_ws(' ', i.item_id, 'on', e.slot, i.nickname, i.coat), ', ' ORDER BY e.slot) FROM household_inventoryitem i JOIN household_equipment e USING (person_id, item_id)), (SELECT string_agg(c.name || ' ' || l.name, ', ') FROM household_character c JOIN household_savedlook l ON l.character_id = c.person_id)"; }
 agrees() { docker compose exec -T web python manage.py check_records </dev/null || true; }
 done_so_far=$(work)
-same "a task was finished and paid" "$(echo "$done_so_far" | cut -c1-15)$(echo "$done_so_far" | grep -o '|1|10$')" "done 2027-01-05|1|10"
+same "a task was finished and paid, and things were bought" "$(echo "$done_so_far" | cut -c1-15)$(echo "$done_so_far" | grep -o '|1|10|.*$')" "done 2027-01-05|1|10|knit-cap on head, pet-doodle on pet Waffles cocoa, companion-collar on petWear|Wren Winter"
 ways_in() { sql "SELECT (SELECT count(*) FROM django_session), (SELECT count(*) FROM household_signin), (SELECT count(*) FROM household_link)"; }
 same "someone is signed in and has a link" "$(ways_in)" "1|1|1"
 epoch=$(sql "SELECT epoch FROM household_serverstate")
@@ -196,7 +208,7 @@ prune
 restore "$saved"
 ready
 same "a restore brings back the day of the backup" "$(names)" "before"
-same "tasks and coins come back" "$(work)" "$done_so_far"
+same "tasks, coins, and belongings come back" "$(work)" "$done_so_far"
 same "everything restored agrees" "$(agrees)" "Everything stored agrees."
 same "every row comes back as it was" "$(rows)" "$every_row"
 same "a press from before the restore is refused" "$(again)" "restored"
@@ -247,7 +259,7 @@ same "a new machine starts empty" "$(names)" "nobody"
 restore "$saved"
 ready
 same "a new machine with only the database backup" "$(names)" "before"
-same "tasks and coins are on it" "$(work) $(agrees)" "$done_so_far Everything stored agrees."
+same "tasks, coins, and belongings are on it" "$(work) $(agrees)" "$done_so_far Everything stored agrees."
 same "every row is on it" "$(rows)" "$every_row"
 same "nobody is signed in on it" "$(ways_in)" "0|0|0"
 same "the app still cannot change tables" "$(sql "SELECT has_schema_privilege('questkeep_app', 'public', 'CREATE')")" "f"

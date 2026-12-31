@@ -1,4 +1,4 @@
-"""The only code that moves coins and XP for tasks. It adds entries and never changes one."""
+"""The only code that moves coins and XP. It adds entries and never changes one."""
 
 from django.db.models import F, Sum
 
@@ -29,6 +29,22 @@ def pay(work: Work, occ: Occurrence, effort: str) -> Amount:
         person=work.people[work.actor], kind=Kind.REWARD, key=_key("reward", occ), occurrence_id=occ.pk, created_at=clock.now(), **amount
     )
     return dict(amount)
+
+
+def spend(work: Work, item_id: str, price: int, request_id: str, use: bool) -> None:
+    """For something the actor just bought. The database refuses to sell anyone the same thing twice."""
+    LedgerEntry.objects.create(
+        person=work.people[work.actor], kind=Kind.PURCHASE, key=f"purchase:{item_id}", coins=-price, xp=0, item_id=item_id,
+        request_id=request_id, use=use, created_at=clock.now(),
+    )  # fmt: skip
+
+
+def level(xp: int) -> int:
+    """Each level takes one more step of XP than the last: 0, 50, 150, 300, 500."""
+    reached = 1
+    while RULES["levelStep"] * reached * (reached + 1) // 2 <= xp:
+        reached += 1
+    return reached
 
 
 def take_back(work: Work, occ: Occurrence) -> Amount:

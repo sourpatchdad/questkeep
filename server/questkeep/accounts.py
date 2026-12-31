@@ -108,13 +108,13 @@ class OneTimeLink(Shape):
     expires_at: int
 
 
-def _me(p: Person) -> Me:
+def me_wire(p: Person) -> Me:
     return Me(id=str(p.pk), username=p.username, name=p.name, timezone=p.timezone, settings=p.settings, admin=p.is_admin)
 
 
 def _session(request: HttpRequest, person: Person | None) -> SessionAnswer:
     epoch = str(ServerState.objects.get().epoch)
-    return SessionAnswer(me=_me(person) if person else None, csrf=get_token(request), epoch=epoch, now=clock.to_ms(clock.now()))
+    return SessionAnswer(me=me_wire(person) if person else None, csrf=get_token(request), epoch=epoch, now=clock.to_ms(clock.now()))
 
 
 def _given(form: Shape, field: str) -> Any:
@@ -152,7 +152,7 @@ def recover(request: HttpRequest, form: RecoverForm) -> SessionAnswer:
 
 @router.patch("/me", response=Me, by_alias=True)
 def change_me(request: HttpRequest, form: MeChange) -> Me:
-    return _me(accounts.change_me(request.auth.person, _given(form, "name"), _given(form, "timezone"), _given(form, "settings")))
+    return me_wire(accounts.change_me(request.auth.person, _given(form, "name"), _given(form, "timezone"), _given(form, "settings")))
 
 
 @router.put("/me/password", response=SessionAnswer, by_alias=True)

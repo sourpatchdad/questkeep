@@ -1,0 +1,288 @@
+"""What a screen reads, lists, characters, and the shop over HTTP. The rules are in household/{reading,lists,belongings}.py."""
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from django.http import HttpRequest
+from ninja import Query, Router
+from pydantic import Field
+
+from household import belongings, lists, reading
+from rules.shapes import Shape, Text
+
+from .accounts import Done, Me, me_wire
+from .tasks import Amount, DateAnswer, Epoch, Key, Sent, TaskAnswer, me_of, write
+
+router = Router()
+Cursor = Annotated[str | None, Query(max_length=100)]
+Words = Annotated[str, Query(max_length=200)]
+# Far more than anyone types, so only nonsense is refused here.
+Typed = Annotated[Text, Field(max_length=1000)]
+Outfit = Annotated[dict[Typed, Typed | None], Field(max_length=20)]
+
+
+class Changes(Shape):
+    epoch: str
+    now: int
+    today: str = Field(description="The date where this person is.")
+    me: int = Field(description="Goes up with every change to this person's own data.")
+    spaces: dict[str, int] = Field(description="Goes up with every change in the space.")
+    due: list[str] = Field(description="Reminders that wait on this person.")
+
+
+class SpaceAnswer(Shape):
+    id: str
+    name: str
+    kind: str
+    plain: bool
+    created_at: int
+
+
+class SpaceRow(SpaceAnswer):
+    role: str
+    due_today: int
+
+
+class ListAnswer(Shape):
+    id: str
+    workspace_id: str
+    name: str
+    color: str
+    icon: str
+    position: int
+
+
+class Member(Shape):
+    user_id: str
+    name: str
+    role: str
+    share_character: bool
+    share_progress: bool
+
+
+class SpaceView(Shape):
+    space: SpaceAnswer
+    me: Member
+    zone: str
+    members: list[Member]
+    lists: list[ListAnswer]
+    tasks: list[TaskAnswer]
+    occurrences: list[DateAnswer] = Field(description="Open dates, and those settled in the last 30 days. Older ones are in the history.")
+
+
+class LookAnswer(Shape):
+    id: str
+    name: str
+    items: dict[str, str]
+
+
+class CharacterAnswer(Shape):
+    name: str
+    pronouns: str
+    appearance: dict[str, str]
+    created_at: int
+    looks: list[LookAnswer]
+
+
+class Owned(Shape):
+    item_id: str
+    acquired_at: int
+    nickname: str | None
+    # An answer saved before this existed is still given to a repeat, so it needs a default.
+    coat: str | None = Field(default=None, description="What a companion wears now, for one that comes in several coats.")
+
+
+class Belongings(Shape):
+    wallet: Amount
+    inventory: list[Owned]
+    equipped: dict[str, str]
+    placed: list[str]
+
+
+class Worn(Shape):
+    removed: list[str] = Field(description="What had to come off.")
+    belongings: Belongings
+
+
+class DueReminder(Shape):
+    id: str
+    task_id: str
+    workspace_id: str
+    due_at: int
+    fire_at: int
+    title: str
+    workspace_name: str
+    due_date: str | None
+    due_time: str | None
+
+
+class State(Shape):
+    changes: Changes
+    me: Me
+    character: CharacterAnswer | None
+    belongings: Belongings
+    spaces: list[SpaceRow]
+    space: SpaceView
+    reminders: list[DueReminder]
+
+
+class History(Shape):
+    tasks: list[TaskAnswer]
+    occurrences: list[DateAnswer]
+    before: str | None = Field(description="Send this to get the next page. Null when there is none.")
+
+
+class ListForm(Shape):
+    name: Typed
+    color: Typed
+    icon: Typed
+
+
+class SpaceChange(Shape):
+    name: Typed | None = None
+    plain: bool | None = None
+
+
+class CharacterForm(Shape):
+    name: Typed
+    pronouns: Typed
+    appearance: Annotated[dict[Typed, Typed], Field(max_length=40)]
+
+
+class LookForm(Shape):
+    name: Typed
+    items: Outfit
+
+
+class Purchase(Shape):
+    item_id: Typed
+    use: bool
+
+
+class OutfitForm(Shape):
+    items: Outfit
+
+
+class WearForm(Shape):
+    item_id: Typed | None = Field(description="Null takes off what is there.")
+
+
+class PlaceForm(Shape):
+    placed: bool
+
+
+class PetForm(Shape):
+    name: Typed
+
+
+class CoatForm(Shape):
+    coat: Typed
+
+
+# Reading
+
+
+@router.get("/changes", response=Changes, by_alias=True)
+def changes(request: HttpRequest) -> Any:
+    return reading.changes(me_of(request))
+
+
+@router.get("/state", response=State, by_alias=True, exclude_unset=True)
+def state(request: HttpRequest, space: UUID | None = None) -> Any:
+    found = reading.state(me_of(request), space)
+    return {**found, "me": me_wire(found["me"])}
+
+
+@router.get("/spaces/{space_id}/history", response=History, by_alias=True, exclude_unset=True)
+def history(request: HttpRequest, space_id: UUID, before: Cursor = None, query: Words = "", list: UUID | None = None) -> Any:
+    return reading.history(me_of(request), space_id, before, query, list)
+
+
+# Spaces and lists
+
+
+@router.patch("/spaces/{space_id}", response=SpaceAnswer, by_alias=True)
+def change_space(request: HttpRequest, space_id: UUID, form: SpaceChange, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: space_id, form, lambda: lists.change_space(me, space_id, form.name, form.plain))
+
+
+@router.post("/spaces/{space_id}/lists", response=ListAnswer, by_alias=True)
+def add_list(request: HttpRequest, space_id: UUID, form: ListForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: space_id, form, lambda: lists.add(me, space_id, form.name, form.color, form.icon))
+
+
+@router.patch("/lists/{list_id}", response=ListAnswer, by_alias=True)
+def change_list(request: HttpRequest, list_id: UUID, form: ListForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    where = lambda: lists.space_of_list(me, list_id)  # noqa: E731
+    return write(request, (key, epoch, sent), where, form, lambda: lists.change(me, list_id, form.name, form.color, form.icon))
+
+
+@router.delete("/lists/{list_id}", response=Done)
+def remove_list(request: HttpRequest, list_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+
+    def work() -> dict[str, bool]:
+        lists.remove(me, list_id)
+        return {"ok": True}
+
+    return write(request, (key, epoch, sent), lambda: lists.space_of_list(me, list_id), None, work)
+
+
+# One's own character and belongings
+
+
+@router.put("/me/character", response=CharacterAnswer, by_alias=True)
+def save_character(request: HttpRequest, form: CharacterForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: belongings.save_character(me, form.name, form.pronouns, form.appearance))
+
+
+@router.post("/me/looks", response=CharacterAnswer, by_alias=True)
+def save_look(request: HttpRequest, form: LookForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: belongings.save_look(me, form.name, form.items))
+
+
+@router.delete("/me/looks/{look_id}", response=CharacterAnswer | None, by_alias=True)
+def remove_look(request: HttpRequest, look_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, None, lambda: belongings.remove_look(me, look_id))
+
+
+@router.post("/me/purchases", response=Belongings, by_alias=True)
+def buy(request: HttpRequest, form: Purchase, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: belongings.buy(me, form.item_id, form.use, key))
+
+
+@router.put("/me/equipment", response=Belongings, by_alias=True)
+def wear_look(request: HttpRequest, form: OutfitForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: belongings.wear_look(me, form.items))
+
+
+@router.put("/me/equipment/{slot}", response=Worn, by_alias=True)
+def equip(request: HttpRequest, slot: str, form: WearForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: belongings.equip(me, slot, form.item_id))
+
+
+@router.put("/me/garden/{item_id}", response=Belongings, by_alias=True)
+def place(request: HttpRequest, item_id: str, form: PlaceForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: belongings.place(me, item_id, form.placed))
+
+
+@router.put("/me/pets/{item_id}", response=Belongings, by_alias=True)
+def name_pet(request: HttpRequest, item_id: str, form: PetForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: belongings.name_pet(me, item_id, form.name))
+
+
+@router.put("/me/pets/{item_id}/coat", response=Belongings, by_alias=True)
+def choose_coat(request: HttpRequest, item_id: str, form: CoatForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: belongings.choose_coat(me, item_id, form.coat))

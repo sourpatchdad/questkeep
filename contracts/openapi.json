@@ -55,6 +55,43 @@
         "title": "Before",
         "type": "object"
       },
+      "Belongings": {
+        "additionalProperties": false,
+        "properties": {
+          "equipped": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Equipped",
+            "type": "object"
+          },
+          "inventory": {
+            "items": {
+              "$ref": "#/components/schemas/Owned"
+            },
+            "title": "Inventory",
+            "type": "array"
+          },
+          "placed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Placed",
+            "type": "array"
+          },
+          "wallet": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        },
+        "required": [
+          "wallet",
+          "inventory",
+          "equipped",
+          "placed"
+        ],
+        "title": "Belongings",
+        "type": "object"
+      },
       "CalendarRule": {
         "additionalProperties": false,
         "description": "Fixed to the calendar. Finishing late never moves later dates.",
@@ -171,6 +208,144 @@
           "end"
         ],
         "title": "CalendarRule",
+        "type": "object"
+      },
+      "Changes": {
+        "additionalProperties": false,
+        "properties": {
+          "due": {
+            "description": "Reminders that wait on this person.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Due",
+            "type": "array"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "string"
+          },
+          "me": {
+            "description": "Goes up with every change to this person's own data.",
+            "title": "Me",
+            "type": "integer"
+          },
+          "now": {
+            "title": "Now",
+            "type": "integer"
+          },
+          "spaces": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Goes up with every change in the space.",
+            "title": "Spaces",
+            "type": "object"
+          },
+          "today": {
+            "description": "The date where this person is.",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "now",
+          "today",
+          "me",
+          "spaces",
+          "due"
+        ],
+        "title": "Changes",
+        "type": "object"
+      },
+      "CharacterAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "appearance": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Appearance",
+            "type": "object"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "integer"
+          },
+          "looks": {
+            "items": {
+              "$ref": "#/components/schemas/LookAnswer"
+            },
+            "title": "Looks",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pronouns": {
+            "title": "Pronouns",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pronouns",
+          "appearance",
+          "createdAt",
+          "looks"
+        ],
+        "title": "CharacterAnswer",
+        "type": "object"
+      },
+      "CharacterForm": {
+        "additionalProperties": false,
+        "properties": {
+          "appearance": {
+            "additionalProperties": {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "maxProperties": 40,
+            "propertyNames": {
+              "maxLength": 1000
+            },
+            "title": "Appearance",
+            "type": "object"
+          },
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "pronouns": {
+            "maxLength": 1000,
+            "title": "Pronouns",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pronouns",
+          "appearance"
+        ],
+        "title": "CharacterForm",
+        "type": "object"
+      },
+      "CoatForm": {
+        "additionalProperties": false,
+        "properties": {
+          "coat": {
+            "maxLength": 1000,
+            "title": "Coat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "coat"
+        ],
+        "title": "CoatForm",
         "type": "object"
       },
       "CompletionRule": {
@@ -505,6 +680,74 @@
         "title": "Done",
         "type": "object"
       },
+      "DueReminder": {
+        "additionalProperties": false,
+        "properties": {
+          "dueAt": {
+            "title": "Dueat",
+            "type": "integer"
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duedate"
+          },
+          "dueTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duetime"
+          },
+          "fireAt": {
+            "title": "Fireat",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "taskId": {
+            "title": "Taskid",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "workspaceId": {
+            "title": "Workspaceid",
+            "type": "string"
+          },
+          "workspaceName": {
+            "title": "Workspacename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "taskId",
+          "workspaceId",
+          "dueAt",
+          "fireAt",
+          "title",
+          "workspaceName",
+          "dueDate",
+          "dueTime"
+        ],
+        "title": "DueReminder",
+        "type": "object"
+      },
       "Exact": {
         "additionalProperties": false,
         "properties": {
@@ -628,6 +871,44 @@
         "title": "Here",
         "type": "object"
       },
+      "History": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Send this to get the next page. Null when there is none.",
+            "title": "Before"
+          },
+          "occurrences": {
+            "items": {
+              "$ref": "#/components/schemas/DateAnswer"
+            },
+            "title": "Occurrences",
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskAnswer"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks",
+          "occurrences",
+          "before"
+        ],
+        "title": "History",
+        "type": "object"
+      },
       "How": {
         "enum": [
           "ten-minutes",
@@ -679,6 +960,134 @@
           "device"
         ],
         "title": "JoinForm",
+        "type": "object"
+      },
+      "ListAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "workspaceId": {
+            "title": "Workspaceid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "name",
+          "color",
+          "icon",
+          "position"
+        ],
+        "title": "ListAnswer",
+        "type": "object"
+      },
+      "ListForm": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "maxLength": 1000,
+            "title": "Color",
+            "type": "string"
+          },
+          "icon": {
+            "maxLength": 1000,
+            "title": "Icon",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "color",
+          "icon"
+        ],
+        "title": "ListForm",
+        "type": "object"
+      },
+      "LookAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "object"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "items"
+        ],
+        "title": "LookAnswer",
+        "type": "object"
+      },
+      "LookForm": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 1000
+            },
+            "title": "Items",
+            "type": "object"
+          },
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "items"
+        ],
+        "title": "LookForm",
         "type": "object"
       },
       "Me": {
@@ -752,6 +1161,40 @@
           }
         },
         "title": "MeChange",
+        "type": "object"
+      },
+      "Member": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "shareCharacter": {
+            "title": "Sharecharacter",
+            "type": "boolean"
+          },
+          "shareProgress": {
+            "title": "Shareprogress",
+            "type": "boolean"
+          },
+          "userId": {
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "role",
+          "shareCharacter",
+          "shareProgress"
+        ],
+        "title": "Member",
         "type": "object"
       },
       "MonthDates": {
@@ -927,6 +1370,35 @@
         "title": "OneTimeLink",
         "type": "object"
       },
+      "OutfitForm": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 1000
+            },
+            "title": "Items",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OutfitForm",
+        "type": "object"
+      },
       "Override": {
         "additionalProperties": false,
         "description": "What was changed for one date. Only the changed ones are here.",
@@ -978,6 +1450,49 @@
           }
         },
         "title": "Override",
+        "type": "object"
+      },
+      "Owned": {
+        "additionalProperties": false,
+        "properties": {
+          "acquiredAt": {
+            "title": "Acquiredat",
+            "type": "integer"
+          },
+          "coat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a companion wears now, for one that comes in several coats.",
+            "title": "Coat"
+          },
+          "itemId": {
+            "title": "Itemid",
+            "type": "string"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          }
+        },
+        "required": [
+          "itemId",
+          "acquiredAt",
+          "nickname"
+        ],
+        "title": "Owned",
         "type": "object"
       },
       "PasswordForm": {
@@ -1062,6 +1577,55 @@
           "lastSignIn"
         ],
         "title": "PersonRow",
+        "type": "object"
+      },
+      "PetForm": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PetForm",
+        "type": "object"
+      },
+      "PlaceForm": {
+        "additionalProperties": false,
+        "properties": {
+          "placed": {
+            "title": "Placed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "placed"
+        ],
+        "title": "PlaceForm",
+        "type": "object"
+      },
+      "Purchase": {
+        "additionalProperties": false,
+        "properties": {
+          "itemId": {
+            "maxLength": 1000,
+            "title": "Itemid",
+            "type": "string"
+          },
+          "use": {
+            "title": "Use",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "itemId",
+          "use"
+        ],
+        "title": "Purchase",
         "type": "object"
       },
       "Record": {
@@ -1405,13 +1969,220 @@
         "title": "Snooze",
         "type": "object"
       },
-      "State": {
-        "enum": [
-          "active",
-          "archived",
-          "deleted"
+      "SpaceAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "title": "Createdat",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plain": {
+            "title": "Plain",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "plain",
+          "createdAt"
         ],
-        "type": "string"
+        "title": "SpaceAnswer",
+        "type": "object"
+      },
+      "SpaceChange": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "plain": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plain"
+          }
+        },
+        "title": "SpaceChange",
+        "type": "object"
+      },
+      "SpaceRow": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "title": "Createdat",
+            "type": "integer"
+          },
+          "dueToday": {
+            "title": "Duetoday",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plain": {
+            "title": "Plain",
+            "type": "boolean"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "plain",
+          "createdAt",
+          "role",
+          "dueToday"
+        ],
+        "title": "SpaceRow",
+        "type": "object"
+      },
+      "SpaceView": {
+        "additionalProperties": false,
+        "properties": {
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/ListAnswer"
+            },
+            "title": "Lists",
+            "type": "array"
+          },
+          "me": {
+            "$ref": "#/components/schemas/Member"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "occurrences": {
+            "description": "Open dates, and those settled in the last 30 days. Older ones are in the history.",
+            "items": {
+              "$ref": "#/components/schemas/DateAnswer"
+            },
+            "title": "Occurrences",
+            "type": "array"
+          },
+          "space": {
+            "$ref": "#/components/schemas/SpaceAnswer"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskAnswer"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "zone": {
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "space",
+          "me",
+          "zone",
+          "members",
+          "lists",
+          "tasks",
+          "occurrences"
+        ],
+        "title": "SpaceView",
+        "type": "object"
+      },
+      "State": {
+        "additionalProperties": false,
+        "properties": {
+          "belongings": {
+            "$ref": "#/components/schemas/Belongings"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/Changes"
+          },
+          "character": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CharacterAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "me": {
+            "$ref": "#/components/schemas/Me"
+          },
+          "reminders": {
+            "items": {
+              "$ref": "#/components/schemas/DueReminder"
+            },
+            "title": "Reminders",
+            "type": "array"
+          },
+          "space": {
+            "$ref": "#/components/schemas/SpaceView"
+          },
+          "spaces": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceRow"
+            },
+            "title": "Spaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes",
+          "me",
+          "character",
+          "belongings",
+          "spaces",
+          "space",
+          "reminders"
+        ],
+        "title": "State",
+        "type": "object"
       },
       "StateChange": {
         "additionalProperties": false,
@@ -1913,6 +2684,29 @@
         "title": "Version",
         "type": "object"
       },
+      "WearForm": {
+        "additionalProperties": false,
+        "properties": {
+          "itemId": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null takes off what is there.",
+            "title": "Itemid"
+          }
+        },
+        "required": [
+          "itemId"
+        ],
+        "title": "WearForm",
+        "type": "object"
+      },
       "WholeTask": {
         "additionalProperties": false,
         "properties": {
@@ -1932,6 +2726,28 @@
           "dates"
         ],
         "title": "WholeTask",
+        "type": "object"
+      },
+      "Worn": {
+        "additionalProperties": false,
+        "properties": {
+          "belongings": {
+            "$ref": "#/components/schemas/Belongings"
+          },
+          "removed": {
+            "description": "What had to come off.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "removed",
+          "belongings"
+        ],
+        "title": "Worn",
         "type": "object"
       }
     }
@@ -2054,6 +2870,25 @@
           }
         },
         "summary": "Recovery Link"
+      }
+    },
+    "/api/changes": {
+      "get": {
+        "operationId": "questkeep_keep_changes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changes"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Changes"
       }
     },
     "/api/dates/{date_id}/claim": {
@@ -2566,6 +3401,138 @@
         "summary": "Join"
       }
     },
+    "/api/lists/{list_id}": {
+      "delete": {
+        "operationId": "questkeep_keep_remove_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "List Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Remove List"
+      },
+      "patch": {
+        "operationId": "questkeep_keep_change_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "List Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change List"
+      }
+    },
     "/api/me": {
       "patch": {
         "operationId": "questkeep_accounts_change_me",
@@ -2595,6 +3562,403 @@
         "summary": "Change Me"
       }
     },
+    "/api/me/character": {
+      "put": {
+        "operationId": "questkeep_keep_save_character",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CharacterForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Save Character"
+      }
+    },
+    "/api/me/equipment": {
+      "put": {
+        "operationId": "questkeep_keep_wear_look",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutfitForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Belongings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Wear Look"
+      }
+    },
+    "/api/me/equipment/{slot}": {
+      "put": {
+        "operationId": "questkeep_keep_equip",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "title": "Slot",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WearForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Worn"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Equip"
+      }
+    },
+    "/api/me/garden/{item_id}": {
+      "put": {
+        "operationId": "questkeep_keep_place",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Belongings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Place"
+      }
+    },
+    "/api/me/looks": {
+      "post": {
+        "operationId": "questkeep_keep_save_look",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Save Look"
+      }
+    },
+    "/api/me/looks/{look_id}": {
+      "delete": {
+        "operationId": "questkeep_keep_remove_look",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "look_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Look Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CharacterAnswer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Remove Look"
+      }
+    },
     "/api/me/password": {
       "put": {
         "operationId": "questkeep_accounts_change_password",
@@ -2622,6 +3986,210 @@
           }
         },
         "summary": "Change Password"
+      }
+    },
+    "/api/me/pets/{item_id}": {
+      "put": {
+        "operationId": "questkeep_keep_name_pet",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PetForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Belongings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Name Pet"
+      }
+    },
+    "/api/me/pets/{item_id}/coat": {
+      "put": {
+        "operationId": "questkeep_keep_choose_coat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoatForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Belongings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Choose Coat"
+      }
+    },
+    "/api/me/purchases": {
+      "post": {
+        "operationId": "questkeep_keep_buy",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Purchase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Belongings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Buy"
       }
     },
     "/api/me/sessions": {
@@ -2899,6 +4467,225 @@
         "summary": "Sign In"
       }
     },
+    "/api/spaces/{space_id}": {
+      "patch": {
+        "operationId": "questkeep_keep_change_space",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpaceChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change Space"
+      }
+    },
+    "/api/spaces/{space_id}/history": {
+      "get": {
+        "operationId": "questkeep_keep_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "list",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "List"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "History"
+      }
+    },
+    "/api/spaces/{space_id}/lists": {
+      "post": {
+        "operationId": "questkeep_keep_add_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add List"
+      }
+    },
     "/api/spaces/{space_id}/tasks": {
       "post": {
         "operationId": "questkeep_tasks_add",
@@ -2969,6 +4756,43 @@
           }
         },
         "summary": "Add"
+      }
+    },
+    "/api/state": {
+      "get": {
+        "operationId": "questkeep_keep_state",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "space",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Space"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/State"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "State"
       }
     },
     "/api/tasks/{task_id}": {
