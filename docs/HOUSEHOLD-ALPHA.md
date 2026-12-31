@@ -421,6 +421,16 @@ An unknown save never appears as saved or as failed, and the app offers no plain
 5. **Only for the person who asked.** After a session ends, a waiting change stays until the same person signs in on that device. Someone else never sees or sends it. Signing out with one waiting or on its way lists it and asks first, and then removes what it listed. It also says when typed text that was never saved would go. Nothing written after that is removed. If signing out gets no answer, the app says that it does not know, and removes the same things once it does, also after a reload. Closing the tab before that leaves them for the same person's next sign-in. Other tabs of that browser sign out with it. What was typed there stays in that tab until the same person signs in or the tab is closed.
 
 This is the only private text that the app keeps on a device, and only until the outcome is known. Text that was never sent stays in its tab. The browser-only version saves to the device itself, so none of this applies there.
+
+Signing out has limits that the alpha accepts. Look at them again before anyone outside the household uses a server. In each one, only the same person gets anything back. For the first two, a browser test signs in someone else on the same device and checks that they see and send nothing.
+
+| When | What happens |
+| --- | --- |
+| Signing out gets no answer, and the tab is closed before it is known whether it worked | Changes that still waited stay on the device until that person signs in there again |
+| Another tab holds typed text | It stays in that tab until that person signs in there or the tab is closed |
+| The browser has no room to note what the person agreed to lose | Typed text stays in that tab in the same way |
+| The answer to a sign-out arrives after the person has signed in again | That page asks them to sign in once more. What they wrote is kept |
+
 ## Notifications
 
 ### Sending

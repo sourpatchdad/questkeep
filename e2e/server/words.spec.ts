@@ -329,3 +329,44 @@ test('signing out names both what waits and what was only typed, and keeps what 
   await signIn();
   await expect(quick(page)).toHaveValue('Something newer');
 });
+
+test('what one person leaves behind when a sign-out goes unanswered is neither shown to the next person nor sent for them', async ({ page }) => {
+  const signIn = await known(page), other = await second(page), line = await connection(page);
+  // One tab holds typed text. The other has a change waiting, asks to sign out, and is closed before anyone knows.
+  await quick(other).fill('Typed by the first');
+  line.writes('lost');
+  await quick(page).fill('Waiting from the first');
+  await quick(page).press('Enter');
+  await expect(checking(page)).toBeVisible();
+  await go(page, 'settings');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  line.all('lost');
+  await page.getByRole('button', { name: 'Sign out and remove' }).click();
+  await toast(page, 'you may or may not be signed out');
+  await page.close();
+
+  // Someone else signs in on this device, in the tab that is still open.
+  const theirs = await connection(other);
+  theirs.writes('lost');
+  await other.request.post('/test/start', { data: { name: 'Sam' } });
+  await inTime(other, other.getByRole('heading', { name: 'Sign in' }));
+  theirs.writes('open');
+  const before = theirs.sent.length;
+  other.on('dialog', (d) => void d.accept());
+  await other.reload();
+  await expect(quick(other)).toHaveValue('');
+  await beat(other);
+  await expect(other.getByText(/from the first|by the first/)).toHaveCount(0);
+  await expect(other.getByRole('region', { name: 'Changes to look at' })).toHaveCount(0);
+  await go(other, 'settings');
+  await other.getByRole('button', { name: 'Sign out' }).click();
+  // Nothing of the first person's is counted or named here either.
+  await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  expect(theirs.sent.slice(before).map((r) => r.method())).toEqual(['DELETE']);
+
+  // The first person gets both back.
+  await signIn(other);
+  await go(other, 'today');
+  await expect(quick(other)).toHaveValue('Typed by the first');
+  await inTime(other, finish(other, 'Waiting from the first'));
+});
