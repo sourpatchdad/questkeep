@@ -24,6 +24,8 @@ npm run test:e2e
 
 The household server in `server/` has its own checks. [Its guide](server/README.md) covers them.
 
+On a pull request, a check is skipped when it passed on the main branch in the last week with the same files, and it links to that job. The newest result on the main branch counts. When it failed, has not finished, or is in any doubt, the check runs. The main branch always runs every check. To run a skipped check anyway, choose Re-run on GitHub. The lists in `.github/workflows/checks.yml` name what a check never reads, so a new folder counts for every check until you add it there.
+
 - Date, reward, and permission rules exist in TypeScript and Python. Change the TypeScript first, run `npm run contracts`, then make the server's tests pass. [Contracts](contracts/README.md) explains the files.
 - Read [What must always be true](docs/INVARIANTS.md) before you touch dates, rewards, or storage.
 - Write the failing test first when you fix a bug.
