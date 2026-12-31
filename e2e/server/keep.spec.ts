@@ -267,9 +267,14 @@ test('a form that stops working itself leaves the app usable and shows what was 
   // Opening it again stops again, and still loses nothing.
   await form.getByRole('button', { name: 'Open it again' }).click();
   await expect(form).toContainText('Ten minutes of typing');
-  await page.keyboard.press('Escape');
-  await expect(form).toContainText('Discard what you typed?');
-  await form.getByRole('button', { name: 'Keep it' }).click();
+  // The question is announced, and the focus goes along, also when the button that had it is gone.
+  for (const ask of [() => page.keyboard.press('Escape'), () => form.getByRole('button', { name: 'Discard' }).press('Enter')]) {
+    await ask();
+    await expect(form.getByRole('alert')).toHaveText('Discard what you typed?');
+    await expect(form.getByRole('button', { name: 'Keep it' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(form.getByRole('button', { name: 'Open it again' })).toBeFocused();
+  }
   await expect(form).toContainText('Ten minutes of typing');
   await form.getByRole('button', { name: 'Discard' }).click();
   await form.getByRole('button', { name: 'Discard' }).click();

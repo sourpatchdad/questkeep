@@ -68,8 +68,8 @@ export function FormStopped({ onClose }: { onClose: () => void }) {
         {words && <Field label="What you typed"><textarea rows={6} readOnly value={words} onFocus={(e) => e.target.select()} /></Field>}
         <div className="actions">
           {!kept ? <button type="button" className="button primary" onClick={onClose}>Close</button>
-            : leaving ? <><p role="alert">Discard what you typed?</p><button type="button" className="button" autoFocus onClick={() => setLeaving(false)}>Keep it</button><button type="button" className="button danger" onClick={discard}>Discard</button></>
-              : <><button type="button" className="button" onClick={() => setLeaving(true)}>Discard</button><button type="button" className="button primary" autoFocus onClick={() => edit({ kind: 'new', spaceId: kept.spaceId, kept })}>Open it again</button></>}
+            : leaving ? <><p role="alert">Discard what you typed?</p><button type="button" className="button" key="keep" autoFocus onClick={() => setLeaving(false)}>Keep it</button><button type="button" className="button danger" onClick={discard}>Discard</button></>
+              : <><button type="button" className="button" onClick={() => setLeaving(true)}>Discard</button><button type="button" className="button primary" key="open" autoFocus onClick={() => edit({ kind: 'new', spaceId: kept.spaceId, kept })}>Open it again</button></>}
         </div>
       </div>
     </Dialog>
