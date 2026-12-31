@@ -74,6 +74,8 @@ test('an edit that stands in line comes back as typed when the page reloads', as
 test('a form does not say it is safe to close because of another change to the same task', async ({ page }) => {
   await own(page);
   await add(page, 'Paint the fence');
+  // The move does arrive, and there the task stays in view.
+  await go(page, 'all');
   const line = await connection(page);
   line.writes('proxy');
   await move(page, 'Paint the fence');
@@ -300,4 +302,30 @@ test('a sign-out nobody answered is finished when the app opens again', async ({
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('present');
+});
+
+test('signing out names both what waits and what was only typed, and keeps what is typed after that', async ({ page }) => {
+  const signIn = await known(page), line = await connection(page);
+  line.writes('lost');
+  await quick(page).fill('Waiting one');
+  await quick(page).press('Enter');
+  await expect(checking(page)).toBeVisible();
+  await quick(page).fill('A long thought');
+  await go(page, 'settings');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Waiting one');
+  await expect(page.getByRole('dialog')).toContainText('What you typed here and have not saved goes too.');
+  line.writes('open');
+  const open = await gate(page, '**/api/session');
+  await page.getByRole('button', { name: 'Sign out and remove' }).click();
+  await go(page, 'today');
+  await expect(quick(page)).toHaveValue('A long thought');
+  await quick(page).fill('Something newer');
+  open();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  const left = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  expect(left).not.toContain('A long thought');
+  expect(left).toContain('Something newer');
+  await signIn();
+  await expect(quick(page)).toHaveValue('Something newer');
 });

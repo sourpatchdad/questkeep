@@ -16,7 +16,7 @@ describe('typed text', () => {
     sam.set('quick:today', 'Buy a present');
     expect([sam.get('quick:today'), sam.any(), robin.get('quick:today'), robin.any()]).toEqual(['Buy a present', true, undefined, false]);
     robin.set('editor', { title: 'Oil the gate' });
-    robin.clear();
+    robin.set('editor', null);
     expect([robin.any(), sam.any()]).toEqual([false, true]);
     sam.set('quick:today', null);
     expect(sam.any()).toBe(false);

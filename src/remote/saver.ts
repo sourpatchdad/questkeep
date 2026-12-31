@@ -99,7 +99,9 @@ export function saver(a: Around) {
     a.changed();
   };
   const leaveToPerson = (w: Waiting, why: Why, said?: string) => {
-    const { said: _old, ...rest } = w;
+    const { said: _old, replaces, ...rest } = w;
+    // The one it made again goes now. If this one is made again too, nobody would remember the first.
+    if (replaces) replace(replaces, w.key);
     a.box.put({ ...rest, step: 'choose', why, ...(said ? { said } : {}) });
     a.changed();
   };
@@ -203,7 +205,14 @@ export function saver(a: Around) {
       // Refused because of something this screen does not show yet, so have it look again.
       if (r.code === 'stale' || r.code === 'conflict' || r.code === 'not-found') a.saved();
       if (r.code === 'restored') a.stopped(r.code, r.message);
-      if (back) { back(e); const p = promised.get(w.key); promised.delete(w.key); p?.fail(e); a.changed(); } else settle(w, { error: e });
+      if (back) {
+        // First, because what waited for the change before this one goes on waiting under this key.
+        const p = promised.get(w.key);
+        promised.delete(w.key);
+        back(e);
+        p?.fail(e);
+        a.changed();
+      } else settle(w, { error: e });
       // Another tab saw it first and sends it. How it ends is heard from there.
     }, () => { letGo(); heard(); });
     return outcome;
@@ -306,7 +315,6 @@ export function saver(a: Around) {
         const done = start(next, (e) => {
           // Not saved, and this is still the only copy of what the person wanted.
           const shown = e.details.shown, args = shown && typeof next.args === 'object' ? { ...next.args, shown } : next.args;
-          replace(key, next.key);
           leaveToPerson({ ...next, args }, e.code === 'restored' ? 'restored' : 'refused', e.message);
           if (waiting) promised.set(next.key, waiting);
         });

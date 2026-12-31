@@ -368,6 +368,41 @@ describe('making a change again', () => {
     expect([server.titles, last.list(), back.at.left]).toEqual([['Water plants'], [], 0]);
   });
 
+  it('leaves nothing of the earlier tries behind when it takes three', async () => {
+    const { back, key } = await waitingForChoice();
+    const lose = () => server.fail(ADD, ...Array<'before'>(200).fill('before'));
+    lose();
+    void remake(back, key).catch(() => undefined);
+    await pass(MINUTE + 5_000);
+    server.faults = [];
+    const second = back.list()[0]!.key;
+    expect(second).not.toBe(key);
+    const seen = (await back.conn.saver.compare(second))!;
+    expect(back.at.left, 'only the latest is written down').toBe(1);
+    lose();
+    void back.conn.saver.again(second, seen).catch(() => undefined);
+    await pass(3_000);
+    // What someone agrees to lose is then all there is.
+    back.conn.leave(back.conn.saver.all().map((w) => w.key));
+    expect(back.at.left).toBe(0);
+  });
+
+  it('is offered in one place when it is refused, and what waited for it goes on waiting', async () => {
+    const t = await open();
+    server.fail(ADD, 'before');
+    const first = watch(t.s.tasks.create(t.me, 'home', draft('Water plants')));
+    server.refuseNext = { code: 'forbidden', message: 'Not now.' };
+    await pass(6_000);
+    server.refuseNext = { code: 'forbidden', message: 'Still not.' };
+    const again = watch(remake(t, t.list()[0]!.key));
+    await pass(100);
+    expect([again.state, again.error?.message, first.state]).toEqual(['failed', 'Still not.', 'waiting']);
+    expect(t.list()).toMatchObject([{ step: 'choose', said: 'Still not.' }]);
+    await remake(t, t.list()[0]!.key);
+    await pass(0);
+    expect([first.state, server.titles]).toEqual(['saved', ['Water plants']]);
+  });
+
   it('pressed twice makes it once', async () => {
     const { back, key } = await waitingForChoice();
     const seen = (await back.conn.saver.compare(key))!;

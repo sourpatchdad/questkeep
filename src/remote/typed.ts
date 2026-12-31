@@ -13,13 +13,14 @@ export function typedText(store: Storage, who: Id) {
       // A full store costs the copy, never the typing.
       try { if (value === null || value === undefined) store.removeItem(at(name)); else store.setItem(at(name), JSON.stringify(value)); } catch { store.removeItem(at(name)); }
     },
-    /** Signing out got no answer. This is what the person agreed to lose, for when it turns out that it worked. */
+    /** Someone asked to sign out. This is what they agreed to lose, for when it is certain that it worked. */
     agreed(keys: readonly string[]) {
       const words = names().map((k) => [k, store.getItem(k)]);
       try { store.setItem(LEAVING, JSON.stringify({ who, keys, words, at: Date.now() })); } catch { /* Then it stays until the same person signs in. */ }
     },
+    /** It did not work, so nothing goes. */
+    stays() { store.removeItem(LEAVING); },
     any: () => names().length > 0,
-    clear() { for (const k of names()) store.removeItem(k); },
   };
 }
 interface Agreed { who: Id; keys: string[]; words: [string, string][]; at: number }
