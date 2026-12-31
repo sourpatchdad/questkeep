@@ -97,8 +97,12 @@ async function replaced(mine: Fields, whole: wire.WholeTask, open: wire.DateAnsw
   const lost = (Object.keys(own) as (keyof Fields)[]).filter((f) => (same || (f === 'assigneeId' && mine.recurrence) ? unlike(f, mine, task) : true));
   const rows = (await differences(mine, { ...mine, ...own }, lost, read)).map((r) => ({ ...r, name: `${r.name} on ${on}` }));
   const moved = open.dueDate !== open.scheduledDate, retimed = open.dueTime !== task.dueTime;
-  if (same ? retimed && (mine.dueTime !== task.dueTime || mine.timezone !== task.timezone) : moved || retimed)
-    rows.push({ name: `Moved from ${on}`, yours: same ? `Due ${day(open.dueDate, mine.dueTime)}` : 'Back on the schedule', now: `Due ${day(open.dueDate, open.dueTime)}` });
+  const time = (t: string | null) => (t ? formatTime(t) : 'None'), now = `Due ${day(open.dueDate, open.dueTime)}`;
+  // A new schedule opens a new date. Turning repeats off keeps what the form says about the date.
+  if (!same && moved) rows.push(...unequal([[`Moved from ${on}`, mine.recurrence ? 'Back on the schedule' : `Due ${day(mine.dueDate, mine.dueTime)}`, now]]));
+  else if (retimed && (!same || mine.dueTime !== task.dueTime || mine.timezone !== task.timezone)) rows.push(...unequal([[`Time on ${on}`, time(mine.dueTime), time(open.dueTime)]]));
+  const steps = same ? [] : (own.subtasks ?? task.subtasks).filter((s) => open.doneSubtasks.includes(s.id));
+  if (steps.length) rows.push({ name: `Finished steps on ${on}`, yours: 'None', now: steps.map((s) => s.title).join('; ') });
   return rows;
 }
 

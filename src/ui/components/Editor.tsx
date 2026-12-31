@@ -88,13 +88,17 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   const settledDate = !!kept && one !== null && (!start?.row || start.row.occ.id !== kept.expect?.occurrence?.id);
   // Typed text stays in this tab until it is saved or given up. This runs before the form can disappear with an expired session.
   const typed = !!link && !!start && isDirty(start, series, one, tags, step, target);
-  /** Something was typed for one date. After that date is gone, its details cannot be compared any more, so this is kept too. */
-  const forOne = settledDate && kept ? !!kept.forOne || JSON.stringify([one, tags.one]) !== JSON.stringify([kept.one, kept.tags.one]) : JSON.stringify([one, tags.one]) !== JSON.stringify([start?.one ?? null, (start?.one?.tags ?? []).join(', ')]);
+  /** Whether the person changed this part. A form that comes back remembers, because the task may be different by now. */
+  const changed = (part: 'series' | 'one') => {
+    const now = JSON.stringify([part === 'one' ? one : series, tags[part]]), first = start?.[part] ?? null;
+    return kept ? kept.by[part] || now !== JSON.stringify([kept[part], kept.tags[part]]) : now !== JSON.stringify([first, (first?.tags ?? []).join(', ')]);
+  };
+  const by = { series: changed('series'), one: changed('one') };
   const keep = (sent: string | null) => {
-    const form: KeptForm = { taskId: start?.task?.id ?? null, spaceId: space.space.id, newId, scope, series, one, tags, step, expect, named, sent, forOne };
+    const form: KeptForm = { taskId: start?.task?.id ?? null, spaceId: space.space.id, newId, scope, series, one, tags, step, expect, named, sent, by };
     link?.typed.set('editor', typed ? form : null);
   };
-  useEffect(() => { if (link && start) keep(request); }, [link, start, space.space.id, newId, scope, series, one, tags, step, expect, named, request, typed, forOne]);
+  useEffect(() => { if (link && start) keep(request); }, [link, start, space.space.id, newId, scope, series, one, tags, step, expect, named, request, typed, by.series, by.one]);
   // An answer can take minutes. By then this form may be closed and another one open, which is not this one's to close.
   const open = useRef(false);
   useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
@@ -116,7 +120,7 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   // Seconds, while it is sent or stands in line. Closing then would leave nothing to say how it ended.
   const sending = !!link && saving && !asking;
   const close = () => (sending ? undefined : dirty && !asking ? setLeaving(true) : onClose());
-  const other = single ? JSON.stringify([series, tags.series]) !== JSON.stringify([start.series, start.series.tags.join(', ')]) : forOne;
+  const other = by[single ? 'series' : 'one'];
   const held = start.task?.recurrence && start.row?.occ.status === 'open' ? start.row : null;
   const dated = !!(d.recurrence ? d.recurrence.start : d.dueDate);
 

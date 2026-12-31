@@ -118,6 +118,7 @@ const PAIRS: Pair[] = [
   ['edit', 'any detail of the open date, by a new schedule', edit(series({ recurrence: monthly({ interval: 2 }) })), repeats(null), repeats({ title: 'Run far' })],
   ['edit', 'the day of the open date, by a new schedule', edit(series({ recurrence: monthly({ interval: 2 }) })), repeats(null), repeats(null, { dueDate: '2027-02-02' })],
   ['edit', 'the time of the open date', edit(series({ dueTime: '09:00' })), repeats(null), repeats(null, { dueTime: '18:00' })],
+  ['edit', 'the steps finished on the open date, by a new schedule', edit(series({ recurrence: monthly({ interval: 2 }) })), repeats(null), repeats(null, { doneSubtasks: ['s'] })],
   ['edit', 'the rule for short months', edit(series({ recurrence: monthly({ interval: 2 }) })), repeats(null), repeats(null, {}, { recurrence: monthly({ shortMonth: 'skip' }) })],
   ['wear', 'the other hand', { slot: 'mainHand', item: 'fishing-rod' }, () => undefined, (s) => { s.belongings.equipped = { offHand: 'lantern' }; }],
   ['buy', 'what is worn there', { item: 'fishing-rod', use: true }, () => undefined, (s) => { s.belongings.equipped = { mainHand: 'x' }; }],
@@ -172,4 +173,14 @@ it('names what an edit of every date would replace on the open one, and nothing 
   ]);
   // Saved as asked, so the details of one date say nothing against it.
   expect((await look('edit', edit(series()), repeats(own))).done).toBeDefined();
+});
+
+it('says what becomes of a moved date when repeats are turned off, and nothing when it stays', async () => {
+  const off = (dueDate: string, dueTime: string | null = null) => look('edit', edit(series({ recurrence: null, dueDate, dueTime })), repeats(null, { dueDate: '2027-02-02', doneSubtasks: ['s'] }));
+  const names = (await off('2027-02-02')).rows!.map((r) => r.name);
+  expect(names).toContain('Finished steps on Sun, Jan 31');
+  expect(names).not.toContain('Moved from Sun, Jan 31');
+  expect((await off('2027-01-31')).rows).toContainEqual({ name: 'Moved from Sun, Jan 31', yours: 'Due Sun, Jan 31, 2027', now: 'Due Tue, Feb 2, 2027' });
+  const timed = await look('edit', edit(series({ dueTime: '09:00' })), repeats(null, { dueTime: '18:00' }));
+  expect(timed.rows).toContainEqual({ name: 'Time on Sun, Jan 31', yours: '9:00 AM', now: '6:00 PM' });
 });

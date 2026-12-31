@@ -502,9 +502,16 @@ test('a form that comes back does not say that one date was changed when it was 
   const other = await second(page);
   await page.getByRole('button', { name: /^Water plants/ }).click();
   await page.getByLabel('Notes').fill('All of them');
+  // Moved, and then finished, so first the date and then the whole row is different when the form comes back.
+  await move(other, 'Water plants');
+  page.on('dialog', (d) => void d.accept());
+  await page.reload();
+  await expect(page.getByLabel('Notes')).toHaveValue('All of them');
+  await expect(page.getByText('You also changed')).toHaveCount(0);
+  await expect(other.getByRole('button', { name: 'Actions for Water plants' })).toHaveCount(0);
+  await go(other, 'all');
   await finish(other, 'Water plants').click();
   await toast(other, 'coins');
-  page.on('dialog', (d) => void d.accept());
   await page.reload();
   await expect(page.getByLabel('Notes')).toHaveValue('All of them');
   await expect(page.getByText('You also changed')).toHaveCount(0);
