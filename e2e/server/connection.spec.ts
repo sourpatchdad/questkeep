@@ -308,8 +308,8 @@ test('a late answer closes only the form it belongs to', async ({ page }) => {
   // Checked twice, so a failure says whether the text was gone before the answer came or only after it.
   await expect(page.getByLabel('Notes')).toHaveValue('Not the cactus');
   line.writes('open');
-  // Watched for from the start, because the next jump may take the message away again.
-  await Promise.all([page.locator('.toast', { hasText: 'Saved.' }).waitFor(), settled(page)]);
+  // The app asks again by itself within seconds. A jump of the clock could take the message away before it is seen.
+  await expect(page.locator('.toast', { hasText: 'Saved.' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByLabel('Notes')).toHaveValue('Not the cactus');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
