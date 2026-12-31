@@ -37,6 +37,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run build:server
 
   server:
     name: Server
@@ -79,6 +80,11 @@ jobs:
           persist-credentials: false
       - run: docker compose up -d --build --wait --wait-timeout 180
       - run: curl --fail --silent --show-error http://localhost:8080/readyz
+      - name: The image holds the app, with every file its page asks for
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/ > page.html
+          grep --only-matching '/assets/[^"]*' page.html > files.txt
+          while read -r file; do curl --fail --silent --show-error --output /dev/null "http://localhost:8080$file"; done < files.txt
       - name: A change the database refuses leaves no private text in the logs
         run: |
           if docker compose exec -T postgres psql -U questkeep -c "INSERT INTO household_person (id, password, username, name, timezone, settings, is_admin, is_active, rev, created_at) VALUES (gen_random_uuid(), '', 'Planted', 'Planted', 'UTC', '{}', false, true, 1, now())" > refused.txt 2>&1; then echo "The database accepted it."; exit 1; fi
@@ -99,13 +105,22 @@ jobs:
         if: failure()
 
   browser:
-    name: Browser tests (${{ matrix.browser }})
+    name: Browser tests (${{ matrix.browser }}${{ matrix.build == 'server' && ', with the server' || '' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
+        build: [browser, server]
+    services:
+      # The browser build has no use for it, and starting it costs seconds.
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: made-up
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,13 +131,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - if: matrix.build == 'server'
+        run: pipx install uv==0.10.5 && cd server && uv sync --locked
       - run: npm run test:e2e
         env:
           E2E_BROWSER: ${{ matrix.browser }}
+          E2E_BUILD: ${{ matrix.build }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: browser-test-failures-${{ matrix.browser }}
+          name: browser-test-failures-${{ matrix.browser }}-${{ matrix.build }}
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore

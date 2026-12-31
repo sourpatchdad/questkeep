@@ -27,14 +27,14 @@ export interface Told {
   stopped(code: 'signed-out' | 'update-needed', message: string): void;
 }
 
-export interface Status { connected: boolean; waiting: Listed[] }
+export interface Status { connected: boolean; /** When the server last answered, by its own clock. */ heard: number; waiting: Listed[] }
 
 /** Where the server sends the app's own requests when a person is signed in: reads, saves, and a question every few seconds. */
 export function connect({ ask: send, session, box, told, hold = holdLock, newId = () => crypto.randomUUID(), sleep = { hidden: () => document.hidden } }: {
   ask: Ask; session: wire.SessionAnswer & { me: wire.Me }; box: Outbox; told: Told; hold?: Hold; newId?: () => string; sleep?: { hidden(): boolean };
 }) {
   const who = session.me.id;
-  let offset = session.now - Date.now(), connected = true, over = false;
+  let offset = session.now - Date.now(), heard = session.now, connected = true, over = false;
   let current = session.epoch, loaded = session.epoch, seen = '', last: AppData | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined, asking: Promise<void> | null = null, twice = false;
   const clock: Clock = { now: () => Date.now() + offset };
@@ -57,6 +57,7 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
     if (r.got === 'nothing') return setConnected(false);
     if (r.got === 'refusal') { setConnected(true); if (r.code === 'signed-out' || r.code === 'update-needed') told.stopped(r.code, r.message); return; }
     offset = r.value.now - Math.round((before + Date.now()) / 2);
+    heard = r.value.now;
     const back = !connected;
     setConnected(true);
     epochNow(r.value.epoch);
@@ -195,7 +196,8 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
 
   return {
     who, ask, services, saver: save, poll,
-    status: (): Status => ({ connected, waiting: save.list() }),
+    // While connected the time would only make every answer look like news.
+    status: (): Status => ({ connected, heard: connected ? 0 : heard, waiting: save.list() }),
     epoch: () => loaded,
     /** The browser says the network is gone, which is quicker than asking. */
     lost: () => setConnected(false),

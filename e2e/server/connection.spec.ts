@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { STATUS } from '../../src/domain/errors.ts';
 import { add, coins, finish, go, NOW, own, quick, task, tellTime, toast } from '../helpers.ts';
-import { beat, checking, connection, held, settled } from './kit.ts';
+import { beat, checking, connection, held, inTime, settled } from './kit.ts';
 
 for (const [how, way] of [['is lost', 'unheard'], ['is a page from a proxy', 'proxy'], ['never comes because the save never arrived', 'lost']] as const) {
   test(`when the answer to a save ${how}, the task is added once`, async ({ page }) => {
@@ -13,6 +13,8 @@ for (const [how, way] of [['is lost', 'unheard'], ['is a page from a proxy', 'pr
     await expect(checking(page)).toContainText('Oil the gate');
     // It does not claim to be saved, and does not claim to have failed.
     await expect(page.locator('.toast')).toHaveCount(0);
+    // The box is free for the next one, which does not have to wait for this one.
+    await expect(quick(page)).toHaveValue('');
     line.writes('open');
     await beat(page);
     await settled(page);
@@ -74,6 +76,12 @@ test('a lost connection shows within ten seconds, nothing is claimed, and what w
   await beat(page);
   await expect(quick(page)).toHaveValue('Oil the gate');
   await expect(page.locator('.offline')).toHaveCount(0);
+  // Without a reload in between, too, and a screen reader hears that it is back.
+  line.all('lost');
+  await inTime(page, page.locator('.offline'));
+  await expect(page.locator('.offline')).toContainText(/This is how things were at 10:2\d AM\./);
+  line.all('open');
+  await inTime(page, page.getByRole('status').filter({ hasText: 'Connected again.' }));
   await quick(page).press('Enter');
   await expect(finish(page, 'Oil the gate')).toHaveCount(1);
   expect((await held(page)).titles).toEqual(['Oil the gate', 'Water the ferns']);
@@ -129,8 +137,7 @@ test('a change that waited more than a day is never sent again by itself', async
   const before = line.sent.length;
   await beat(page, 25 * 3_600_000);
   line.all('open');
-  await beat(page);
-  await expect(page.getByText('This waited for more than a day, so it was not sent again.')).toBeVisible();
+  await inTime(page, page.getByText('This waited for more than a day, so it was not sent again.'));
   expect(line.sent.slice(before).filter((r) => r.url().endsWith('/tasks'))).toHaveLength(0);
   await page.getByRole('button', { name: 'Drop it' }).click();
   await settled(page);
@@ -303,4 +310,59 @@ test('a late answer closes only the form it belongs to', async ({ page }) => {
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect((await held(page)).titles).toEqual(['Paint the front fence', 'Water the ferns']);
+});
+
+test('what one device does shows on the other', async ({ page }) => {
+  await own(page);
+  const other = await page.context().newPage();
+  await other.clock.install({ time: new Date(NOW) });
+  await other.goto('/');
+  await add(page, 'Oil the gate');
+  await inTime(other, finish(other, 'Oil the gate'));
+  await finish(other, 'Oil the gate').click();
+  await toast(other, 'Finished');
+  await inTime(page, page.locator('.coins').filter({ hasText: /^10 / }));
+  await expect(finish(page, 'Oil the gate')).toHaveCount(0);
+});
+
+test('leaving with text that is not saved asks first', async ({ page }) => {
+  await own(page);
+  const asked: string[] = [];
+  page.on('dialog', (d) => { asked.push(d.type()); void d.dismiss(); });
+  await quick(page).fill('Oil the gate');
+  await page.evaluate(() => { location.reload(); });
+  await expect.poll(() => asked).toEqual(['beforeunload']);
+  await expect(quick(page)).toHaveValue('Oil the gate');
+  await quick(page).fill('');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  expect(asked).toHaveLength(1);
+});
+
+test('dates from months ago are fetched when someone goes looking, and can be reopened', async ({ page }) => {
+  await page.request.post('/test/start');
+  const then = await page.context().newPage();
+  await tellTime(page);
+  await then.clock.install({ time: new Date('2026-09-01T10:00:00-05:00') });
+  await then.goto('/');
+  await add(then, 'Paint the fence');
+  await finish(then, 'Paint the fence').click();
+  await toast(then, 'Finished');
+  await then.close();
+  await page.clock.install({ time: new Date(NOW) });
+  await page.goto('/#/completed');
+  await expect(task(page, 'Paint the fence')).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Reopen Paint the fence' }).click();
+  await go(page, 'all');
+  await expect(finish(page, 'Paint the fence')).toHaveCount(1);
+});
+
+test('moving a task to another day keeps its time', async ({ page }) => {
+  await own(page);
+  await add(page, 'Board the train at 5pm');
+  await page.getByRole('button', { name: 'Actions for Board the train' }).click();
+  await page.getByRole('menuitem', { name: /tomorrow/i }).click();
+  await toast(page, 'Moved to tomorrow');
+  await go(page, 'upcoming');
+  await expect(task(page, 'Board the train')).toContainText('5:00 PM');
 });

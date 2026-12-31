@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { formatWithYear } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import { Icon } from '../ui/components/Icon.tsx';
 import { Dialog, Field, Menu } from '../ui/components/kit.tsx';
@@ -127,7 +128,8 @@ export function AccountPage() {
         <section>
           <h2>Password</h2>
           <form className="stack" onSubmit={(e) => { e.preventDefault(); void changePassword(); }}>
-            <input type="text" className="sr" tabIndex={-1} aria-hidden="true" autoComplete="username" value={session.me.username} readOnly />
+            {/* For password managers, which want to know whose password this is. */}
+            <span className="sr" aria-hidden="true"><input type="text" tabIndex={-1} autoComplete="username" value={session.me.username} readOnly /></span>
             <Password label="Current password" value={current} onChange={setCurrent} />
             <Password label="New password" value={fresh} onChange={setFresh} fresh hint={PASSWORD_HINT} />
             {trouble && <p className="problem" role="alert">{trouble}</p>}
@@ -172,13 +174,15 @@ export function PeoplePage() {
   return (
     <>
       <PageHead title="People" sub="Everyone with an account on this server" />
+      <div className="settings"><section>
       {problem && <p className="problem" role="alert">{problem}</p>}
-      <ul className="members">
+      <ul className="copies">
         {found?.map((p) => (
           <li key={p.id}>
-            <span className={`person ${p.id === me ? 'person-me' : ''}`} aria-hidden="true">{p.name.slice(0, 2)}</span>
-            <span>{p.name}{p.id === me && ' (you)'}<small className="hint">{p.username}. {p.active ? p.lastSignIn ? `Last signed in ${p.lastSignIn}.` : 'Never signed in.' : 'Turned off.'}</small></span>
-            {p.admin && <small>Looks after the server</small>}
+            <span>
+              {p.name}{p.id === me && ' (you)'}
+              <small className="hint">Signs in as {p.username}. {p.active ? p.lastSignIn ? `Last signed in ${formatWithYear(p.lastSignIn)}.` : 'Never signed in.' : 'Turned off.'}{p.admin && ' Looks after the server.'}</small>
+            </span>
             <Menu label={`Manage ${p.name}`} items={[
               ...(p.active ? [{ label: 'Make a link for a new password', onSelect: () => make(`/admin/people/${p.id}/recovery`, `A link for ${p.name}`, `Give this to ${p.name}. It lets them choose a new password. They will see on their account page that it was reset.`) }] : []),
               ...(p.active ? [{ label: p.admin ? 'Stop looking after the server' : 'Let them look after the server', onSelect: () => change(p, { admin: !p.admin }, p.admin ? `${p.name} no longer looks after the server.` : `${p.name} can look after the server.`) }] : []),
@@ -189,13 +193,14 @@ export function PeoplePage() {
       </ul>
       {found && admins === 1 && <p className="hint">Only one person looks after this server. A second one can help when the first is away or forgets a password.</p>}
       <button type="button" className="button" onClick={() => make('/admin/invitations', 'An invitation', 'Give this to one person. It lets them make their own account.')}><Icon name="plus" size={18} />Invite someone</button>
+      </section></div>
       {link && (
         <Dialog title={link.title} onClose={() => setLink(null)}>
           <div className="stack">
             <p>{link.text} It works once, until {when(link.link.expiresAt, user.timezone)}. It is shown only now.</p>
             <Field label="Link"><input value={link.link.link} readOnly onFocus={(e) => e.target.select()} /></Field>
             <div className="actions">
-              <button type="button" className="button" onClick={() => setLink(null)}>Close</button>
+              <button type="button" className="button" onClick={() => setLink(null)}>Done</button>
               <button type="button" className="button primary" onClick={() => void navigator.clipboard.writeText(link.link.link).then(() => toast('Link copied.'), () => toast('Copying did not work. Select the link and copy it.', { tone: 'error' }))}>Copy link</button>
             </div>
           </div>

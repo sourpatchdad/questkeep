@@ -77,7 +77,7 @@ const Away = ({ retry }: { retry: () => void }) => (
 function SignedInApp({ session, stopped }: { session: SignedIn; stopped: (code: 'signed-out' | 'update-needed', said?: string) => void }) {
   const [server, setServer] = useState<Server | null>(null);
   const [version, setVersion] = useState(0);
-  const [status, setStatus] = useState<Status>({ connected: true, waiting: [] });
+  const [status, setStatus] = useState<Status>({ connected: true, heard: 0, waiting: [] });
   const [restored, setRestored] = useState(() => { const had = localStorage.getItem(EPOCH); return !!had && had !== session.epoch; });
   useEffect(() => {
     const box = outbox(localStorage);
@@ -115,6 +115,12 @@ function Opened({ session, server, version, status, restored, seen, stopped }: {
   const [problem, setProblem] = useState('');
   const typed = useMemo(() => typedText(sessionStorage, me), [me]);
   const link = useMemo<Link>(() => ({ connected: status.connected, unsettled: new Map(status.waiting.flatMap((w) => w.touches.map((t) => [t, w.step] as const))), epoch: server.epoch, typed }), [status, server, typed]);
+  // The text is kept through a reload, but not once the tab is closed, and the browser does not say which one this is.
+  useEffect(() => {
+    const warn = (e: Event) => { if (typed.any()) e.preventDefault(); };
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  }, [typed]);
   const context = useMemo(() => ({ server, status, session, typed, left: () => stopped('signed-out') }), [server, status, session, typed, stopped]);
 
   if (loaded.state === 'loading') return <div className="cover" aria-busy="true"><Mark scale={3} /></div>;

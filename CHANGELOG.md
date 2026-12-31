@@ -4,7 +4,7 @@
 
 ### Project
 
-- The first pieces of a household server are in the repository. It starts and has no features yet, and the app does not use it.
+- The first pieces of a household server are in the repository, with an app of its own that people sign in to. It is not ready to use. The app that keeps everything in the browser works as before and does not use it.
 - Questkeep's code and art are now under the MIT License. Bundled libraries and fonts keep their own, and each build carries their notices.
 
 ### Your data

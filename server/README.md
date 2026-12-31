@@ -1,6 +1,6 @@
 # The household server
 
-This is the start of the server described in [Household alpha](../docs/HOUSEHOLD-ALPHA.md). It has accounts, the date and permission rules, safe writes, and a way to run it. It has no tasks and no app yet, so there is nothing to use it for. Do not put it where other people can reach it.
+This is the start of the server described in [Household alpha](../docs/HOUSEHOLD-ALPHA.md). It has accounts, tasks, characters, the shop, and the app that uses them. It has no shared spaces, no notifications once the app is closed, and no way to bring browser data over yet. Do not keep anything in it that you need, and do not put it where other people can reach it.
 
 ## Run it
 
@@ -11,9 +11,9 @@ cd deploy
 docker compose up -d --build --wait
 ```
 
-Open http://localhost:8080. The page says the server is running. The first start makes the passwords and prepares the database.
+The first start makes the passwords and prepares the database.
 
-There is no open setup page. The first person to look after the server gets a link from the command line, and invites everyone else from the app once it has pages for that:
+There is no open setup page. The first person to look after the server gets a link from the command line, opens it, and makes an account. That person invites everyone else in the app, under Settings and then People on this server:
 
 ```
 docker compose exec web python manage.py invite --admin
@@ -66,6 +66,14 @@ uv run pytest
 ```
 
 `QUESTKEEP_DB_PORT` points the tests at another port. Parts of the suite can run at the same time when each has its own `QUESTKEEP_TEST_PART`, such as `_a`. `QUESTKEEP_ROUNDS=200` runs the two-at-once tests as often as CI does.
+
+To work on the app against a server, build it with `npm run build:server` at the top of the repository. The server hands out what it finds in `dist-server`.
+
+The browser tests can run against that build and a real server. `tests/serve.py` starts one with a database of its own, called `questkeep_browser`, which it empties each time. It has controls for tests, such as a way in without a password, and it is not in the image:
+
+```
+E2E_BUILD=server npm run test:e2e
+```
 
 `manage.py check_records` reads the whole database and lists anything that does not agree with [What must always be true](../docs/INVARIANTS.md). It changes nothing.
 

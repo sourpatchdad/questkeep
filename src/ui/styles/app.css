@@ -469,6 +469,7 @@ kbd { font: 600 .875rem var(--body); padding: 2px 8px; border: 1.5px solid var(-
 .stack-tight .check-label { padding: 0; }
 .aside { padding-left: var(--s3); border-left: 3px solid var(--line-strong); color: var(--ink-2); font-size: .9375rem; }
 .offline { margin-bottom: var(--s4); padding: var(--s3) var(--s4); background: var(--brick-soft); border-left: 4px solid var(--brick); border-radius: var(--r1); font-weight: 600; }
+.offline span { font-weight: 400; }
 .notices { display: grid; gap: var(--s3); margin-bottom: var(--s5); }
 .notice { display: grid; gap: var(--s3); padding: var(--s4); background: var(--amber-soft); border-left: 4px solid var(--amber); border-radius: var(--r1); overflow-wrap: anywhere; }
 .notice h2 { font-size: 1.25rem; }

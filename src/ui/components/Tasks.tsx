@@ -171,6 +171,7 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
   const [saving, setSaving] = useState(false);
   // Set while the box shows a task that is being saved. Typing starts the next task and lets go of it.
   const sent = useRef<object | null>(null);
+  const [sentId, setSentId] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const hintId = useId();
   // Kept in this tab until it is on its way. From then on it is among the waiting changes.
@@ -200,6 +201,9 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
     sent.current = null;
     flushSync(() => { setSaving(false); clear(); });
   }, [clear]);
+  // Without an answer the change moves to the top of the page, and the box is free for the next one.
+  const adrift = saving && !!link?.unsettled.has(`task:${sentId}`);
+  useEffect(() => { if (adrift) { sent.current = null; setSaving(false); clear(); } }, [adrift, clear]);
   useEffect(() => {
     const box = input.current!;
     // This runs before the browser changes the box, so what is typed or pasted starts afresh wherever the cursor was.
@@ -226,6 +230,7 @@ export function QuickAdd({ defaults = {}, where }: { defaults?: Partial<TaskDraf
     sent.current = mine;
     setSaving(true);
     const id = crypto.randomUUID();
+    setSentId(id);
     const saved = await attempt(() => s.tasks.create(me, space.space.id, draft, id).catch((e: unknown) => {
       // Only a server says this: it worked out another date. The editor shows it and saves with it.
       if (e instanceof DomainError && e.code === 'stale' && e.details.shown) edit({ kind: 'new', draft, onSaved: clear, shown: e.details.shown as EditTarget['shown'] });

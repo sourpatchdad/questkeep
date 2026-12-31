@@ -467,6 +467,13 @@ describe('someone else', () => {
 });
 
 describe('the connection', () => {
+  it('shows as lost within ten seconds when the server hangs instead of refusing', async () => {
+    const t = await open();
+    server.slow = 60_000;
+    await pass(9_500);
+    expect(t.conn.status().connected).toBe(false);
+  });
+
   it('shows as lost within ten seconds and refuses to pretend', async () => {
     const t = await open();
     server.up = false;

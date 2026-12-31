@@ -7,11 +7,15 @@ import { NOT_CONNECTED, type Listed } from './saver.ts';
 
 /** What a person has to know wherever they are: no connection, a restored server, and changes nobody can vouch for. */
 export function Banner({ restored, seen }: { restored: boolean; seen: () => void }) {
-  const { status: { connected, waiting } } = useContext(ServerContext)!;
+  const { status: { connected, heard, waiting } } = useContext(ServerContext)!;
+  const { user } = useApp();
+  // Coming back is news too, for someone who cannot see the line go away.
+  const [was, setWas] = useState(false);
+  useEffect(() => { if (!connected) setWas(true); }, [connected]);
   const asking = waiting.filter((w) => w.step === 'asking'), choose = waiting.filter((w) => w.step === 'choose');
   return (
     <>
-      <div role="status" className="connection">{!connected && <p className="offline">{NOT_CONNECTED}</p>}</div>
+      <div role="status" className="connection">{!connected ? <p className="offline">{NOT_CONNECTED} <span>This is how things were at {new Date(heard).toLocaleTimeString('en-US', { timeStyle: 'short', timeZone: user.timezone })}.</span></p> : was && <p className="sr">Connected again.</p>}</div>
       {(restored || waiting.length > 0) && (
         <section className="notices" aria-label="Changes to look at">
           {restored && (

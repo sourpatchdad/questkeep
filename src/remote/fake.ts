@@ -53,8 +53,11 @@ export class FakeServer {
   /** What a restored backup does: older data, another epoch, and no memory of requests it never had. */
   restore(from: Map<string, wire.WholeTask>) { this.tasks = structuredClone(from); this.epoch = `epoch-${++this.n + 1}`; this.requests.clear(); this.rev++; }
 
-  ask: Ask = async <T>(method: string, path: string, how: { body?: unknown; headers?: Record<string, string> } = {}): Promise<Answer<T>> => {
-    await (this.slow ? new Promise((r) => { setTimeout(r, path === '/changes' ? this.slow : this.slow / 3); }) : null);
+  ask: Ask = async <T>(method: string, path: string, how: { body?: unknown; headers?: Record<string, string>; within?: number } = {}): Promise<Answer<T>> => {
+    const takes = path === '/changes' ? this.slow : this.slow / 3, within = how.within ?? 10_000;
+    // Even a quick answer takes a turn, as it does on a network.
+    await (this.slow ? new Promise((r) => { setTimeout(r, Math.min(takes, within)); }) : null);
+    if (takes > within) return { got: 'nothing' };
     const name = `${method} ${path}`, i = this.faults.findIndex((f) => f.match.test(name)), fault = i < 0 ? null : this.faults.splice(i, 1)[0]!.fault;
     if (!this.up || fault === 'before' || fault === 'error') return { got: 'nothing' };
     const body = structuredClone(how.body);
