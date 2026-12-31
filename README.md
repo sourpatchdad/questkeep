@@ -59,6 +59,7 @@ The browser tests also run axe on every page in both themes, drive the core loop
 - Characters face the viewer in every direction they walk.
 - Quick add reads English phrases only.
 - Browser tests run in Chromium, Firefox, and WebKit, the engine inside Safari. Nobody has tested Safari itself, a physical phone, or a screen reader.
+- The form for a task does not announce its question about discarding changes to a screen reader. [Accessibility bugs](docs/ACCESSIBILITY.md) lists this and when it has to be fixed.
 - A change is saved a moment after you make it, usually within a few hundredths of a second and up to about half a second with thousands of finished dates. If you close or reload the page before then, the browser asks first. Leaving anyway loses that one change, and so does closing the page in a phone browser that never asks. The box for a new task keeps your text until the task is saved, so an empty box means it is stored.
 
 ## License
