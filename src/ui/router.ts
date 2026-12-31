@@ -13,3 +13,5 @@ export function useRoute(): { page: string; id: string | null } {
 }
 export const href = (page: string, id?: string) => `#/${page}${id ? `/${encodeURIComponent(id)}` : ''}`;
 export const go = (page: string, id?: string) => { location.hash = href(page, id); };
+/** Like `go`, for an address that has done its work. Back does not return to it. */
+export const goInstead = (page: string) => location.replace(href(page));
