@@ -214,10 +214,6 @@ export interface LookForm {
   name: string;
 }
 
-export type Many_Annotated_str__AfterValidator__ = string[];
-
-export type Many_Step_ = Step[];
-
 export interface Me {
   admin: boolean;
   id: string;
@@ -480,8 +476,8 @@ export interface TaskAnswer {
   recurrence: CalendarRule | CompletionRule | null;
   reminder: AtDue | Before | Exact | null;
   revision: number;
-  subtasks: Many_Step_;
-  tags: Many_Annotated_str__AfterValidator__;
+  subtasks: Step[];
+  tags: string[];
   timezone: string;
   title: string;
   updatedAt: number;
@@ -506,8 +502,8 @@ export interface TaskDraft {
   priority: number;
   recurrence: CalendarRule | CompletionRule | null;
   reminder: AtDue | Before | Exact | null;
-  subtasks: Many_Step_;
-  tags: Many_Annotated_str__AfterValidator__;
+  subtasks: Step[];
+  tags: string[];
   timezone: string;
   title: string;
 }

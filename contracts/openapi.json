@@ -1146,20 +1146,6 @@
         "title": "LookForm",
         "type": "object"
       },
-      "Many_Annotated_str__AfterValidator__": {
-        "items": {
-          "type": "string"
-        },
-        "maxItems": 100000,
-        "type": "array"
-      },
-      "Many_Step_": {
-        "items": {
-          "$ref": "#/components/schemas/Step"
-        },
-        "maxItems": 100000,
-        "type": "array"
-      },
       "Me": {
         "additionalProperties": false,
         "properties": {
@@ -2489,10 +2475,20 @@
             "type": "integer"
           },
           "subtasks": {
-            "$ref": "#/components/schemas/Many_Step_"
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "maxItems": 100000,
+            "title": "Subtasks",
+            "type": "array"
           },
           "tags": {
-            "$ref": "#/components/schemas/Many_Annotated_str__AfterValidator__"
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100000,
+            "title": "Tags",
+            "type": "array"
           },
           "timezone": {
             "title": "Timezone",
@@ -2693,10 +2689,20 @@
             "title": "Reminder"
           },
           "subtasks": {
-            "$ref": "#/components/schemas/Many_Step_"
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "maxItems": 100000,
+            "title": "Subtasks",
+            "type": "array"
           },
           "tags": {
-            "$ref": "#/components/schemas/Many_Annotated_str__AfterValidator__"
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100000,
+            "title": "Tags",
+            "type": "array"
           },
           "timezone": {
             "title": "Timezone",

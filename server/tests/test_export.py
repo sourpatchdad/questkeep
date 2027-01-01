@@ -12,11 +12,11 @@ from django.conf import settings
 from django.contrib.auth.hashers import make_password
 from django.db import transaction
 
-from household import export, ledger, moving
-from household.models import LedgerEntry, Link, Occurrence, Person, ServerState, SignIn, Task
+from household import clock, export, ledger, moving
+from household.models import LedgerEntry, Link, Occurrence, Person, ServerState, SignIn, Space, Task
 from rules.contracts import FOLDER, RULES
 
-from .kit import device, person, space
+from .kit import device, space
 from .test_moving import BRING, CASES, LIVED, later  # noqa: F401 (a fixture)
 from .test_tasks import App, Hands, app, hands, home  # noqa: F401 (some are fixtures)
 
@@ -38,10 +38,14 @@ def test_the_browser_version_is_tested_with_these_files(hands: Hands, monkeypatc
     made = {}
     for name, file in CASES.items():
         hands.set("2027-01-05T15:30:00+00:00" if name == "lived" else "2027-06-30T15:00:00+00:00")
+        # Ids, names, and times are the same in every run, so the file is too. Rows from one moment go out by id.
         ids = count(1)
         monkeypatch.setattr("household.moving.uuid4", lambda ids=ids: UUID(int=next(ids)))
-        who = person()
-        space((who, "owner"), kind="personal", personal_for=who)
+        for kind in (Task, LedgerEntry):
+            monkeypatch.setattr(kind._meta.pk, "default", lambda ids=ids: UUID(int=next(ids)))
+        who = Person.objects.create(username=f"p{len(made)}", name="Robin", timezone="America/Chicago")
+        mine = space((who, "owner"), kind="personal", personal_for=who)
+        Space.objects.filter(pk=mine.pk).update(created_at=clock.now())
         # Ids are only unique in one database, so each case gets one to itself.
         with transaction.atomic():
             moving.bring(who.pk, moving.Moving.model_validate_json(json.dumps(file)))
