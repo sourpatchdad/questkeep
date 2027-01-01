@@ -25,7 +25,7 @@ export function TodayPage() {
   const clear = !view.overdue.length && !view.due.length;
   return (
     <>
-      <PageHead title="Today" sub={formatLong(today)} figure />
+      <PageHead title="Today" sub={formatLong(today, today)} figure />
       <QuickAdd where="for today" defaults={defaults} />
       {shared && <div className="whose"><Choice label="Show" hideLabel value={who} options={[{ id: 'all', name: 'Everyone’s' }, { id: 'mine', name: 'Mine and unassigned' }]} onChange={(v) => { localStorage.setItem('questkeep.who', v); setWho(v); }} /></div>}
       {view.overdue.length > 0 && <Section title="Overdue" icon="clock" tone="late" count={view.overdue.length}>{view.overdue.map((r) => <TaskRow key={r.key} row={r} showList />)}</Section>}
@@ -50,7 +50,7 @@ export function UpcomingPage() {
       <QuickAdd where="for tomorrow" defaults={defaults} />
       {view.days.length === 0 && <Empty title="Nothing scheduled in this stretch.">Tasks with a due date show up here, grouped by day.</Empty>}
       {view.days.map((d) => (
-        <Section key={d.date} title={relativeDay(d.date, today) === 'Tomorrow' ? `Tomorrow, ${formatLong(d.date)}` : formatLong(d.date)} count={d.rows.length + d.projected.length} tone="plain">
+        <Section key={d.date} title={relativeDay(d.date, today) === 'Tomorrow' ? `Tomorrow, ${formatLong(d.date, today)}` : formatLong(d.date, today)} count={d.rows.length + d.projected.length} tone="plain">
           {d.rows.map((r) => <TaskRow key={r.key} row={r} showDate={!!r.due?.time} showList />)}
           {d.projected.map((p) => <ProjectedRow key={`${p.task.id}${p.date}`} p={p} />)}
         </Section>
@@ -185,7 +185,7 @@ export function CompletedPage() {
     const d = settledDate(r, space.zone)!;
     if (byDay.at(-1)?.[0] === d) byDay.at(-1)![1].push(r); else byDay.push([d, [r]]);
   }
-  let body: ReactNode = byDay.map(([d, rows]) => <Section key={d} title={['Today', 'Yesterday'].includes(relativeDay(d, today)) ? relativeDay(d, today) : formatLong(d)} tone="plain" count={rows.length}>{rows.map((r) => <TaskRow key={r.key} row={r} history showList />)}</Section>);
+  let body: ReactNode = byDay.map(([d, rows]) => <Section key={d} title={['Today', 'Yesterday'].includes(relativeDay(d, today)) ? relativeDay(d, today) : formatLong(d, today)} tone="plain" count={rows.length}>{rows.map((r) => <TaskRow key={r.key} row={r} history showList />)}</Section>);
   if (!all.length) body = more ? busy ? <p className="hint" role="status">Looking for older ones.</p> : <Empty title="Nothing finished lately." action={<button type="button" className="button" onClick={() => void load()}>Look for older ones</button>} /> : <Empty title="Nothing finished yet.">Finished tasks collect here, and you can reopen them.</Empty>;
   return <><PageHead title="Completed" />{body}{(all.length > limit || (more && all.length > 0)) && <button type="button" className="button wide" disabled={busy} onClick={() => { if (all.length < limit + 60) void load(); setLimit(limit + 60); }}>Show older</button>}</>;
 }

@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { add, go, own, saved, toast } from '../helpers.ts';
-import { connection, held } from './kit.ts';
+import { beat, connection, held } from './kit.ts';
 
 /* A backup of the browser version, brought into a new account. */
 
@@ -55,6 +55,26 @@ test('an import without an answer says so, and trying again brings it once', asy
   await toast(page, 'Your tasks are here.');
   expect(await held(page)).toEqual(once);
   expect(new Set(line.keys()).size).toBe(1);
+});
+
+test('an import can be tried again after the connection was gone for a while', async ({ page }) => {
+  await own(page);
+  await choose(page, 'v1-edited');
+  const bring = dialog(page).getByRole('button', { name: 'Bring them over' });
+  await expect(bring).toBeVisible();
+  const line = await connection(page);
+  line.all('unheard');
+  await bring.click();
+  const said = dialog(page).getByRole('alert');
+  await expect(said).toContainText('may or may not be here');
+  await expect(page.getByText(/^Not connected/)).toBeAttached();
+  const once = await held(page);
+  line.all('open');
+  await expect(async () => { await beat(page); await expect(page.getByText(/^Not connected/)).toHaveCount(0, { timeout: 300 }); }).toPass({ timeout: 8_000 });
+  await expect(said).toContainText('may or may not be here');
+  await dialog(page).getByRole('button', { name: 'Try again' }).click();
+  await toast(page, 'Your tasks are here.');
+  expect(await held(page)).toEqual(once);
 });
 
 test('the demo is refused, and an account with tasks is not offered it', async ({ page }) => {

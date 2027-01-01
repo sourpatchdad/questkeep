@@ -72,7 +72,7 @@ The script waits for the whole backup before it does anything, so a wrong key, a
 
 The data from before stays in the database under another name, and the script prints the command that removes it. It takes as much space as it did, so remove it when you are sure.
 
-Every device notices the restore and loads everything again. Everybody signs in again, because an old backup can hold a session that somebody has ended since. A restore also brings back who was a member, and their passwords, as of that day. Repeat any removal or password reset made since.
+Every device notices the restore and loads everything again. Everybody signs in again, because an old backup can hold a session that somebody has ended since. A restore also brings back who was a member, and their passwords, as of that day. Repeat any removal or password reset made since. Invitations to spaces are not brought back, so send those again.
 
 ## One at a time
 

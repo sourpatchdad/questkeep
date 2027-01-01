@@ -98,11 +98,36 @@ test('turning off repeats over a claim made meanwhile shows it and keeps it', as
   await other.close();
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('This task changed since you opened it.')).toBeVisible();
+  await expect(page.getByText('This task changed since you opened it: who it is assigned to.')).toBeVisible();
   await expect(who).toHaveValue('robin');
   await page.getByRole('button', { name: 'Save mine instead' }).click();
   await toast(page, 'Saved.');
   await expect(task(page, 'Pay the electric bill').locator('.person')).toHaveAttribute('title', 'Assigned to Robin');
+});
+
+test('a person picked for one date is not taken for a choice about every date', async ({ page, context }) => {
+  await demo(page);
+  await space(page, 'Maple Street');
+  await go(page, 'all');
+  await page.getByRole('button', { name: /^Pay the electric bill/ }).click();
+  const form = page.getByRole('dialog'), who = form.getByLabel('Assigned to');
+  await form.getByRole('radio', { name: /^Only / }).check();
+  await who.selectOption('');
+  await form.getByRole('radio', { name: 'Every date' }).check();
+  await expect(who).toHaveValue('robin');
+  await form.getByLabel('Notes').fill('Account 7');
+
+  const other = await context.newPage();
+  await other.goto('/#/all');
+  await other.getByRole('button', { name: /^Pay the electric bill/ }).click();
+  await other.getByRole('dialog').getByLabel('Assigned to').selectOption('');
+  await other.getByRole('button', { name: 'Save', exact: true }).click();
+  await toast(other, 'Saved.');
+  await other.close();
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('This task changed since you opened it: who it is assigned to.')).toBeVisible();
+  await expect(who).toHaveValue('');
 });
 
 test('back up, start over, restore, and reset the demo', async ({ page }) => {

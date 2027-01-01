@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from django.db import IntegrityError, connection, transaction
 
-from household import clock, ledger, reminders
+from household import accounts, clock, ledger, reminders
 from household.check import problems
 from household.models import LedgerEntry, Membership, Occurrence, Person, Reminder, RepeatRequest, ServerState, Space, Task, TaskList
 
@@ -426,7 +426,8 @@ def test_a_date_nobody_can_do_any_more_is_free_again(repeats: bool, way: str, ho
     saved = robin.add(recurrence=rule() if repeats else None, assigneeId=str(sam.me.pk) if way == "assigned" else None)
     occ = saved["open"] if way == "assigned" else sam.ok("PUT", f"/dates/{saved['open']['id']}/claim")["open"]
     sam.finish(occ)
-    Person.objects.filter(pk=sam.me.pk).update(is_active=False)
+    Person.objects.filter(pk=robin.me.pk).update(is_admin=True)
+    accounts.change_person(robin.me.pk, sam.me.pk, False, None)
     robin.reopen(occ)
     assert alex.finish_next(saved)["changed"]
 
@@ -781,3 +782,14 @@ def test_the_database_holds_the_rules_too(home: tuple[App, App, App]) -> None:
 
 def test_dates_hold_uuids_the_app_can_send_back(app: App) -> None:
     assert UUID(app.add()["open"]["id"])
+
+
+def test_a_year_ends_between_two_finishes(app: App, hands: Hands) -> None:
+    hands.set("2028-01-01T05:59:59+00:00")
+    eve = app.open(app.add("Walk", dueDate="2027-12-31", recurrence=rule(start="2027-12-31")))
+    assert app.finish(eve)["next"]["dueDate"] == "2028-01-01"
+    assert app.ok("GET", "/changes")["today"] == "2027-12-31"
+    hands.on(seconds=2)
+    assert app.ok("GET", "/changes")["today"] == "2028-01-01"
+    assert app.finish(eve) == {"changed": False, "reward": {"coins": 0, "xp": 0}, "next": None}, "the same date is paid once"
+    assert ledger.balance(app.me.pk)["coins"] == 10

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { findItem, SLOTS } from '../../domain/catalog.ts';
-import { formatLong, formatShort, formatTime } from '../../domain/dates.ts';
+import { formatShort, formatTime } from '../../domain/dates.ts';
 import { levelFor } from '../../domain/rewards.ts';
 import { openRows } from '../../domain/views.ts';
 import { paintBush, paintTree, FOLIAGE } from '../../art/world/paint.ts';
@@ -181,7 +181,7 @@ export function Toasts({ list, drop }: { list: Toast[]; drop: (id: number) => vo
   return (
     <div className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
-        <div key={t.id} className={`toast toast-${t.tone}`}>
+        <div key={t.id} className={`toast toast-${t.tone}${t.stay ? ' toast-stay' : ''}`}>
           <p>{t.text}</p>
           {t.action && <button type="button" onClick={() => { t.action!.run(); drop(t.id); }}>{t.action.label}</button>}
           <button type="button" className="toast-x" aria-label="Dismiss message" onClick={() => drop(t.id)}><Icon name="close" size={16} /></button>
@@ -213,5 +213,3 @@ export function Shell({ children, banner }: { children: ReactNode; /** Above eve
     </div>
   );
 }
-
-export const longToday = (d: string) => formatLong(d);

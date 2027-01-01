@@ -7,6 +7,7 @@ out. Every count ends 15 minutes after it began, whatever is tried meanwhile.
 
 from datetime import timedelta
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from uuid import UUID
 
 from django.conf import settings
 from django.db import connection, transaction
@@ -23,6 +24,7 @@ WAIT = timedelta(minutes=15)
 PER_BOTH, PER_ADDRESS, PER_USERNAME = 5, 20, 50
 # Tailscale gives each device one address in here, and many devices can share a block.
 ONE_EACH = ip_network("fd7a:115c:a1e0::/48")
+HOUR, INVITATIONS = timedelta(hours=1), 30
 
 
 def _plain(text: str) -> IPv4Address | IPv6Address:
@@ -60,9 +62,20 @@ def _keys(request: HttpRequest, username: str | None) -> list[tuple[str, int]]:
 
 def count(request: HttpRequest, username: str | None = None) -> None:
     """Counted before the answer is known, so many guesses at once cannot all slip in under the limit. A refused try counts nowhere."""
+    if not _room(_keys(request, username), WAIT):
+        raise Refused("slow-down", "Too many tries. Wait 15 minutes, then try again.")
+
+
+def count_invitation(person: UUID) -> None:
+    """Not "slow-down", because the app would then keep asking by itself for an hour."""
+    if not _room([(_key("invitation", str(person)), INVITATIONS)], HOUR):
+        raise Refused("conflict", "You sent many invitations. Wait an hour, then try again.")
+
+
+def _room(keys: list[tuple[str, int]], wait: timedelta) -> bool:
     now = timezone.now()
     with transaction.atomic(), connection.cursor() as cursor:
-        for key, limit in _keys(request, username):
+        for key, limit in keys:
             cursor.execute(
                 """
                 INSERT INTO household_tries AS t (key, count, until) VALUES (%(key)s, 1, %(until)s)
@@ -71,10 +84,12 @@ def count(request: HttpRequest, username: str | None = None) -> None:
                     until = CASE WHEN t.until <= %(now)s THEN excluded.until ELSE t.until END
                 WHERE t.until <= %(now)s OR t.count < %(limit)s
                 """,
-                {"key": key, "until": now + WAIT, "now": now, "limit": limit},
+                {"key": key, "until": now + wait, "now": now, "limit": limit},
             )
             if not cursor.rowcount:
-                raise Refused("slow-down", "Too many tries. Wait 15 minutes, then try again.")
+                transaction.set_rollback(True)
+                return False
+    return True
 
 
 def it_was_fine(request: HttpRequest, username: str | None = None) -> None:

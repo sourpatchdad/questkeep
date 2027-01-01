@@ -39,15 +39,15 @@ export async function demo(page: Page): Promise<string[]> {
 }
 
 /** Someone new, about to make a character. */
-export async function arrive(page: Page): Promise<string[]> {
+export async function arrive(page: Page, time = NOW): Promise<string[]> {
   if (SERVER) await page.request.post('/test/start');
-  const problems = await open(page);
+  const problems = await open(page, time);
   if (SERVER) await go(page, 'welcome'); else await page.getByRole('button', { name: 'Create my character' }).click();
   return problems;
 }
 
-export async function own(page: Page): Promise<string[]> {
-  const problems = await arrive(page);
+export async function own(page: Page, time = NOW): Promise<string[]> {
+  const problems = await arrive(page, time);
   await page.getByRole('button', { name: 'Skip for now' }).click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   return problems;

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { formatWithYear } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import { Icon } from '../ui/components/Icon.tsx';
@@ -53,6 +53,11 @@ export function SettingsPage() {
           <h2>Reminders</h2>
           <p className="hint">Reminders appear under the bell while Questkeep is open in a tab. Nothing is sent once you close it.</p>
           <Field label="All-day tasks remind at"><input type="time" value={st.allDayReminderTime} onChange={(e) => e.target.value && set({ allDayReminderTime: e.target.value })} /></Field>
+        </section>
+        <section>
+          <h2>Spaces</h2>
+          <p className="hint">Personal tasks stay in your personal space. A shared space shows its members only what is in it.</p>
+          <a className="button" href={href('spaces')}><Icon name="people" size={18} />Manage spaces</a>
         </section>
         <section>
           <h2>Your account</h2>
@@ -118,11 +123,13 @@ function BringDialog({ text, onClose }: { text: string; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   // One press and its repeats are one request, so the server does it once.
   const [request] = useState(() => ({ 'Idempotency-Key': crypto.randomUUID(), 'Questkeep-Epoch': server.epoch(), 'Questkeep-First-Sent': String(s.clock.now()) }));
+  // Only once for a file. Looking again when the connection changes would put its answer in the place of how the import went.
+  const asking = useRef(ask);
   useEffect(() => {
     let gone = false;
     const look = async () => {
       const packed = pack(text);
-      const will = await ask<wire.Brought>('POST', '/me/import/preview', { body: packed.body, within: LONG }, 'The server did not answer. Nothing was changed. Close this and try again in a moment.');
+      const will = await asking.current<wire.Brought>('POST', '/me/import/preview', { body: packed.body, within: LONG }, 'The server did not answer. Nothing was changed. Close this and try again in a moment.');
       if (!gone) setFound({ packed, will });
     };
     look().catch((e: unknown) => {
@@ -130,7 +137,7 @@ function BringDialog({ text, onClose }: { text: string; onClose: () => void }) {
       if (!gone) setProblem({ words: e instanceof DomainError ? e.message : 'That did not work. Nothing was changed.', again: false });
     });
     return () => { gone = true; };
-  }, [text, ask]);
+  }, [text]);
   const bring = async () => {
     setBusy(true);
     setProblem(null);
@@ -336,26 +343,6 @@ export function PeoplePage() {
           </div>
         </Dialog>
       )}
-    </>
-  );
-}
-
-export function SpacesPage() {
-  const { space, s, me, attempt, toast } = useApp();
-  const [name, setName] = useState(space.space.name);
-  return (
-    <>
-      <PageHead title="Spaces" sub="Keep personal, home, and work tasks apart" />
-      <div className="settings">
-        <section>
-          <h2>{space.space.name}</h2>
-          <p className="hint">Only you can see this space. Shared spaces come in a later version.</p>
-          <form className="stack" onSubmit={(e) => { e.preventDefault(); void attempt(async () => { await s.people.updateSpace(me, space.space.id, { name }); toast('Name saved.'); }); }}>
-            <Field label="Name of this space"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required /></Field>
-            <div className="actions"><button type="submit" className="button" disabled={!name.trim() || name.trim() === space.space.name}>Save name</button></div>
-          </form>
-        </section>
-      </div>
     </>
   );
 }

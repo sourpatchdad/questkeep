@@ -7,6 +7,7 @@ import { REWARDS, type Effort } from '../../domain/rewards.ts';
 import type { Priority, ReminderSpec, Task, TaskDraft } from '../../domain/types.ts';
 import { assigneeOf, openingDate, settlingDay } from '../../domain/schedule.ts';
 import { toRow } from '../../domain/views.ts';
+import { changedSince } from '../../services/changedSince.ts';
 import { DRAFT, emptyDraft, type Expected } from '../../services/tasks.ts';
 import { clip, decided, useApp, type EditTarget, type KeptForm } from '../state.tsx';
 import { Icon } from './Icon.tsx';
@@ -114,6 +115,8 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
     return start?.task ? { task: start.task.version, ...(start.row?.occ.status === 'open' && open ? { occurrence: open } : {}), ...(link ? { open, epoch: link.epoch() } : {}) } : null;
   });
   const [named, setNamed] = useState(kept?.named ?? false);
+  const [namedOne, setNamedOne] = useState(kept?.namedOne ?? false);
+  const [was] = useState(() => kept?.was ?? { series: start?.series ?? emptyDraft(user.timezone), one: start?.one ?? null });
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
   /** The request that carries this form, once it is written down on this device. */
@@ -128,9 +131,9 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
     return kept ? kept.by?.[part] || now !== JSON.stringify([kept[part], kept.tags[part]]) : now !== JSON.stringify([first, (first?.tags ?? []).join(', ')]);
   };
   const by = { series: changed('series'), one: changed('one') };
-  const form = (sent: string | null): KeptForm => ({ taskId: start?.task?.id ?? null, spaceId: space.space.id, newId, scope, series, one, tags, step, expect, named, sent, by });
+  const form = (sent: string | null): KeptForm => ({ taskId: start?.task?.id ?? null, spaceId: space.space.id, newId, scope, series, one, tags, step, expect, named, namedOne, was, sent, by });
   const keep = (sent: string | null) => link?.typed.set('editor', typed ? form(sent) : null);
-  useEffect(() => { if (link && start) keep(request); }, [link, start, space.space.id, newId, scope, series, one, tags, step, expect, named, request, typed, by.series, by.one]);
+  useEffect(() => { if (link && start) keep(request); }, [link, start, space.space.id, newId, scope, series, one, tags, step, expect, named, namedOne, was, request, typed, by.series, by.one]);
   // An answer can take minutes. By then this form may be closed and another one open, which is not this one's to close.
   const open = useRef(false);
   useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
@@ -166,7 +169,15 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   const current = start.task ? space.tasks.find((t) => t.id === start.task!.id) : undefined;
   const openNow = start.task ? space.occurrences.find((o) => o.taskId === start.task!.id && o.status === 'open') : undefined;
   // Someone may have taken or handed back the date since. The warning is the moment to show it, unless a person was picked here.
-  const assigneeId = stale && held && !named && !single && !d.recurrence && current && openNow ? assigneeOf(current, openNow) : d.assigneeId;
+  const first = single ? was.one : was.series;
+  // Turning off repeats puts the holder of the open date here, which is not a choice that the person made.
+  const whoThen = (!single && was.one && !d.recurrence ? was.one : first)?.assigneeId ?? null;
+  const whoNow = !current ? null : openNow && (single || !start.task?.recurrence || (held && !d.recurrence)) ? assigneeOf(current, openNow) : current.assigneeId;
+  const assigneeId = stale && current && !(single ? namedOne : named) ? whoNow : d.assigneeId;
+  // Named, so nobody saves over something they have not heard of.
+  const theirChange = stale && current && first ? changedSince({ ...first, assigneeId: whoThen }, {
+    ...current, ...(single ? openNow?.override : {}), ...(single && openNow ? { dueDate: openNow.dueDate, dueTime: openNow.dueTime } : {}), assigneeId: whoNow,
+  }) : '';
 
   const save = async (over = expect, shown = dates) => {
     const draft: TaskDraft = {
@@ -286,9 +297,9 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
           )}
           {space.members.length > 1 && (
             <Field label="Assigned to">
-              <select value={assigneeId ?? ''} onChange={(e) => { if (!single) setNamed(true); set({ assigneeId: e.target.value || null }); }}>
+              <select value={assigneeId ?? ''} onChange={(e) => { (single ? setNamedOne : setNamed)(true); set({ assigneeId: e.target.value || null }); }}>
                 <option value="">Anyone</option>
-                {space.members.map((m) => <option key={m.userId} value={m.userId}>{m.userId === me ? `${m.name} (you)` : m.name}</option>)}
+                {space.members.filter((m) => !m.off).map((m) => <option key={m.userId} value={m.userId}>{m.userId === me ? `${m.name} (you)` : m.name}</option>)}
               </select>
             </Field>
           )}
@@ -328,7 +339,7 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
             </>
           ) : stale ? (
             <>
-              <p role="alert">{canOverwrite ? 'This task changed since you opened it. What you typed is still here.' : single ? DATE_GONE : 'This task is gone. What you typed is still here to copy.'}</p>
+              <p role="alert">{canOverwrite ? `This task changed since you opened it${theirChange && `: ${theirChange}`}. What you typed is still here.` : single ? DATE_GONE : 'This task is gone. What you typed is still here to copy.'}</p>
               <button type="button" className="button" onClick={() => (current && !current.deletedAt ? edit({ kind: 'task', taskId: current.id }) : onClose())}>{current && !current.deletedAt ? 'Discard mine' : 'Close'}</button>
               {canOverwrite && <button type="button" className="button primary" disabled={behind} onClick={overwrite}>Save mine instead</button>}
             </>

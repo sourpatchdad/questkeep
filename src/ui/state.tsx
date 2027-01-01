@@ -12,7 +12,7 @@ import { browserChannel } from './notify.ts';
 import { goInstead } from './router.ts';
 import { celebrate } from './events.ts';
 
-export interface Toast { id: number; /** Stays until someone closes it. */ stay?: boolean; text: string; tone: 'plain' | 'reward' | 'error'; action?: { label: string; run: () => void } }
+export interface Toast { id: number; /** Takes the place of an earlier one with the same name. */ about?: string; /** Stays until someone closes it. */ stay?: boolean; text: string; tone: 'plain' | 'reward' | 'error'; action?: { label: string; run: () => void } }
 
 /** What a screen needs to know about a server. There is none in the browser build. */
 export interface Link {
@@ -43,7 +43,8 @@ interface AppValue extends AppData {
   still: boolean;
   dark: boolean;
   setSpace: (id: Id) => void;
-  toast: (text: string, opts?: Partial<Omit<Toast, 'id' | 'text'>> & { /** Clear older messages, whose Undo belongs to data that is gone. */ fresh?: boolean }) => void;
+  /** No text takes the message with that name away, because it is not true any more. */
+  toast: (text: string | null, opts?: Partial<Omit<Toast, 'id' | 'text'>> & { /** Clear older messages, whose Undo belongs to data that is gone. */ fresh?: boolean; /** Only put it in the place of the earlier one with that name, if that still shows. */ onlyInPlace?: boolean }) => void;
   /** Run an action and turn a broken rule into a message. Returns undefined when it failed. */
   attempt: <T>(work: () => Promise<T>) => Promise<T | undefined>;
   /** False when it could not be saved. */
@@ -56,7 +57,7 @@ interface AppValue extends AppData {
 export type EditTarget = ({ kind: 'row'; key: Id } | { kind: 'task'; taskId: Id } | { kind: 'new'; draft?: Partial<TaskDraft>; onSaved?: () => void; /** The draft is the only copy of what someone typed, so closing asks first. */ only?: boolean }) & { spaceId?: Id; /** What was typed before the page closed or the session ended. */ kept?: KeptForm; /** The dates a server worked out. */ shown?: Expected['shown'] };
 
 /** The editor as it was, for putting back. */
-export interface KeptForm { taskId: Id | null; spaceId: Id; newId: Id; scope: 'series' | 'one'; series: TaskDraft; one: TaskDraft | null; tags: { series: string; one: string }; step: string; expect: Expected | null; named: boolean; /** What the person changed: every date, only one, or both. A form kept by an earlier version may not say. */ by?: { series: boolean; one: boolean }; /** The request that carries it, once that is written down. Until then this is the only copy. */ sent: string | null }
+export interface KeptForm { taskId: Id | null; spaceId: Id; newId: Id; scope: 'series' | 'one'; series: TaskDraft; one: TaskDraft | null; tags: { series: string; one: string }; step: string; expect: Expected | null; /** Whether a person was picked by hand for every date, and for only one. */ named: boolean; namedOne?: boolean; /** What the form opened with. By the time it comes back, the task may be different. */ was?: { series: TaskDraft; one: TaskDraft | null }; /** What the person changed: every date, only one, or both. A form kept by an earlier version may not say. */ by?: { series: boolean; one: boolean }; /** The request that carries it, once that is written down. Until then this is the only copy. */ sent: string | null }
 
 /** Words short enough for a message, which has buttons beside it. */
 export const clip = (words: string, most: number) => (words.length > most ? `${words.slice(0, most - 1).trimEnd()}…` : words);
@@ -144,9 +145,9 @@ export function useToasts() {
   const [list, setList] = useState<Toast[]>([]);
   const nextId = useRef(1);
   const drop = useCallback((id: number) => setList((l) => l.filter((t) => t.id !== id)), []);
-  const toast = useCallback<AppValue['toast']>((text, { fresh, ...opts } = {}) => {
+  const toast = useCallback<AppValue['toast']>((text, { fresh, onlyInPlace, ...opts } = {}) => {
     const id = nextId.current++;
-    setList((l) => [...(fresh ? [] : l.filter((t, i) => t.stay || i === l.length - 1)), { id, text, tone: 'plain', ...opts }]);
+    setList((l) => (onlyInPlace && !l.some((t) => t.about === opts.about) ? l : [...(fresh ? [] : l.filter((t, i) => (!opts.about || t.about !== opts.about) && (text === null || t.stay || i === l.length - 1))), ...(text === null ? [] : [{ id, text, tone: 'plain' as const, ...opts }])]));
     if (!opts.stay) setTimeout(() => drop(id), opts.action ? 9000 : 5000);
   }, [drop]);
   return { list, drop, toast };

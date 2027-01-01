@@ -4,7 +4,7 @@ import { calendarDates } from './recurrence.ts';
 import { assigneeOf, dueFor, missedSince } from './schedule.ts';
 import type { Id, Membership, Role, Task, TaskList, TaskOccurrence, Workspace } from './types.ts';
 
-export interface Member { userId: Id; name: string; role: Role; membership: Membership }
+export interface Member { userId: Id; name: string; role: Role; membership: Membership; /** Their account is turned off, so nothing can be assigned to them. */ off?: true }
 
 /** Everything the signed-in person may see in one space. */
 export interface SpaceSnapshot {

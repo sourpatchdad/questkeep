@@ -495,6 +495,8 @@ kbd { font: 600 .875rem var(--body); padding: 2px 8px; border: 1.5px solid var(-
 .toast p { flex: 1; overflow-wrap: anywhere; }
 .toast-reward { border-color: #e2a63a; } .toast-error { border-color: #d9694c; }
 .toast button { min-height: 40px; padding: 4px 12px; border: 1.5px solid currentColor; border-radius: var(--r2); background: none; font-weight: 700; }
+/* A message that stays would otherwise cover the end of the page for good. Others go by themselves, and room that goes with them would move the page. */
+:root:has(.toast-stay) .page::after { content: ''; display: block; height: 240px; }
 .toast .toast-x { border: 0; padding: 4px 10px; }
 .toast :focus-visible { outline-color: currentColor; }
 

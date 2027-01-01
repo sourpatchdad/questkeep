@@ -116,6 +116,8 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
 
   /** Dates from older pages, so one can be reopened from there. */
   const older = { dates: new Map<Id, TaskOccurrence>(), tasks: new Map<Id, Task>() };
+  /** Invitations for this person, and those that wait in the open space. */
+  let asked: { received: readonly wire.Invitation[]; sent: readonly wire.Invited[] } = { received: [], sent: [] };
   const taskAt = (id: Id) => last?.space.tasks.find((t) => t.id === id) ?? older.tasks.get(id);
   /** The date, its task, and its name, for saying what a change was. */
   const dateAt = (id: Id, version?: number) => {
@@ -124,7 +126,11 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
     return { date: id, task: task.id, title: occ.record?.title ?? occ.override?.title ?? task.title, version: version ?? occ.version };
   };
   const named = (id: Id) => ({ task: id, title: taskAt(id)?.title ?? 'A task' });
-  const later = () => Promise.reject(new DomainError('forbidden', 'Shared spaces are not part of the server yet.'));
+  /** Spaces this device left or deleted, so it does not tell the person their own news. */
+  const left = new Set<Id>();
+  const nameOf = (person: Id) => last?.space.members.find((m) => m.userId === person)?.name ?? 'Someone';
+  const spaceName = (id: Id) => last?.spaces.find((x) => x.id === id)?.name ?? 'a space';
+  const going = async (id: Id, work: () => Promise<void>) => { left.add(id); try { await work(); } catch (e) { left.delete(id); throw e; } };
 
   const services: SharedServices = {
     clock,
@@ -137,6 +143,7 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
           seen = mark(r.value.changes);
           epochNow(loaded);
           last = dataOf(r.value);
+          asked = { received: r.value.invitations, sent: r.value.space.invited };
           return { state: 'ready', data: last };
         }
         if (r.got === 'refusal' && r.code !== 'signed-out' && r.code !== 'update-needed' && space) return this.load(null);
@@ -188,8 +195,15 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
       removeLook: async (_me, id) => save.save('unlook', { id, name: last?.character?.looks.find((l) => l.id === id)?.name ?? 'A look' }),
       updateSpace: async (_me, space, patch) => save.save('space', { space, patch }),
       saveList: async (_me, space, { id = null, name, color, icon }) => save.save('list', { space, id, name, color, icon, had: last?.space.lists.map((l) => l.id) ?? [] }),
-      removeList: async (_me, id) => save.save('unlist', { id, name: last?.space.lists.find((l) => l.id === id)?.name ?? 'A list' }),
-      createSpace: later, setRole: later, removeMember: later, updateSharing: later,
+      removeList: async (_me, id) => save.save('unlist', { ...(last ? { space: last.space.space.id } : {}), id, name: last?.space.lists.find((l) => l.id === id)?.name ?? 'A list' }),
+      createSpace: async (_me, { name, kind, plain }) => save.save('open', { name, kind, plain, had: last?.spaces.map((x) => x.id) ?? [] }),
+      setRole: async (_me, space, person, role) => save.save('role', { space, person, name: nameOf(person), role }),
+      removeMember: async (_me, space, person) => {
+        const me = person === who, work = () => save.save('part', { space, in: spaceName(space), person, name: nameOf(person), me });
+        return me ? going(space, work) : work();
+      },
+      // Nobody sees another person's character on the server yet, so there is nothing to choose.
+      updateSharing: () => Promise.reject(new DomainError('forbidden', 'Showing your character to others comes in a later version.')),
     },
     shop: {
       buy: async (_me, item, _request, { use = false } = {}) => save.save('buy', { item, use }),
@@ -207,8 +221,18 @@ export function connect({ ask: send, session, box, told, hold = holdLock, newId 
     },
   };
 
+  const sharing = {
+    asked: () => asked,
+    leftHere: (space: Id) => left.has(space),
+    invite: async (space: Id, username: string) => save.save('invite', { space, in: spaceName(space), username }),
+    cancel: async (space: Id, x: wire.Invited) => save.save('uninvite', { space, id: x.id, username: x.username }),
+    answer: async (x: wire.Invitation, accept: boolean) => { left.delete(x.spaceId); return save.save('answer', { id: x.id, space: x.spaceId, name: x.space, accept }); },
+    handOver: async (space: Id, person: Id) => save.save('handover', { space, in: spaceName(space), person, name: nameOf(person) }),
+    remove: (space: Id) => going(space, () => save.save('close', { space, name: spaceName(space) })),
+  };
+
   return {
-    who, ask, services, saver: save, poll,
+    who, ask, services, sharing, saver: save, poll,
     // While connected the time would only make every answer look like news.
     status: (): Status => ({ connected, heard: connected ? 0 : heard, waiting: save.list() }),
     epoch: () => loaded,
