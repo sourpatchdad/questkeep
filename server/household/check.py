@@ -63,10 +63,13 @@ def _spaces(there: Only) -> Iterator[str]:
     roles: dict[UUID, list[tuple[str, UUID]]] = defaultdict(list)
     for space_id, role, person_id in Membership.objects.filter(**there).values_list("space_id", "role", "person_id"):
         roles[space_id].append((role, person_id))
+    off = _off(there)
     for space in Space.objects.filter(deleted_at=None, **({"pk": there["space_id"]} if there else {})):
         here = roles[space.pk]
         if [r for r, _ in here].count("owner") != 1:
             yield f"space {space.pk} needs exactly one owner"
+        elif any(r == "owner" and (space.pk, p) in off for r, p in here):
+            yield f"the account that owns space {space.pk} is off"
         if space.kind == "personal" and here != [("owner", space.personal_for_id)]:
             yield f"personal space {space.pk} does not belong to its person alone"
         if _blank(space.name):
@@ -74,6 +77,12 @@ def _spaces(there: Only) -> Iterator[str]:
     for x in TaskList.objects.filter(**there):
         if _blank(x.name) or x.color not in RULES["listColors"] or x.icon not in RULES["listIcons"]:
             yield f"list {x.pk} holds something no form could have saved"
+
+
+def _off(there: Only) -> set[tuple[UUID, UUID]]:
+    """Who is in a shared space with an account that is off. A deleted space is put right when it comes back."""
+    shared = Membership.objects.filter(person__is_active=False, space__deleted_at=None, **there).exclude(space__kind=Space.Kind.PERSONAL)
+    return set(shared.values_list("space_id", "person_id"))
 
 
 class Payments:
@@ -109,6 +118,7 @@ def _tasks(members: set[tuple[UUID, UUID]], paid: Payments, there: Only) -> Iter
     for o in Occurrence.objects.filter(**there):
         dates[o.task_id].append(o)
     here: dict[UUID, reminders.Here] = {}
+    off = _off(there)
     for task in Task.objects.filter(**there):
         if task.space_id not in here:
             here[task.space_id] = reminders.people_in(task.space_id)
@@ -117,6 +127,8 @@ def _tasks(members: set[tuple[UUID, UUID]], paid: Payments, there: Only) -> Iter
         try:
             yield from list(_task(task, its, *about, members, here[task.space_id]))
             for o in its.values():
+                if o.status == Status.OPEN and (task.space_id, assignee_of(task, o)) in off:
+                    yield f"date {o.pk} is assigned to an account that is off"
                 if o.completions < paid.times[o.pk]:
                     yield f"date {o.pk} was finished more often than it says"
         except Exception:  # Whatever is wrong with it, say which task, and go on to the next. The reason could quote what someone wrote.

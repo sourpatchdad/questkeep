@@ -181,7 +181,7 @@ export function Toasts({ list, drop }: { list: Toast[]; drop: (id: number) => vo
   return (
     <div className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
-        <div key={t.id} className={`toast toast-${t.tone}`}>
+        <div key={t.id} className={`toast toast-${t.tone}${t.stay ? ' toast-stay' : ''}`}>
           <p>{t.text}</p>
           {t.action && <button type="button" onClick={() => { t.action!.run(); drop(t.id); }}>{t.action.label}</button>}
           <button type="button" className="toast-x" aria-label="Dismiss message" onClick={() => drop(t.id)}><Icon name="close" size={16} /></button>

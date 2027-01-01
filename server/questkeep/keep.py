@@ -2,7 +2,7 @@
 
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Annotated, Any
 from uuid import UUID
@@ -11,7 +11,7 @@ from django.http import HttpRequest
 from ninja import Query, Router
 from pydantic import Field, ValidationError
 
-from household import accounts, belongings, export, lists, moving, reading
+from household import accounts, belongings, export, lists, moving, reading, sharing
 from household.writing import Asked, stop
 from rules.errors import Refused
 from rules.shapes import Shape, Text
@@ -63,8 +63,28 @@ class Member(Shape):
     user_id: str
     name: str
     role: str
+    active: bool = Field(default=True, description="False while their account is turned off.")
     share_character: bool
     share_progress: bool
+
+
+class Invited(Shape):
+    """Someone who was asked in. It never says whether an account has that name."""
+
+    id: str
+    username: str
+    expires_at: int
+
+
+class Invitation(Shape):
+    """An invitation for the person who is signed in."""
+
+    id: str
+    space_id: str
+    space: str
+    kind: str
+    from_: str = Field(alias="from")
+    expires_at: int
 
 
 class SpaceView(Shape):
@@ -72,6 +92,7 @@ class SpaceView(Shape):
     me: Member
     zone: str
     members: list[Member]
+    invited: list[Invited] = Field(description="Invitations that wait for an answer. Empty for someone who may not invite.")
     lists: list[ListAnswer]
     tasks: list[TaskAnswer]
     occurrences: list[DateAnswer] = Field(description="Open dates, and those settled in the last 30 days. Older ones are in the history.")
@@ -131,12 +152,39 @@ class State(Shape):
     spaces: list[SpaceRow]
     space: SpaceView
     reminders: list[DueReminder]
+    invitations: list[Invitation]
 
 
 class History(Shape):
     tasks: list[TaskAnswer]
     occurrences: list[DateAnswer]
     before: str | None = Field(description="Send this to get the next page. Null when there is none.")
+
+
+class SpaceForm(Shape):
+    name: Typed
+    kind: Typed
+    plain: bool
+
+
+class InviteForm(Shape):
+    username: Typed
+
+
+class AnswerForm(Shape):
+    accept: bool
+
+
+class CameIn(Shape):
+    space: str | None = Field(description="Where they are a member now. Null after saying no.")
+
+
+class RoleForm(Shape):
+    role: Typed
+
+
+class OwnerForm(Shape):
+    person: Annotated[UUID, Field(strict=False)]
 
 
 class ListForm(Shape):
@@ -226,6 +274,65 @@ def stop_request(request: HttpRequest, key: Key, epoch: Epoch, sent: Sent) -> An
 def change_space(request: HttpRequest, space_id: UUID, form: SpaceChange, key: Key, epoch: Epoch, sent: Sent) -> Any:
     me = me_of(request)
     return write(request, (key, epoch, sent), lambda: space_id, form, lambda: lists.change_space(me, space_id, form.name, form.plain))
+
+
+@router.post("/spaces", response=SpaceAnswer, by_alias=True)
+def add_space(request: HttpRequest, form: SpaceForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: sharing.create(me, form.name, form.kind, form.plain))
+
+
+def _done(work: Callable[[], None]) -> Callable[[], dict[str, bool]]:
+    def run() -> dict[str, bool]:
+        work()
+        return {"ok": True}
+
+    return run
+
+
+@router.delete("/spaces/{space_id}", response=Done)
+def delete_space(request: HttpRequest, space_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    # It names no space for `write`, or a repeat of this would hear that the space is gone instead of that it worked.
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, None, _done(lambda: sharing.delete(me, space_id)))
+
+
+@router.post("/spaces/{space_id}/invitations", response=Invited, by_alias=True)
+def invite(request: HttpRequest, space_id: UUID, form: InviteForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: space_id, form, lambda: sharing.invite(me, space_id, form.username))
+
+
+@router.delete("/invitations/{invitation_id}", response=Done)
+def cancel_invitation(request: HttpRequest, invitation_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    where = lambda: sharing.space_of(me, invitation_id)  # noqa: E731
+    return write(request, (key, epoch, sent), where, None, _done(lambda: sharing.cancel(me, invitation_id)))
+
+
+@router.put("/invitations/{invitation_id}", response=CameIn, by_alias=True)
+def answer_invitation(request: HttpRequest, invitation_id: UUID, form: AnswerForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, form, lambda: sharing.answer(me, invitation_id, form.accept))
+
+
+@router.put("/spaces/{space_id}/owner", response=Done)
+def hand_over(request: HttpRequest, space_id: UUID, form: OwnerForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: space_id, form, _done(lambda: sharing.hand_over(me, space_id, form.person)))
+
+
+@router.patch("/spaces/{space_id}/members/{person_id}", response=Done)
+def set_role(request: HttpRequest, space_id: UUID, person_id: UUID, form: RoleForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me = me_of(request)
+    return write(request, (key, epoch, sent), lambda: space_id, form, _done(lambda: sharing.set_role(me, space_id, person_id, form.role)))
+
+
+@router.delete("/spaces/{space_id}/members/{person_id}", response=Done)
+def remove_member(request: HttpRequest, space_id: UUID, person_id: UUID, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    # Someone who leaves is out when a repeat of this arrives, so it names no space for `write`.
+    me = me_of(request)
+    return write(request, (key, epoch, sent), None, None, _done(lambda: sharing.remove(me, space_id, person_id)))
 
 
 @router.post("/spaces/{space_id}/lists", response=ListAnswer, by_alias=True)

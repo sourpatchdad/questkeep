@@ -5,6 +5,10 @@ export interface Amount {
   xp: number;
 }
 
+export interface AnswerForm {
+  accept: boolean;
+}
+
 export interface AtDue {
   type: "at-due";
 }
@@ -43,6 +47,11 @@ export interface CalendarRule {
   shortMonth: "last-day" | "skip";
   start: string;
   weekdays?: ("MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU")[] | null;
+}
+
+export interface CameIn {
+  /** Where they are a member now. Null after saying no. */
+  space: string | null;
 }
 
 export interface Changes {
@@ -179,6 +188,25 @@ export interface History {
 
 export type How = "ten-minutes" | "hour" | "tomorrow";
 
+export interface Invitation {
+  expiresAt: number;
+  from: string;
+  id: string;
+  kind: string;
+  space: string;
+  spaceId: string;
+}
+
+export interface InviteForm {
+  username: string;
+}
+
+export interface Invited {
+  expiresAt: number;
+  id: string;
+  username: string;
+}
+
 export interface JoinForm {
   device: string;
   name: string;
@@ -230,6 +258,8 @@ export interface MeChange {
 }
 
 export interface Member {
+  /** False while their account is turned off. */
+  active?: boolean;
   name: string;
   role: string;
   shareCharacter: boolean;
@@ -298,6 +328,10 @@ export interface Owned {
   nickname: string | null;
 }
 
+export interface OwnerForm {
+  person: string;
+}
+
 export interface PasswordForm {
   current: string;
   new: string;
@@ -352,6 +386,10 @@ export interface RecoverForm {
 
 export interface Reopened {
   returned: Amount;
+}
+
+export interface RoleForm {
+  role: string;
 }
 
 export interface Saved {
@@ -412,6 +450,12 @@ export interface SpaceChange {
   plain?: boolean | null;
 }
 
+export interface SpaceForm {
+  kind: string;
+  name: string;
+  plain: boolean;
+}
+
 export interface SpaceRow {
   createdAt: number;
   dueToday: number;
@@ -423,6 +467,8 @@ export interface SpaceRow {
 }
 
 export interface SpaceView {
+  /** Invitations that wait for an answer. Empty for someone who may not invite. */
+  invited: Invited[];
   lists: ListAnswer[];
   me: Member;
   members: Member[];
@@ -437,6 +483,7 @@ export interface State {
   belongings: Belongings;
   changes: Changes;
   character: CharacterAnswer | null;
+  invitations: Invitation[];
   me: Me;
   reminders: DueReminder[];
   space: SpaceView;

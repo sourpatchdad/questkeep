@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from django.db import IntegrityError, connection, transaction
 
-from household import clock, ledger, reminders
+from household import accounts, clock, ledger, reminders
 from household.check import problems
 from household.models import LedgerEntry, Membership, Occurrence, Person, Reminder, RepeatRequest, ServerState, Space, Task, TaskList
 
@@ -426,7 +426,8 @@ def test_a_date_nobody_can_do_any_more_is_free_again(repeats: bool, way: str, ho
     saved = robin.add(recurrence=rule() if repeats else None, assigneeId=str(sam.me.pk) if way == "assigned" else None)
     occ = saved["open"] if way == "assigned" else sam.ok("PUT", f"/dates/{saved['open']['id']}/claim")["open"]
     sam.finish(occ)
-    Person.objects.filter(pk=sam.me.pk).update(is_active=False)
+    Person.objects.filter(pk=robin.me.pk).update(is_admin=True)
+    accounts.change_person(robin.me.pk, sam.me.pk, False, None)
     robin.reopen(occ)
     assert alex.finish_next(saved)["changed"]
 

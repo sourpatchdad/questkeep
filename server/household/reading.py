@@ -15,9 +15,9 @@ from rules.dates import add_within, local_parts
 from rules.errors import Refused
 from rules.permissions import refusal
 
-from . import belongings, clock, reminders
+from . import belongings, clock, reminders, sharing
 from .lists import list_wire, space_wire
-from .models import Membership, Occurrence, Person, ServerState, Task, TaskList
+from .models import Membership, Occurrence, Person, ServerState, SpaceInvitation, Task, TaskList
 from .reminders import assignee_of
 from .tasks import date_wire, here, task_wire
 from .writing import NO_SPACE
@@ -82,6 +82,7 @@ def state(actor: UUID, wanted: UUID | None) -> Wire:
             "spaces": [{**space_wire(m.space), "role": m.role, "dueToday": waiting[m.space_id]} for m in mine],
             "space": _space(me, chosen),
             "reminders": [_reminder(r) for r in reminders.due(actor)],
+            "invitations": sharing.received(actor),
         }
 
 
@@ -119,12 +120,16 @@ def _space(me: Person, mine: Membership) -> Wire:
     put_away = here_now.filter(~Q(task__archived_at=None) | ~Q(task__deleted_at=None), ~Q(status=Status.OPEN))
     for o in put_away.order_by("task_id", "-settled_at").distinct("task_id").select_related("task"):
         dates.setdefault(o.pk, o)
+    # Only for those who may cancel one.
+    waiting = SpaceInvitation.objects.none() if mine.role == "member" else SpaceInvitation.objects.filter(space_id=space_id)
+    waiting = waiting.filter(expires_at__gt=clock.now()).order_by("created_at", "pk")
     members = [_member(m) for m in Membership.objects.filter(space_id=space_id).select_related("person").order_by("person__name", "pk")]
     return {
         "space": space_wire(mine.space),
         "me": _member(mine),
         "zone": me.timezone,
         "members": members,
+        "invited": [sharing.sent_wire(x) for x in waiting],
         "lists": [list_wire(x) for x in TaskList.objects.filter(space_id=space_id).order_by("position", "pk")],
         **_joined(dates.values(), me.timezone),
     }
@@ -139,7 +144,7 @@ def _joined(dates: Iterable[Occurrence], zone: str) -> Wire:
 
 def _member(m: Membership) -> Wire:
     return {
-        "userId": str(m.person_id), "name": m.person.name, "role": m.role,
+        "userId": str(m.person_id), "name": m.person.name, "role": m.role, "active": m.person.is_active,
         "shareCharacter": m.share_character, "shareProgress": m.share_progress,
     }  # fmt: skip
 

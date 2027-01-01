@@ -144,9 +144,9 @@ export class FakeServer {
   private state(): wire.State {
     const all = [...this.tasks.values()], space = { id: 'home', name: 'Personal', kind: 'personal', plain: false, createdAt: START }, me = { userId: this.person, name: 'Robin', role: 'owner', shareCharacter: false, shareProgress: false };
     return {
-      changes: this.changes(), me: this.me(), character: null, reminders: [], spaces: [{ ...space, role: 'owner', dueToday: 0 }],
+      changes: this.changes(), me: this.me(), character: null, reminders: [], invitations: [], spaces: [{ ...space, role: 'owner', dueToday: 0 }],
       belongings: { wallet: { coins: this.coins, xp: 0 }, equipped: {}, placed: [], inventory: this.owned.map((itemId) => ({ itemId, acquiredAt: START, nickname: null })) },
-      space: { space, zone: ZONE, me, members: [me], lists: [], tasks: all.map((x) => x.task), occurrences: all.flatMap((x) => x.dates) },
+      space: { space, zone: ZONE, me, members: [me], invited: [], lists: [], tasks: all.map((x) => x.task), occurrences: all.flatMap((x) => x.dates) },
     } as unknown as wire.State;
   }
 }

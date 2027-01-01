@@ -35,8 +35,8 @@ from rules.draft import length, one_line
 from rules.errors import Refused
 from rules.shapes import SettingsChange
 
-from . import limits, reminders
-from .models import Link, Membership, Person, RepeatRequest, SecurityEvent, ServerState, SignIn, Space, Tries
+from . import limits, reminders, sharing
+from .models import Link, Membership, Person, RepeatRequest, SecurityEvent, ServerState, SignIn, Space, SpaceInvitation, Tries
 from .writing import changing
 
 log = logging.getLogger("questkeep")
@@ -268,6 +268,16 @@ def recover(request: HttpRequest, token: str, password: str, device: str) -> Per
 
 
 def change_me(person: Person, name: str | None, zone: str | None, change: SettingsChange | None) -> Person:
+    try:
+        return _change_me(person, name, zone, change)
+    except Refused as e:
+        if e.code != "not-found":
+            raise
+        # They were removed from a space, or it was deleted, just after this looked up which ones they are in.
+        return _change_me(person, name, zone, change)
+
+
+def _change_me(person: Person, name: str | None, zone: str | None, change: SettingsChange | None) -> Person:
     # Reminders for all-day tasks follow the person, and everyone in a space sees their name.
     # So these change something in each of their spaces.
     moves = zone is not None or (change is not None and "all_day_reminder_time" in change.model_fields_set)
@@ -346,9 +356,15 @@ def _recovery_link(actor: UUID | None, who: Any) -> tuple[str, datetime]:
 
 def change_person(actor: UUID, person_id: UUID, active: bool | None, admin: bool | None) -> None:
     with _looking_after(actor):
-        person = Person.objects.select_for_update(no_key=True).filter(pk=person_id).first()
-        if not person:
+        # Spaces first, as everywhere, or this and a save in one of them could wait for each other forever.
+        shared = Space.objects.filter(membership__person_id=person_id, deleted_at=None).exclude(kind=Space.Kind.PERSONAL)
+        theirs = [] if active is None else list(Space.objects.select_for_update().filter(pk__in=shared.values("pk")).order_by("pk"))
+        asked = sharing.withdraw([s.pk for s in theirs], person_id) if active is False else []
+        rows = Person.objects.select_for_update(no_key=True).filter(pk__in=[person_id, *asked]).order_by("pk")
+        if not (person := next((p for p in rows if p.pk == person_id), None)):
             raise Refused("not-found", NO_PERSON)
+        if active is not None and {s.pk for s in theirs} != set(shared.values_list("pk", flat=True)):
+            raise Refused("conflict", "This person just came into a space or left one. Try again.")
         if active is not None and active != person.is_active:
             owns = Space.objects.filter(deleted_at=None, membership__person=person, membership__role="owner")
             if not active and owns.exclude(kind=Space.Kind.PERSONAL).exists():
@@ -360,11 +376,16 @@ def change_person(actor: UUID, person_id: UUID, active: bool | None, admin: bool
             _note(Event.MADE_ADMIN if admin else Event.NO_LONGER_ADMIN, person, actor)
         person.rev = F("rev") + 1
         person.save(update_fields=["is_active", "is_admin", "rev"])
+        Person.objects.filter(pk__in=asked).update(rev=F("rev") + 1)
         if not Person.objects.filter(is_admin=True, is_active=True).exists():
             raise Refused("conflict", "Someone has to look after this server. Make another person an admin first.")
         if not person.is_active:
             Link.objects.filter(person=person).delete()
             _end_all(person)
+        if theirs:
+            for s in theirs:
+                sharing.release([s.pk], person.pk) if active is False else reminders.settle(s.pk)
+            Space.objects.filter(pk__in=[s.pk for s in theirs]).update(rev=F("rev") + 1)
         if not (person.is_active and person.is_admin):
             Link.objects.filter(made_by=person).delete()
 
@@ -385,10 +406,15 @@ def tidy() -> None:
         Tries.objects.filter(until__lte=now).delete()
         SecurityEvent.objects.filter(at__lte=now - KEEP_EVENTS).delete()
         RepeatRequest.objects.filter(created_at__lte=now - KEEP_ANSWERS).delete()
+        SpaceInvitation.objects.filter(expires_at__lte=now).delete()
 
 
 def after_restore() -> None:
-    """An old backup can hold a session someone has ended since, or a link that was used. Nobody gets in with either."""
+    """An old backup can hold a session someone has ended since, or a link that was used. Nobody gets in with either.
+
+    It can also hold an invitation to a space that was cancelled since, so those have to be sent again.
+    """
     Session.objects.all().delete()
     Link.objects.all().delete()
     Tries.objects.all().delete()
+    SpaceInvitation.objects.all().delete()

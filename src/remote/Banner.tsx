@@ -4,11 +4,13 @@ import { clip, useApp } from '../ui/state.tsx';
 import { ServerContext } from './AccountPages.tsx';
 import type { Look } from './kinds.ts';
 import { NOT_CONNECTED, type Listed } from './saver.ts';
+import { useSpaceNews } from './SpacesPage.tsx';
 
 /** What a person has to know wherever they are: no connection, a restored server, and changes nobody can vouch for. */
 export function Banner({ restored, seen }: { restored: boolean; seen: () => void }) {
   const { status: { connected, heard, waiting } } = useContext(ServerContext)!;
   const { user } = useApp();
+  useSpaceNews();
   // Coming back is news too, for someone who cannot see the line go away.
   const [was, setWas] = useState(false);
   useEffect(() => { if (!connected) setWas(true); }, [connected]);

@@ -14,7 +14,7 @@ test('an out-of-date form is caught, keeps its text, and can be saved on purpose
   await expect(task(other, 'Paint the back fence')).toBeVisible();
   await page.getByLabel('Notes').fill('Two coats');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('This task changed since you opened it.');
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('This task changed since you opened it: name.');
   await expect(page.getByLabel('Notes')).toHaveValue('Two coats');
   await page.getByRole('button', { name: 'Save mine instead' }).click();
   await toast(page, 'Saved.');

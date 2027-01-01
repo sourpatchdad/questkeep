@@ -3,16 +3,17 @@ import { findItem, SLOTS } from '../domain/catalog.ts';
 import { formatTime, formatWithYear, type ISODate, type ISOTime } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import { describeRule, sameRule } from '../domain/recurrence.ts';
-import type { Character, Id, ReminderSpec, SavedLook, Task, TaskDraft, TaskList, TaskOccurrence, UserSettings, Wallet } from '../domain/types.ts';
+import type { Character, Id, ReminderSpec, SavedLook, Task, TaskDraft, TaskList, TaskOccurrence, UserSettings, Wallet, Workspace } from '../domain/types.ts';
 import type { Snooze } from '../services/reminders.ts';
 import { checkDraft, type CompletionResult } from '../services/tasks.ts';
-import { characterOf, dateOf, listOf, taskOf } from './shapes.ts';
+import { characterOf, dateOf, listOf, spaceOf, taskOf } from './shapes.ts';
 import type * as wire from './wire.ts';
 
 /** What is on the server now, for comparing. Null is a task that is gone, or that this person may no longer see. */
 export interface Read {
   task(id: Id): Promise<wire.WholeTask | null>;
-  state(): Promise<wire.State>;
+  /** With one space open. Without an id, or when this person is not in it, that is their own space. */
+  state(space?: Id): Promise<wire.State>;
 }
 
 /** One field that differs: what the change says, and what is there now. */
@@ -81,10 +82,10 @@ const unlike = (f: keyof Fields, a: Fields, b: Fields) => (f === 'recurrence' ? 
   : f === 'subtasks' ? !same(a.subtasks.map((s) => [s.id, s.title]), b.subtasks.map((s) => [s.id, s.title])) : !same(a[f], b[f]));
 
 /** Every field where the change and what is there now differ. */
-async function differences(mine: Fields, now: Fields, which: readonly (keyof Fields)[], read: Read): Promise<Row[]> {
+async function differences(mine: Fields, now: Fields, which: readonly (keyof Fields)[], read: Read, space: Id): Promise<Row[]> {
   const differ = LABELS.filter(([f]) => which.includes(f) && unlike(f, mine, now));
   if (!differ.length) return [];
-  const { lists, members } = (await read.state()).space;
+  const { lists, members } = (await read.state(space)).space;
   return differ.map(([f, name, say]) => ({ name, yours: say(mine[f] as never, lists, members), now: say(now[f] as never, lists, members) }));
 }
 const ONE_DATE = ['title', 'notes', 'priority', 'tags', 'effort', 'assigneeId', 'subtasks', 'dueDate', 'dueTime'] as const;
@@ -95,7 +96,7 @@ async function replaced(mine: Fields, whole: wire.WholeTask, open: wire.DateAnsw
   if (!open) return [];
   const own = (open.override ?? {}) as Partial<Fields>, same = sameRule(task.recurrence, mine.recurrence), date = open.scheduledDate ?? open.dueDate, on = date ? ` on ${formatWithYear(date)}` : '';
   const lost = (Object.keys(own) as (keyof Fields)[]).filter((f) => (same || (f === 'assigneeId' && mine.recurrence) ? unlike(f, mine, task) : true));
-  const rows = (await differences(mine, { ...mine, ...own }, lost, read)).map((r) => ({ ...r, name: `${r.name}${on}` }));
+  const rows = (await differences(mine, { ...mine, ...own }, lost, read, whole.task.workspaceId)).map((r) => ({ ...r, name: `${r.name}${on}` }));
   const moved = open.dueDate !== open.scheduledDate, retimed = open.dueTime !== task.dueTime;
   const time = (t: string | null) => (t ? formatTime(t) : 'None'), now = `Due ${day(open.dueDate, open.dueTime)}`;
   // A new schedule opens a new date. Turning repeats off keeps what the form says about the date.
@@ -132,6 +133,10 @@ const worn = (s: wire.State, slot: string, item: string | null): string => {
   const also = item ? findItem(item)?.alsoUses : undefined;
   return Object.entries(s.belongings.equipped).filter(([at, id]) => id && id !== item && (at === slot || (item && (at === also || findItem(id)?.alsoUses === slot)))).map(([, id]) => `the ${itemName(id!)}`).join(' and ');
 };
+/** One space as it is now, or null for someone who is not in it any more. */
+const inSpace = async (id: Id, read: Read) => { const { space } = await read.state(id); return space.space.id === id ? space : null; };
+const NO_SPACE = 'That space is gone, or you are no longer in it.';
+const ROLES: Record<string, string> = { owner: 'the owner', admin: 'an admin', member: 'a member' };
 const coins = (s: wire.State): Wallet => s.belongings.wallet;
 const BELONGINGS = () => ['belongings'];
 
@@ -168,12 +173,12 @@ export const KINDS = {
       const versions = { task: whole.task.version, occurrence: open && { id: open.id, version: open.version } };
       const task = taskOf(whole.task), value = { task, open: open && dateOf(open) };
       if (a.scope === 'series') {
-        const rows = await differences(mine, task, all, read);
+        const rows = await differences(mine, task, all, read, whole.task.workspaceId);
         return { ...(rows.length ? {} : { done: { value } }), rows: [...rows, ...(rows.length ? await replaced(mine, whole, open, read) : [])], now: `“${task.title}” is saved with other details.`, again: { ...a, expect: versions } };
       }
       const here = open && open.id === a.expect.occurrence?.id ? open : null;
       const now = here ? { ...task, ...(here.override as Partial<Fields> | null), dueDate: here.dueDate, dueTime: here.dueTime } : task;
-      const rows = await differences(mine, now, ONE_DATE, read);
+      const rows = await differences(mine, now, ONE_DATE, read, whole.task.workspaceId);
       return { ...(here && !rows.length ? { done: { value } } : {}), rows, now: here ? `“${now.title}” is saved with other details on that date.` : 'That date is finished or gone.', again: here ? { ...a, expect: versions } : null };
     },
   }),
@@ -251,7 +256,7 @@ export const KINDS = {
     value: ({ task }) => taskOf(task),
     // The server picks a copy's id, so it is found by its name, its maker, and when it was made.
     async look(a, read, { who, at: when }) {
-      const [whole, state] = [await read.task(a.task), await read.state()];
+      const whole = await read.task(a.task), state = await read.state(whole?.task.workspaceId);
       const named = whole ? state.space.tasks.filter((t) => t.title === whole.task.title && !t.deletedAt) : [];
       const made = named.find((t) => t.id !== a.task && t.createdBy === who && t.createdAt >= when);
       return { ...(made ? { done: { value: taskOf(made) } } : {}), now: whole ? `You have ${named.length === 1 ? 'one task' : `${named.length} tasks`} called “${whole.task.title}”.` : GONE, again: whole ? a : null };
@@ -340,21 +345,112 @@ export const KINDS = {
     words: (a) => `${a.id ? 'Change' : 'Create'} the list “${tidy(a.name)}”`,
     value: listOf,
     async look(a, read) {
-      const { lists } = (await read.state()).space, now = a.id ? lists.filter((l) => l.id === a.id) : lists.filter((l) => !a.had.includes(l.id));
+      const open = await inSpace(a.space, read);
+      if (!open) return { now: NO_SPACE, again: null };
+      const { lists } = open, now = a.id ? lists.filter((l) => l.id === a.id) : lists.filter((l) => !a.had.includes(l.id));
       const made = now.find((l) => l.name === tidy(a.name) && l.color === a.color && l.icon === a.icon), was = a.id ? now[0] : undefined;
       const rows = was ? unequal([['Name', tidy(a.name), was.name], ['Color', a.color, was.color], ['Icon', a.icon, was.icon]]) : [];
       return { ...(made ? { done: { value: listOf(made) } } : {}), rows, now: a.id && !now.length ? 'That list is gone.' : lists.length ? `Your lists are ${lists.map((l) => `“${l.name}”`).join(', ')}.` : 'You have no lists.', again: a.id && !now.length ? null : a };
     },
   }),
 
-  unlist: kind<{ id: Id; name: string }, wire.Done, void>({
+  unlist: kind<{ space?: Id; id: Id; name: string }, wire.Done, void>({
     request: (a) => ['DELETE', `/lists/${at(a.id)}`],
     touches: (a) => [`list:${a.id}`],
     words: (a) => `Remove the list “${a.name}”`,
     value: () => undefined,
     async look(a, read) {
-      const { lists, tasks } = (await read.state()).space, l = lists.find((x) => x.id === a.id), n = tasks.filter((t) => t.listId === a.id && !t.deletedAt).length;
+      const { lists, tasks } = (await read.state(a.space)).space, l = lists.find((x) => x.id === a.id), n = tasks.filter((t) => t.listId === a.id && !t.deletedAt).length;
       return own(a, l ? `The list “${l.name}” is still there${n ? `, with ${n === 1 ? 'one task that would move' : `${n} tasks that would move`} to the inbox` : ''}.` : 'That list is gone.', !l, undefined);
+    },
+  }),
+
+  open: kind<{ name: string; kind: string; plain: boolean; had: Id[] }, wire.SpaceAnswer, Workspace>({
+    request: (a) => ['POST', '/spaces', { name: a.name, kind: a.kind, plain: a.plain }],
+    touches: () => ['spaces'],
+    words: (a) => `Create the space “${tidy(a.name)}”`,
+    value: spaceOf,
+    async look(a, read) {
+      const { spaces } = await read.state(), made = spaces.find((s) => !a.had.includes(s.id) && s.role === 'owner' && s.kind === a.kind && s.name === tidy(a.name));
+      return { ...(made ? { done: { value: spaceOf(made) } } : {}), now: `Your spaces are ${spaces.map((s) => `“${s.name}”`).join(', ')}.`, again: a };
+    },
+  }),
+
+  close: kind<{ space: Id; name: string }, wire.Done, void>({
+    request: (a) => ['DELETE', `/spaces/${at(a.space)}`],
+    touches: (a) => [`space:${a.space}`],
+    words: (a) => `Delete the space “${a.name}”`,
+    value: () => undefined,
+    async look(a, read) {
+      const open = await inSpace(a.space, read);
+      return own(a, open ? `“${open.space.name}” is still there, with ${open.members.length === 1 ? 'only you' : `${open.members.length} people`} in it.` : NO_SPACE, !open, undefined, open?.me.role === 'owner' ? a : null);
+    },
+  }),
+
+  invite: kind<{ space: Id; in: string; username: string }, wire.Invited, void>({
+    request: (a) => ['POST', `/spaces/${at(a.space)}/invitations`, { username: a.username }],
+    touches: (a) => [`invite:${a.space}:${a.username.trim().toLowerCase()}`],
+    words: (a) => `Invite ${a.username.trim()} to “${a.in}”`,
+    value: () => undefined,
+    async look(a, read) {
+      const open = await inSpace(a.space, read), who = a.username.trim().toLowerCase(), waits = !!open?.invited.some((x) => x.username === who);
+      return own(a, !open ? NO_SPACE : waits ? `An invitation for ${who} is waiting.` : `No invitation for ${who} is waiting.`, waits, undefined, open && open.me.role !== 'member' ? a : null);
+    },
+  }),
+
+  uninvite: kind<{ space: Id; id: Id; username: string }, wire.Done, void>({
+    request: (a) => ['DELETE', `/invitations/${at(a.id)}`],
+    touches: (a) => [`invitation:${a.id}`],
+    words: (a) => `Cancel the invitation for ${a.username}`,
+    value: () => undefined,
+    async look(a, read) {
+      const open = await inSpace(a.space, read), waits = !!open?.invited.some((x) => x.id === a.id);
+      return own(a, waits ? `The invitation for ${a.username} is still waiting.` : 'That invitation is not waiting any more. It was cancelled, answered, or ran out.', !waits, undefined, waits ? a : null);
+    },
+  }),
+
+  answer: kind<{ id: Id; space: Id; name: string; accept: boolean }, wire.CameIn, void>({
+    request: (a) => ['PUT', `/invitations/${at(a.id)}`, { accept: a.accept }],
+    touches: (a) => [`invitation:${a.id}`],
+    words: (a) => `${a.accept ? 'Join' : 'Turn down'} “${a.name}”`,
+    value: () => undefined,
+    async look(a, read) {
+      const s = await read.state(), waits = s.invitations.some((x) => x.id === a.id), inside = s.spaces.some((x) => x.id === a.space);
+      return own(a, inside ? `You are in “${a.name}”.` : waits ? `The invitation to “${a.name}” is still waiting.` : `You are not in “${a.name}”, and its invitation is gone.`, a.accept ? inside : !waits && !inside, undefined, waits ? a : null);
+    },
+  }),
+
+  role: kind<{ space: Id; person: Id; name: string; role: 'admin' | 'member' }, wire.Done, void>({
+    request: (a) => ['PATCH', `/spaces/${at(a.space)}/members/${at(a.person)}`, { role: a.role }],
+    touches: (a) => [`member:${a.space}:${a.person}`],
+    words: (a) => `Make ${a.name} ${ROLES[a.role]}`,
+    value: () => undefined,
+    async look(a, read) {
+      const open = await inSpace(a.space, read), m = open?.members.find((x) => x.userId === a.person);
+      return own(a, !open ? NO_SPACE : m ? `${m.name} is ${ROLES[m.role]}.` : `${a.name} is not in this space any more.`, m?.role === a.role, undefined, m && m.role !== 'owner' && open!.me.role === 'owner' ? a : null);
+    },
+  }),
+
+  handover: kind<{ space: Id; in: string; person: Id; name: string }, wire.Done, void>({
+    request: (a) => ['PUT', `/spaces/${at(a.space)}/owner`, { person: a.person }],
+    touches: (a) => [`space:${a.space}`, `member:${a.space}:${a.person}`],
+    words: (a) => `Make ${a.name} the owner of “${a.in}”`,
+    value: () => undefined,
+    async look(a, read) {
+      const open = await inSpace(a.space, read), m = open?.members.find((x) => x.userId === a.person), now = open?.members.find((x) => x.role === 'owner');
+      return own(a, !open ? NO_SPACE : m ? `The owner is ${now?.name ?? 'someone else'}.` : `${a.name} is not in this space any more.`, m?.role === 'owner', undefined, m && open!.me.role === 'owner' ? a : null);
+    },
+  }),
+
+  part: kind<{ space: Id; in: string; person: Id; name: string; me: boolean }, wire.Done, void>({
+    request: (a) => ['DELETE', `/spaces/${at(a.space)}/members/${at(a.person)}`],
+    touches: (a) => [`member:${a.space}:${a.person}`],
+    words: (a) => (a.me ? `Leave “${a.in}”` : `Remove ${a.name} from “${a.in}”`),
+    value: () => undefined,
+    async look(a, read) {
+      const open = await inSpace(a.space, read), there = open?.members.find((x) => x.userId === a.person);
+      // Someone who is out cannot see who is left, which only says that a wish to leave came true.
+      return own(a, !open ? NO_SPACE : there ? `${a.me ? 'You are' : `${there.name} is`} still in “${open.space.name}”.` : `${a.name} is not in “${open.space.name}” any more.`, a.me ? !open : !!open && !there, undefined, there && there.role !== 'owner' && (a.me || open!.me.role !== 'member') ? a : null);
     },
   }),
 

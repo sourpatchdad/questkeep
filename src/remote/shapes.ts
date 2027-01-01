@@ -13,7 +13,7 @@ import type * as wire from './wire.ts';
 
 export const taskOf = (t: wire.TaskAnswer): Task => t as Task;
 export const dateOf = ({ dueAt: _at, ...o }: wire.DateAnswer): TaskOccurrence => o as TaskOccurrence;
-const spaceOf = ({ id, name, kind, plain, createdAt }: wire.SpaceAnswer): Workspace => ({ id, name, kind: kind as Workspace['kind'], plain, createdAt });
+export const spaceOf = ({ id, name, kind, plain, createdAt }: wire.SpaceAnswer): Workspace => ({ id, name, kind: kind as Workspace['kind'], plain, createdAt });
 export const listOf = (l: wire.ListAnswer): TaskList => ({ ...l, archivedAt: null }) as TaskList;
 
 export const characterOf = (userId: string, c: wire.CharacterAnswer): Character =>
@@ -26,7 +26,7 @@ export const belongingsOf = (userId: string, b: wire.Belongings): Belongings => 
 
 const memberOf = (workspaceId: string, m: wire.Member): Member => {
   const role = m.role as Member['role'];
-  return { userId: m.userId, name: m.name, role, membership: { id: `${workspaceId}:${m.userId}`, workspaceId, userId: m.userId, role, shareCharacter: m.shareCharacter, shareProgress: m.shareProgress } };
+  return { userId: m.userId, name: m.name, role, ...(m.active === false ? { off: true as const } : {}), membership: { id: `${workspaceId}:${m.userId}`, workspaceId, userId: m.userId, role, shareCharacter: m.shareCharacter, shareProgress: m.shareProgress } };
 };
 
 const reminderOf = (userId: string, r: wire.DueReminder): DueReminder => {
