@@ -164,12 +164,12 @@ it('knows every part of a character by name', () => {
 it('names what an edit of every date would replace on the open one, and nothing it would leave', async () => {
   const own = { notes: 'Gate code', title: 'Run far', assigneeId: 'robin' };
   expect((await look('edit', edit(series({ notes: 'Mine' })), repeats(own, { dueDate: '2027-02-02' }))).rows).toEqual([
-    { name: 'Notes', yours: 'Mine', now: 'None' }, { name: 'Notes on Sun, Jan 31', yours: 'Mine', now: 'Gate code' },
+    { name: 'Notes', yours: 'Mine', now: 'None' }, { name: 'Notes on Sun, Jan 31, 2027', yours: 'Mine', now: 'Gate code' },
   ]);
   expect((await look('edit', edit(series({ recurrence: monthly({ interval: 2, shortMonth: 'skip' }) })), repeats(own, { dueDate: '2027-02-02' }))).rows).toEqual([
     { name: 'Repeats', yours: 'Every 2 months on the 31st. Skips a month that is too short', now: 'Every month on the 31st. Uses the last day of a month that is too short' },
-    { name: 'Name on Sun, Jan 31', yours: 'Run', now: 'Run far' }, { name: 'Notes on Sun, Jan 31', yours: 'None', now: 'Gate code' },
-    { name: 'Moved from Sun, Jan 31', yours: 'Back on the schedule', now: 'Due Tue, Feb 2, 2027' },
+    { name: 'Name on Sun, Jan 31, 2027', yours: 'Run', now: 'Run far' }, { name: 'Notes on Sun, Jan 31, 2027', yours: 'None', now: 'Gate code' },
+    { name: 'Moved from Sun, Jan 31, 2027', yours: 'Back on the schedule', now: 'Due Tue, Feb 2, 2027' },
   ]);
   // Saved as asked, so the details of one date say nothing against it.
   expect((await look('edit', edit(series()), repeats(own))).done).toBeDefined();
@@ -178,17 +178,17 @@ it('names what an edit of every date would replace on the open one, and nothing 
 it('says what becomes of a moved date when repeats are turned off, and nothing when it stays', async () => {
   const off = (dueDate: string, dueTime: string | null = null) => look('edit', edit(series({ recurrence: null, dueDate, dueTime })), repeats(null, { dueDate: '2027-02-02', doneSubtasks: ['s'] }));
   const names = (await off('2027-02-02')).rows!.map((r) => r.name);
-  expect(names).toContain('Finished steps on Sun, Jan 31');
-  expect(names).not.toContain('Moved from Sun, Jan 31');
-  expect((await off('2027-01-31')).rows).toContainEqual({ name: 'Moved from Sun, Jan 31', yours: 'Due Sun, Jan 31, 2027', now: 'Due Tue, Feb 2, 2027' });
+  expect(names).toContain('Finished steps on Sun, Jan 31, 2027');
+  expect(names).not.toContain('Moved from Sun, Jan 31, 2027');
+  expect((await off('2027-01-31')).rows).toContainEqual({ name: 'Moved from Sun, Jan 31, 2027', yours: 'Due Sun, Jan 31, 2027', now: 'Due Tue, Feb 2, 2027' });
   const timed = await look('edit', edit(series({ dueTime: '09:00' })), repeats(null, { dueTime: '18:00' }));
-  expect(timed.rows).toContainEqual({ name: 'Time on Sun, Jan 31', yours: '9:00 AM', now: '6:00 PM' });
+  expect(timed.rows).toContainEqual({ name: 'Time on Sun, Jan 31, 2027', yours: '9:00 AM', now: '6:00 PM' });
 });
 
 it('says that finished steps are cleared when a task begins to repeat, with or without a date', async () => {
   const on = (more: object): Set => (_s, w) => { Object.assign(date(w), { doneSubtasks: ['s'], ...more }); };
   const names = async (set: Set) => (await look('edit', edit(series()), set)).rows!.map((r) => r.name).filter((n) => n.startsWith('Finished'));
-  expect(await names(on({ scheduledDate: '2027-01-05', dueDate: '2027-01-05' }))).toEqual(['Finished steps on Tue, Jan 5']);
+  expect(await names(on({ scheduledDate: '2027-01-05', dueDate: '2027-01-05' }))).toEqual(['Finished steps on Tue, Jan 5, 2027']);
   expect(await names(on({ scheduledDate: null, dueDate: null }))).toEqual(['Finished steps']);
   expect((await look('edit', edit({ ...run, title: 'Swim' }), on({}))).rows!.map((r) => r.name)).toEqual(['Name']);
 });
