@@ -167,11 +167,13 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   const current = start.task ? space.tasks.find((t) => t.id === start.task!.id) : undefined;
   const openNow = start.task ? space.occurrences.find((o) => o.taskId === start.task!.id && o.status === 'open') : undefined;
   // Someone may have taken or handed back the date since. The warning is the moment to show it, unless a person was picked here.
-  const first = single ? start.one : start.series, picked = named || (!!first && d.assigneeId !== first.assigneeId);
+  const first = single ? start.one : start.series;
+  // Turning off repeats puts the holder of the open date here, which is not a choice that the person made.
+  const whoThen = !single && held && !d.recurrence ? held.assigneeId : first?.assigneeId ?? null;
   const whoNow = !current ? null : openNow && (single || !start.task?.recurrence || (held && !d.recurrence)) ? assigneeOf(current, openNow) : current.assigneeId;
-  const assigneeId = stale && current && !picked ? whoNow : d.assigneeId;
+  const assigneeId = stale && current && !named ? whoNow : d.assigneeId;
   // Named, so nobody saves over something they have not heard of.
-  const theirChange = stale && current && first ? changedSince(first, {
+  const theirChange = stale && current && first ? changedSince({ ...first, assigneeId: whoThen }, {
     ...current, ...(single ? openNow?.override : {}), ...(single && openNow ? { dueDate: openNow.dueDate, dueTime: openNow.dueTime } : {}), assigneeId: whoNow,
   }) : '';
 
