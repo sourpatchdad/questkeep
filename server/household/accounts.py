@@ -268,6 +268,16 @@ def recover(request: HttpRequest, token: str, password: str, device: str) -> Per
 
 
 def change_me(person: Person, name: str | None, zone: str | None, change: SettingsChange | None) -> Person:
+    try:
+        return _change_me(person, name, zone, change)
+    except Refused as e:
+        if e.code != "not-found":
+            raise
+        # They were removed from a space, or it was deleted, just after this looked up which ones they are in.
+        return _change_me(person, name, zone, change)
+
+
+def _change_me(person: Person, name: str | None, zone: str | None, change: SettingsChange | None) -> Person:
     # Reminders for all-day tasks follow the person, and everyone in a space sees their name.
     # So these change something in each of their spaces.
     moves = zone is not None or (change is not None and "all_day_reminder_time" in change.model_fields_set)
@@ -349,6 +359,8 @@ def change_person(actor: UUID, person_id: UUID, active: bool | None, admin: bool
         # Spaces first, as everywhere, or this and a save in one of them could wait for each other forever.
         shared = Space.objects.filter(membership__person_id=person_id, deleted_at=None).exclude(kind=Space.Kind.PERSONAL)
         theirs = [] if active is None else list(Space.objects.select_for_update().filter(pk__in=shared.values("pk")).order_by("pk"))
+        if active is False:
+            sharing.withdraw([s.pk for s in theirs], person_id)
         person = Person.objects.select_for_update(no_key=True).filter(pk=person_id).first()
         if not person:
             raise Refused("not-found", NO_PERSON)
@@ -398,7 +410,11 @@ def tidy() -> None:
 
 
 def after_restore() -> None:
-    """An old backup can hold a session someone has ended since, or a link that was used. Nobody gets in with either."""
+    """An old backup can hold a session someone has ended since, or a link that was used. Nobody gets in with either.
+
+    It can also hold an invitation to a space that was cancelled since, so those have to be sent again.
+    """
     Session.objects.all().delete()
     Link.objects.all().delete()
     Tries.objects.all().delete()
+    SpaceInvitation.objects.all().delete()

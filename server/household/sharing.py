@@ -9,17 +9,17 @@ import re
 from collections.abc import Iterable
 from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.db import transaction
 from django.db.models import F
 
 from rules.errors import Refused
 
-from . import clock, reminders
+from . import clock, limits, reminders
 from .belongings import clean
 from .lists import space_wire
-from .models import Membership, Occurrence, Person, SecurityEvent, Space, SpaceInvitation, Task
+from .models import Membership, Occurrence, Person, SecurityEvent, ServerState, Space, SpaceInvitation, Task
 from .writing import NO_SPACE, Work, changing
 
 type Wire = dict[str, Any]
@@ -28,6 +28,8 @@ Event = SecurityEvent.Kind
 OPEN_FOR = timedelta(days=14)
 # Far more than a household needs. They keep one person from filling the server or someone's screen.
 MOST_SPACES = 20
+# A deleted space is still stored, so it counts for a while.
+DELETED_COUNTS_FOR = timedelta(days=30)
 MOST_WAITING = 20
 KINDS = (Space.Kind.HOUSEHOLD, Space.Kind.TEAM, Space.Kind.GROUP)
 NO_INVITATION = "That invitation is gone. Ask for a new one."
@@ -41,6 +43,8 @@ def _note(kind: str, person: UUID, actor: UUID | None) -> None:
 
 def _tell(*people: UUID) -> None:
     """Their devices ask whether anything is new, and a person's own number is how they learn of it."""
+    # Lowest id first, so two of these can wait for each other but never deadlock.
+    list(Person.objects.select_for_update(no_key=True).filter(pk__in=people).order_by("pk").values_list("pk"))
     Person.objects.filter(pk__in=people).update(rev=F("rev") + 1)
 
 
@@ -65,9 +69,9 @@ def create(actor: UUID, name: str, kind: str, plain: bool) -> Wire:
             raise Refused("invalid", "Give the space a name.")
         if kind not in KINDS:
             raise Refused("invalid", "That is not a kind of space this version has.")
-        owned = Membership.objects.filter(person_id=actor, role=Role.OWNER, space__deleted_at=None, space__kind__in=KINDS)
-        if owned.count() >= MOST_SPACES:
-            raise Refused("conflict", f"You can own {MOST_SPACES} shared spaces. Delete one first, or hand it to someone.")
+        owned = Membership.objects.filter(person_id=actor, role=Role.OWNER, space__kind__in=KINDS)
+        if owned.exclude(space__deleted_at__lte=clock.now() - DELETED_COUNTS_FOR).count() >= MOST_SPACES:
+            raise Refused("conflict", f"You can own {MOST_SPACES} shared spaces, with those you deleted in the last 30 days.")
         made = Space.objects.create(name=name, kind=kind, plain=plain)
         Membership.objects.create(space=made, person_id=actor, role=Role.OWNER)
         return space_wire(made)
@@ -99,17 +103,19 @@ def invite(actor: UUID, space_id: UUID, username: str) -> Wire:
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,39}", username):
             raise Refused("invalid", "Enter the username they sign in with.")
         who = Person.objects.filter(username=username, is_active=True).first()
-        if who and Membership.objects.filter(space_id=space_id, person=who).exists():
+        # A name that nobody has takes the same steps, so how long this takes says nothing either.
+        whom = who.pk if who else uuid4()
+        if Membership.objects.filter(space_id=space_id, person_id=whom).exists():
             raise Refused("conflict", "That person is already in this space.")
         waiting = SpaceInvitation.objects.filter(space_id=space_id)
         waiting.filter(expires_at__lte=clock.now()).delete()
         if waiting.exclude(username=username).count() >= MOST_WAITING:
             raise Refused("conflict", "Many invitations are waiting already. Cancel one first.")
+        limits.count_invitation(actor)
         made, _ = SpaceInvitation.objects.update_or_create(
             space_id=space_id, username=username, defaults={"person": who, "invited_by_id": actor, "expires_at": clock.now() + OPEN_FOR}
         )
-        if who:
-            _tell(who.pk)
+        _tell(whom)
         return sent_wire(made)
 
 
@@ -134,6 +140,17 @@ def cancel(actor: UUID, invitation_id: UUID) -> None:
         x.delete()
         if x.person_id:
             _tell(x.person_id)
+
+
+def withdraw(spaces: Iterable[UUID], person_id: UUID) -> None:
+    """Someone who may not invite any more has no invitations out either. Otherwise they could come back in through one.
+
+    Call it with the spaces locked, and before locking the person.
+    """
+    sent = SpaceInvitation.objects.filter(space_id__in=list(spaces), invited_by_id=person_id)
+    asked = [p for p in sent.values_list("person_id", flat=True) if p]
+    sent.delete()
+    _tell(*asked)
 
 
 def received(actor: UUID) -> list[Wire]:
@@ -190,6 +207,8 @@ def set_role(actor: UUID, space_id: UUID, person_id: UUID, role: str) -> None:
             raise Refused("invalid", "The owner keeps the owner role.")
         if found.role != role:
             Membership.objects.filter(pk=found.pk).update(role=role)
+            if role == Role.MEMBER:
+                withdraw([space_id], person_id)
             _note(Event.ROLE_CHANGED, person_id, actor)
 
 
@@ -221,6 +240,7 @@ def remove(actor: UUID, space_id: UUID, person_id: UUID) -> None:
         found = _member(space_id, person_id)
         if found.role == Role.OWNER:
             raise Refused("conflict", "The owner cannot leave. Hand the space to someone else first.")
+        withdraw([space_id], person_id)
         release([space_id], person_id)
         found.delete()
         _tell(person_id)
@@ -243,6 +263,8 @@ def release(spaces: Iterable[UUID], person_id: UUID) -> None:
 
 
 def _locked(space_id: UUID) -> Space:
+    # Turning an account off takes this first too. It passes over deleted spaces, so the lock on the space would not hold it back.
+    ServerState.objects.select_for_update().get()
     space = Space.objects.select_for_update().filter(pk=space_id, kind__in=KINDS).first()
     if not space:
         raise Refused("not-found", NO_SPACE)

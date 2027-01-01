@@ -27,7 +27,10 @@ class Command(BaseCommand):
                 space = sharing.hand_over_from_the_command_line(options["space"], options["username"])
                 self.stdout.write(f"{options['username']} owns {space.name} now.")
             elif options["what"] == "bring-back":
-                self.stdout.write(f"{sharing.bring_back(options['space']).name} is back.")
+                space = sharing.bring_back(options["space"])
+                self.stdout.write(f"{space.name} is back.")
+                if Membership.objects.filter(space=space, role="owner", person__is_active=False).exists():
+                    self.stdout.write("The account of its owner is off. Give it a new one: manage.py spaces hand-over <space> <username>")
             else:
                 owners = Membership.objects.filter(role="owner").select_related("person")
                 named = {m.space_id: m.person.username for m in owners}

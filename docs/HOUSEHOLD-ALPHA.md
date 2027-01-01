@@ -289,8 +289,8 @@ A second identical call answers `{ "changed": false, "reward": { "coins": 0, "xp
 
 | Call | Notes |
 | --- | --- |
-| `POST /api/spaces`, `PATCH /api/spaces/{id}` | |
-| `POST /api/spaces/{id}/invitations` | Takes an exact username. The answer is the same whether or not the account exists. An invitation runs out after 14 days. One for a name that nobody has stays with nobody, also when someone takes the name later |
+| `POST /api/spaces`, `PATCH /api/spaces/{id}` | One person can own 20 shared spaces, with those deleted in the last 30 days |
+| `POST /api/spaces/{id}/invitations` | Takes an exact username. The answer is the same whether or not the account exists. An invitation runs out after 14 days. One for a name that nobody has stays with nobody, also when someone takes the name later. It ends when whoever sent it leaves, is removed, becomes a member, or has their account turned off. Each person can send 30 in an hour |
 | `DELETE /api/invitations/{id}` | Cancels one, by an owner or admin |
 | `PUT /api/invitations/{id}` | `{ "accept": true }` or `false`, by the person invited |
 | `PATCH /api/spaces/{id}/members/{person}` | Role |

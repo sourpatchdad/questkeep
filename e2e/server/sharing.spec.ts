@@ -84,6 +84,66 @@ test('a change to one date keeps a claim that someone else made meanwhile, and s
   await sam.page.context().close();
 });
 
+test('a form that comes back after a reload still says what someone else changed', async ({ page }) => {
+  const { robin, sam } = await household(page);
+  await go(robin.page, 'today');
+  await add(robin.page, 'Feed the cat every day');
+  await go(sam.page, 'today');
+  await inTime(sam.page, finish(sam.page, 'Feed the cat'));
+  await robin.page.getByRole('button', { name: /^Feed the cat/ }).click();
+  const form = robin.page.getByRole('dialog');
+  await form.getByRole('radio', { name: /^Only / }).check();
+  await form.getByLabel('Notes').fill('The blue bowl');
+  await sam.page.getByRole('button', { name: 'Actions for Feed the cat' }).click();
+  await sam.page.getByRole('menuitem', { name: 'Take this on' }).click();
+  await expect(task(sam.page, 'Feed the cat').locator('.person')).toHaveCount(1);
+  await robin.page.reload();
+  await expect(form.getByLabel('Notes')).toHaveValue('The blue bowl');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form.getByText('This task changed since you opened it: who it is assigned to. What you typed is still here.')).toBeVisible();
+  await form.getByRole('button', { name: 'Save mine instead' }).click();
+  await toast(robin.page, 'Saved.');
+  await expect(task(robin.page, 'Feed the cat').locator('.person')).toHaveAttribute('title', 'Assigned to Sam');
+  await sam.page.context().close();
+});
+
+test('pressing twice makes one space, and the keyboard stays on the page after each step', async ({ page }) => {
+  const { robin, sam } = await household(page);
+  let posts = 0;
+  await robin.page.route('**/api/spaces', async (route) => { posts++; await new Promise((r) => setTimeout(r, 300)); return route.continue(); });
+  await robin.page.getByRole('button', { name: 'New shared space' }).click();
+  await robin.page.getByRole('dialog').getByLabel('Name').fill('Oak Lane');
+  await robin.page.getByRole('button', { name: 'Create space' }).evaluate((b: HTMLButtonElement) => { b.click(); b.click(); });
+  await toast(robin.page, 'Created Oak Lane.');
+  expect(posts).toBe(1);
+  await robin.page.getByRole('button', { name: /^Maple Street/ }).first().click();
+  await expect(robin.page.getByRole('heading', { name: 'People in Maple Street' })).toBeVisible();
+  await invite(robin.page, 'someone-else');
+  await robin.page.getByRole('button', { name: 'Cancel the invitation for someone-else' }).press('Enter');
+  await toast(robin.page, 'Invitation cancelled.');
+  await expect(robin.page.getByRole('heading', { name: 'People in Maple Street' })).toBeFocused();
+  await robin.page.getByLabel('Name of this space').fill('Birch Street');
+  await robin.page.getByRole('button', { name: 'Save name' }).press('Enter');
+  await toast(robin.page, 'Name saved.');
+  await expect(robin.page.getByRole('heading', { name: 'This space' })).toBeFocused();
+  await expect(robin.page.getByLabel('Name of this space')).toHaveValue('Birch Street');
+  await manage(sam.page, 'Sam', 'Leave this space');
+  await sam.page.getByRole('dialog').getByRole('button', { name: 'Leave' }).press('Enter');
+  await toast(sam.page, /^You left/);
+  await expect(sam.page.getByRole('heading', { name: 'Personal', exact: true })).toBeFocused();
+  await sam.page.context().close();
+});
+
+test('an invitation that is cancelled takes its message away', async ({ page }) => {
+  const robin = await someone(page, 'Robin'), sam = await another(page, 'Sam');
+  await create(robin.page, 'Maple Street');
+  await invite(robin.page, sam.username);
+  await inTime(sam.page, sam.page.getByText('Robin invites you to Maple Street.'));
+  await robin.page.getByRole('button', { name: `Cancel the invitation for ${sam.username}` }).click();
+  await expect(async () => { await beat(sam.page); await expect(sam.page.getByText('Robin invites you to Maple Street.')).toHaveCount(0, { timeout: 300 }); }).toPass({ timeout: 8_000 });
+  await sam.page.context().close();
+});
+
 test('someone who is removed is told, sees nothing more, and can be invited again', async ({ page }) => {
   const { robin, sam } = await household(page);
   await go(sam.page, 'today');
@@ -140,6 +200,7 @@ test('leaving whose answer is lost counts once, and a refused new space keeps it
   await robin.page.getByRole('button', { name: 'New shared space' }).click();
   await robin.page.getByRole('dialog').getByLabel('Name').fill('Oak Lane');
   await robin.page.getByRole('button', { name: 'Create space' }).click();
+  await expect(robin.page.getByRole('dialog').getByRole('alert')).toHaveText('Not now.');
   await expect(robin.page.getByRole('dialog').getByLabel('Name')).toHaveValue('Oak Lane');
   await sam.page.context().close();
 });

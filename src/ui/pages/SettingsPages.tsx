@@ -124,7 +124,7 @@ export function SpacesPage() {
       <ul className="list-links">
         {spaces.map((y) => <li key={y.id}><button type="button" className="list-link" aria-current={y.id === x.id ? 'true' : undefined} onClick={() => setSpace(y.id)}><span className={`space-dot space-${y.kind}`} /><span>{y.name}</span><small>{y.kind === 'personal' ? 'Only you' : ROLE[y.role]}</small></button></li>)}
       </ul>
-      <button type="button" className="button" onClick={() => { setName(''); setAdding(true); }}><Icon name="plus" size={18} />New shared space</button>
+      <div className="actions"><button type="button" className="button" onClick={() => { setName(''); setAdding(true); }}><Icon name="plus" size={18} />New shared space</button></div>
 
       <div className="settings">
         {!shared ? <section><h2>{x.name}</h2><p className="hint">Only you can see this space. Tasks here never appear to people in your shared spaces.</p></section> : (

@@ -1,16 +1,21 @@
 """Spaces that people share, asked for the way the app asks."""
 
 import json
+import re
 from collections.abc import Callable
+from datetime import timedelta
 from io import StringIO
 from uuid import uuid4
 
 import pytest
 from django.core.management import CommandError, call_command
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
-from household import sharing
+from household import accounts, limits, reminders, sharing
 from household.check import problems
-from household.models import LedgerEntry, Membership, Occurrence, Person, Reminder, SecurityEvent, Space, SpaceInvitation, Task
+from household.models import LedgerEntry, Membership, Occurrence, Person, Reminder, SecurityEvent, Space, SpaceInvitation, Task, Tries
 
 from .kit import device, headers, person, send, space, together
 from .test_tasks import TODAY, App, Hands, _agrees, app, hands, home, rule  # noqa: F401 (some are fixtures)
@@ -384,3 +389,119 @@ def test_turning_off_and_finishing_never_wait_for_each_other_forever(home: tuple
         robin.ok("PATCH", f"/admin/people/{sam.me.pk}", {"active": True})
         sam.browser = device(sam.me)
     assert Task.objects.count() == 10
+
+
+# What goes when someone goes
+
+
+@pytest.mark.parametrize("how", ["removed", "left", "made a member", "turned off"])
+def test_invitations_end_with_the_right_to_invite(how: str, home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, sam, _ = home
+    here = f"/spaces/{robin.home.pk}"
+    Person.objects.filter(pk=robin.me.pk).update(is_admin=True)
+    robin.ok("PATCH", f"{here}/members/{sam.me.pk}", {"role": "admin"})
+    second = person("sam2")
+    theirs = App(second, space((second, "owner"), kind="personal", personal_for=second))
+    sam.ok("POST", f"{here}/invitations", {"username": "sam2"})
+    robin.ok("POST", f"{here}/invitations", {"username": "jo"})
+    [asked] = theirs.ok("GET", "/state")["invitations"]
+    had = theirs.ok("GET", "/changes")
+    if how == "turned off":
+        accounts.change_person(robin.me.pk, sam.me.pk, False, None)
+    elif how == "made a member":
+        robin.ok("PATCH", f"{here}/members/{sam.me.pk}", {"role": "member"})
+    else:
+        (robin if how == "removed" else sam).ok("DELETE", f"{here}/members/{sam.me.pk}")
+    assert theirs.ok("GET", "/changes") != had, "their device hears of it"
+    assert theirs.ok("GET", "/state")["invitations"] == []
+    assert theirs.ask("PUT", f"/invitations/{asked['id']}", {"accept": True})[0] == 404
+    assert [x.username for x in SpaceInvitation.objects.all()] == ["jo"], "what others sent stays"
+
+
+def test_an_invitation_takes_the_same_steps_for_a_name_nobody_has(home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, _, _ = home
+    person("lee")
+    asked = []
+    for name in ("warm-up", "lee", "nobody"):
+        with CaptureQueriesContext(connection) as queries:
+            robin.ok("POST", f"/spaces/{robin.home.pk}/invitations", {"username": name})
+        # The steps without their values. A name that nobody has is stored with nobody, which is NULL.
+        asked.append([re.sub(r"'[^']*'(::uuid)?|\"s\d+_x\d+\"|NULL|\d+", "?", q["sql"]) for q in queries])
+    assert asked[1] == asked[2]
+
+
+def test_inviting_has_a_limit_by_the_hour(home: tuple[App, App, App], hands: Hands) -> None:  # noqa: F811
+    robin, _, _ = home
+    path = f"/spaces/{robin.home.pk}/invitations"
+    for _ in range(limits.INVITATIONS):
+        robin.ok("DELETE", f"/invitations/{robin.ok('POST', path, {'username': 'jo'})['id']}")
+    assert robin.no("POST", path, {"username": "jo"}) == ("conflict", "You sent many invitations. Wait an hour, then try again.")
+    Tries.objects.update(until=timezone.now() - timedelta(seconds=1))
+    robin.ok("POST", path, {"username": "jo"})
+
+
+def test_deleted_spaces_count_for_a_month(app: App, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    monkeypatch.setattr(sharing, "MOST_SPACES", 2)
+    form = {"name": "Oak Lane", "kind": "household", "plain": False}
+    for _ in range(2):
+        app.ok("DELETE", f"/spaces/{app.ok('POST', '/spaces', form)['id']}")
+    assert app.no("POST", "/spaces", form)[0] == "conflict"
+    Space.objects.exclude(deleted_at=None).update(deleted_at=timezone.now() - timedelta(days=40))
+    app.ok("POST", "/spaces", form)
+
+
+def test_a_restore_ends_every_invitation(home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, _, _ = home
+    robin.ok("POST", f"/spaces/{robin.home.pk}/invitations", {"username": "jo"})
+    accounts.after_restore()
+    assert not SpaceInvitation.objects.exists()
+
+
+def test_what_the_check_says_about_an_account_that_is_off(home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, sam, _ = home
+    sam.add("Dishes", assigneeId=str(sam.me.pk))
+    Person.objects.filter(pk__in=[robin.me.pk, sam.me.pk]).update(is_active=False)
+    found = problems()
+    assert any("is assigned to an account that is off" in p for p in found)
+    assert f"the account that owns space {robin.home.pk} is off" in found
+    Person.objects.update(is_active=True)
+
+
+def test_a_space_that_comes_back_without_its_owner_says_so(home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, _, _ = home
+    robin.ok("DELETE", f"/spaces/{robin.home.pk}")
+    Person.objects.filter(pk=robin.me.pk).update(is_active=False)
+    out = StringIO()
+    call_command("spaces", "bring-back", str(robin.home.pk), stdout=out)
+    assert "hand-over" in out.getvalue()
+    call_command("spaces", "hand-over", str(robin.home.pk), "sam", stdout=StringIO())
+    assert problems() == []
+
+
+def test_saving_a_time_zone_while_being_removed(home: tuple[App, App, App], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    robin, sam, _ = home
+    real, removed = accounts.changing, []
+
+    def late(*args: object, **more: object) -> object:
+        if not removed:
+            removed.append(True)
+            sharing.remove(robin.me.pk, robin.home.pk, sam.me.pk)
+        return real(*args, **more)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(accounts, "changing", late)
+    assert sam.ok("PATCH", "/me", {"timezone": "Europe/Paris"})["timezone"] == "Europe/Paris"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_coming_back_and_turning_off_agree(home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, sam, _ = home
+    Person.objects.filter(pk=robin.me.pk).update(is_admin=True)
+    sam.add("Dishes", assigneeId=str(sam.me.pk), **RING)
+    for _ in range(10):
+        robin.ok("DELETE", f"/spaces/{robin.home.pk}")
+        together(lambda: accounts.change_person(robin.me.pk, sam.me.pk, False, None), lambda: sharing.bring_back(robin.home.pk))
+        assert problems() == []
+        accounts.change_person(robin.me.pk, sam.me.pk, True, None)
+        Task.objects.filter(title="Dishes").update(assignee=sam.me)
+        with transaction.atomic():
+            reminders.settle(robin.home.pk)
