@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { formatWithYear } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import { Icon } from '../ui/components/Icon.tsx';
@@ -118,11 +118,13 @@ function BringDialog({ text, onClose }: { text: string; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   // One press and its repeats are one request, so the server does it once.
   const [request] = useState(() => ({ 'Idempotency-Key': crypto.randomUUID(), 'Questkeep-Epoch': server.epoch(), 'Questkeep-First-Sent': String(s.clock.now()) }));
+  // Only once for a file. Looking again when the connection changes would put its answer in the place of how the import went.
+  const asking = useRef(ask);
   useEffect(() => {
     let gone = false;
     const look = async () => {
       const packed = pack(text);
-      const will = await ask<wire.Brought>('POST', '/me/import/preview', { body: packed.body, within: LONG }, 'The server did not answer. Nothing was changed. Close this and try again in a moment.');
+      const will = await asking.current<wire.Brought>('POST', '/me/import/preview', { body: packed.body, within: LONG }, 'The server did not answer. Nothing was changed. Close this and try again in a moment.');
       if (!gone) setFound({ packed, will });
     };
     look().catch((e: unknown) => {
@@ -130,7 +132,7 @@ function BringDialog({ text, onClose }: { text: string; onClose: () => void }) {
       if (!gone) setProblem({ words: e instanceof DomainError ? e.message : 'That did not work. Nothing was changed.', again: false });
     });
     return () => { gone = true; };
-  }, [text, ask]);
+  }, [text]);
   const bring = async () => {
     setBusy(true);
     setProblem(null);
