@@ -80,6 +80,7 @@ class Invitation(Shape):
     """An invitation for the person who is signed in."""
 
     id: str
+    space_id: str
     space: str
     kind: str
     from_: str = Field(alias="from")

@@ -7,6 +7,7 @@ import { REWARDS, type Effort } from '../../domain/rewards.ts';
 import type { Priority, ReminderSpec, Task, TaskDraft } from '../../domain/types.ts';
 import { assigneeOf, openingDate, settlingDay } from '../../domain/schedule.ts';
 import { toRow } from '../../domain/views.ts';
+import { changedSince } from '../../services/changedSince.ts';
 import { DRAFT, emptyDraft, type Expected } from '../../services/tasks.ts';
 import { clip, decided, useApp, type EditTarget, type KeptForm } from '../state.tsx';
 import { Icon } from './Icon.tsx';
@@ -166,7 +167,13 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
   const current = start.task ? space.tasks.find((t) => t.id === start.task!.id) : undefined;
   const openNow = start.task ? space.occurrences.find((o) => o.taskId === start.task!.id && o.status === 'open') : undefined;
   // Someone may have taken or handed back the date since. The warning is the moment to show it, unless a person was picked here.
-  const assigneeId = stale && held && !named && !single && !d.recurrence && current && openNow ? assigneeOf(current, openNow) : d.assigneeId;
+  const first = single ? start.one : start.series, picked = named || (!!first && d.assigneeId !== first.assigneeId);
+  const whoNow = !current ? null : openNow && (single || !start.task?.recurrence || (held && !d.recurrence)) ? assigneeOf(current, openNow) : current.assigneeId;
+  const assigneeId = stale && current && !picked ? whoNow : d.assigneeId;
+  // Named, so nobody saves over something they have not heard of.
+  const theirChange = stale && current && first ? changedSince(first, {
+    ...current, ...(single ? openNow?.override : {}), ...(single && openNow ? { dueDate: openNow.dueDate, dueTime: openNow.dueTime } : {}), assigneeId: whoNow,
+  }) : '';
 
   const save = async (over = expect, shown = dates) => {
     const draft: TaskDraft = {
@@ -286,9 +293,9 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
           )}
           {space.members.length > 1 && (
             <Field label="Assigned to">
-              <select value={assigneeId ?? ''} onChange={(e) => { if (!single) setNamed(true); set({ assigneeId: e.target.value || null }); }}>
+              <select value={assigneeId ?? ''} onChange={(e) => { setNamed(true); set({ assigneeId: e.target.value || null }); }}>
                 <option value="">Anyone</option>
-                {space.members.map((m) => <option key={m.userId} value={m.userId}>{m.userId === me ? `${m.name} (you)` : m.name}</option>)}
+                {space.members.filter((m) => !m.off).map((m) => <option key={m.userId} value={m.userId}>{m.userId === me ? `${m.name} (you)` : m.name}</option>)}
               </select>
             </Field>
           )}
@@ -328,7 +335,7 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
             </>
           ) : stale ? (
             <>
-              <p role="alert">{canOverwrite ? 'This task changed since you opened it. What you typed is still here.' : single ? DATE_GONE : 'This task is gone. What you typed is still here to copy.'}</p>
+              <p role="alert">{canOverwrite ? `This task changed since you opened it${theirChange && `: ${theirChange}`}. What you typed is still here.` : single ? DATE_GONE : 'This task is gone. What you typed is still here to copy.'}</p>
               <button type="button" className="button" onClick={() => (current && !current.deletedAt ? edit({ kind: 'task', taskId: current.id }) : onClose())}>{current && !current.deletedAt ? 'Discard mine' : 'Close'}</button>
               {canOverwrite && <button type="button" className="button primary" disabled={behind} onClick={overwrite}>Save mine instead</button>}
             </>

@@ -194,6 +194,7 @@ export interface Invitation {
   id: string;
   kind: string;
   space: string;
+  spaceId: string;
 }
 
 export interface InviteForm {

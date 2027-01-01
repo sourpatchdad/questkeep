@@ -139,7 +139,14 @@ def cancel(actor: UUID, invitation_id: UUID) -> None:
 def received(actor: UUID) -> list[Wire]:
     mine = SpaceInvitation.objects.filter(person_id=actor, expires_at__gt=clock.now(), space__deleted_at=None)
     return [
-        {"id": str(x.pk), "space": x.space.name, "kind": x.space.kind, "from": x.invited_by.name, "expiresAt": clock.to_ms(x.expires_at)}
+        {
+            "id": str(x.pk),
+            "spaceId": str(x.space_id),
+            "space": x.space.name,
+            "kind": x.space.kind,
+            "from": x.invited_by.name,
+            "expiresAt": clock.to_ms(x.expires_at),
+        }
         for x in mine.select_related("space", "invited_by").order_by("created_at", "pk")
     ]
 

@@ -1032,10 +1032,15 @@
           "space": {
             "title": "Space",
             "type": "string"
+          },
+          "spaceId": {
+            "title": "Spaceid",
+            "type": "string"
           }
         },
         "required": [
           "id",
+          "spaceId",
           "space",
           "kind",
           "from",

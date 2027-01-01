@@ -132,7 +132,7 @@ def settle(space_id: UUID, without: UUID | None = None) -> None:
     `without` is a person who is about to leave.
     """
     here = {k: v for k, v in people_in(space_id).items() if k != without}
-    dates = Occurrence.objects.filter(space_id=space_id, status="open").exclude(task__reminder=None)
+    dates = Occurrence.objects.filter(space_id=space_id, status="open", task__reminder__isnull=False)
     for o in dates.filter(task__archived_at=None, task__deleted_at=None).select_related("task"):
         sync(o.task, o, keep_rung=True, here=here)
     # An archived task's reminder is worked out again when it comes back.

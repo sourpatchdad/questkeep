@@ -1,6 +1,6 @@
 # The household server
 
-This is the start of the server described in [Household alpha](../docs/HOUSEHOLD-ALPHA.md). It has accounts, tasks, characters, the shop, the app that uses them, and a way to bring your personal space over from the browser version and to take it out again. It has no shared spaces and no notifications once the app is closed. Do not keep anything in it that you need, and do not put it where other people can reach it.
+This is the start of the server described in [Household alpha](../docs/HOUSEHOLD-ALPHA.md). It has accounts, tasks, characters, the shop, the app that uses them, and a way to bring your personal space over from the browser version and to take it out again. People can share a space, such as a household, by inviting each other. It has no notifications once the app is closed. Do not keep anything in it that you need, and do not put it where other people can reach it.
 
 ## Run it
 
@@ -23,6 +23,14 @@ If nobody who looks after the server can sign in, this makes a link to choose a 
 
 ```
 docker compose exec web python manage.py recovery_link their-username
+```
+
+When the owner of a shared space is gone for good, or a space was deleted by mistake, this lists the spaces and mends them. It shows names and owners, and nothing that is inside:
+
+```
+docker compose exec web python manage.py spaces list
+docker compose exec web python manage.py spaces hand-over the-id-of-the-space their-username
+docker compose exec web python manage.py spaces bring-back the-id-of-the-space
 ```
 
 ```

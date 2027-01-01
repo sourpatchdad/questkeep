@@ -98,7 +98,7 @@ test('turning off repeats over a claim made meanwhile shows it and keeps it', as
   await other.close();
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('This task changed since you opened it.')).toBeVisible();
+  await expect(page.getByText('This task changed since you opened it: who it is assigned to.')).toBeVisible();
   await expect(who).toHaveValue('robin');
   await page.getByRole('button', { name: 'Save mine instead' }).click();
   await toast(page, 'Saved.');

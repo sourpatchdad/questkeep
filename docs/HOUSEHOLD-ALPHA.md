@@ -290,12 +290,13 @@ A second identical call answers `{ "changed": false, "reward": { "coins": 0, "xp
 | Call | Notes |
 | --- | --- |
 | `POST /api/spaces`, `PATCH /api/spaces/{id}` | |
-| `POST /api/spaces/{id}/invitations` | Takes an exact username. The answer is the same whether or not the account exists |
-| `PUT /api/invitations/{id}` | `accepted` or `declined`, by the person invited |
+| `POST /api/spaces/{id}/invitations` | Takes an exact username. The answer is the same whether or not the account exists. An invitation runs out after 14 days. One for a name that nobody has stays with nobody, also when someone takes the name later |
+| `DELETE /api/invitations/{id}` | Cancels one, by an owner or admin |
+| `PUT /api/invitations/{id}` | `{ "accept": true }` or `false`, by the person invited |
 | `PATCH /api/spaces/{id}/members/{person}` | Role |
 | `DELETE /api/spaces/{id}/members/{person}` | Remove someone, or leave |
 | `PUT /api/spaces/{id}/owner` | Hand the space to another member. New: the browser version cannot do this |
-| `DELETE /api/spaces/{id}` | Hides the space at once. The command line can bring it back for 30 days. New |
+| `DELETE /api/spaces/{id}` | Hides the space at once. `manage.py spaces bring-back` undoes it. New. Nothing erases it after 30 days yet |
 | `PUT /api/spaces/{id}/sharing` | What this person shows here |
 | `POST /api/spaces/{id}/lists`, `PATCH`, `DELETE /api/lists/{id}` | |
 | `PUT /api/me/character`, `POST /api/me/looks`, `DELETE /api/me/looks/{id}` | Each answers with the character |
@@ -617,7 +618,7 @@ The database is not encrypted by the app. Disk encryption belongs to the host, a
 
 Removing a person: an admin deactivates the account, which ends sessions, releases their tasks, and stops notifications. `questkeep erase <username>` deletes the personal space, character, and ledger, using the database user that runs migrations. In shared history their name becomes "Former member". Older dumps still hold the data until they expire.
 
-An account that owns a shared space cannot be deactivated or erased until the space is handed over. When the owner is gone for good, `questkeep hand-over <space> <username>` does it from the command line. A server admin cannot do it from the app, because that would be a way into the space.
+An account that owns a shared space cannot be deactivated or erased until the space is handed over. When the owner is gone for good, `manage.py spaces hand-over <space> <username>` does it from the command line. A server admin cannot do it from the app, because that would be a way into the space.
 
 This design suits people who know each other on a private network. Before a public address, it needs an outside security review, two-step sign-in for admins, and a fresh look at sign-in limits.
 
@@ -680,7 +681,7 @@ The shared contracts, the Python schedule rules, the empty Django project, Compo
 - Two people finish one task at the same moment. One is paid, and the other sees who finished it.
 - The permission table passes for every endpoint.
 - An admin reopens a date finished by someone who has left. The payment is reversed once, and the former member still gets `404` for the space and everything in it.
-- When a form meets someone else's change, the warning names what changed. "Save mine instead" never removes another person's claim unless the form showed it. Today "Only this date" edits can, and in the browser version that takes two tabs.
+- When a form meets someone else's change, the warning names what changed. "Save mine instead" never removes another person's claim unless the form showed it.
 - Two households on one server see nothing of each other, including names.
 - A team space with the game hidden shows no trace of it.
 

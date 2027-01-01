@@ -78,8 +78,8 @@ export function saver(a: Around) {
       if (r.got === 'refusal' && r.code === 'not-found') return null;
       throw unread(r);
     },
-    async state() {
-      const r = await a.ask<wire.State>('GET', '/state', { headers: { 'Questkeep-Person': a.who } });
+    async state(space) {
+      const r = await a.ask<wire.State>('GET', `/state${space ? `?space=${encodeURIComponent(space)}` : ''}`, { headers: { 'Questkeep-Person': a.who } });
       if (r.got === 'answer') return r.value;
       throw unread(r);
     },

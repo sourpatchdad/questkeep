@@ -55,6 +55,11 @@ export function SettingsPage() {
           <Field label="All-day tasks remind at"><input type="time" value={st.allDayReminderTime} onChange={(e) => e.target.value && set({ allDayReminderTime: e.target.value })} /></Field>
         </section>
         <section>
+          <h2>Spaces</h2>
+          <p className="hint">Personal tasks stay in your personal space. A shared space shows its members only what is in it.</p>
+          <a className="button" href={href('spaces')}><Icon name="people" size={18} />Manage spaces</a>
+        </section>
+        <section>
           <h2>Your account</h2>
           <p className="hint">Signed in as {user.name} ({session.me.username}). Your name, password, and the devices you are signed in on.</p>
           <div className="actions">
@@ -336,26 +341,6 @@ export function PeoplePage() {
           </div>
         </Dialog>
       )}
-    </>
-  );
-}
-
-export function SpacesPage() {
-  const { space, s, me, attempt, toast } = useApp();
-  const [name, setName] = useState(space.space.name);
-  return (
-    <>
-      <PageHead title="Spaces" sub="Keep personal, home, and work tasks apart" />
-      <div className="settings">
-        <section>
-          <h2>{space.space.name}</h2>
-          <p className="hint">Only you can see this space. Shared spaces come in a later version.</p>
-          <form className="stack" onSubmit={(e) => { e.preventDefault(); void attempt(async () => { await s.people.updateSpace(me, space.space.id, { name }); toast('Name saved.'); }); }}>
-            <Field label="Name of this space"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required /></Field>
-            <div className="actions"><button type="submit" className="button" disabled={!name.trim() || name.trim() === space.space.name}>Save name</button></div>
-          </form>
-        </section>
-      </div>
     </>
   );
 }

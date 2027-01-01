@@ -310,6 +310,15 @@ def test_members_see_names_and_never_usernames_coins_or_settings(home: tuple[App
     }  # fmt: skip
 
 
+def test_an_account_that_owns_a_space_stays_on_until_it_is_handed_over(home: tuple[App, App, App]) -> None:  # noqa: F811
+    robin, sam, _ = home
+    Person.objects.filter(pk=sam.me.pk).update(is_admin=True)
+    off = ("PATCH", f"/admin/people/{robin.me.pk}", {"active": False})
+    assert sam.no(*off)[0] == "conflict"
+    robin.ok("PUT", f"/spaces/{robin.home.pk}/owner", {"person": str(sam.me.pk)})
+    sam.ok(*off)
+
+
 def test_what_happened_is_written_down_without_names(home: tuple[App, App, App]) -> None:  # noqa: F811
     robin, sam, alex = home
     at = f"/spaces/{robin.home.pk}"
@@ -362,10 +371,10 @@ def test_an_invitation_is_either_used_or_cancelled(home: tuple[App, App, App]) -
 def test_turning_off_and_finishing_never_wait_for_each_other_forever(home: tuple[App, App, App]) -> None:  # noqa: F811
     robin, sam, _ = home
     Person.objects.filter(pk=robin.me.pk).update(is_admin=True)
-    for _ in range(10):
+    for n in range(10):
         saved = robin.add("Dishes")
         results = together(
-            lambda saved=saved: sam.ask("POST", f"/dates/{saved['open']['id']}/finish", {"version": 1}),
+            lambda saved=saved, who=(robin if n % 2 else sam): who.ask("POST", f"/dates/{saved['open']['id']}/finish", {"version": 1}),
             lambda: robin.ask("PATCH", f"/admin/people/{sam.me.pk}", {"active": False}),
         )
         assert [r[0] for r in results if not isinstance(r, Exception)][-1] == 200
