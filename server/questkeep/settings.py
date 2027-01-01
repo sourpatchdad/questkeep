@@ -54,6 +54,12 @@ try:
 except ValueError as e:
     raise ImproperlyConfigured(f"QUESTKEEP_TRUSTED_PROXIES must list addresses or networks, such as 172.18.0.5. {e}") from None
 
+# An install that is only for trying things out says so on every page, so nobody keeps real tasks in it.
+_trial = os.environ.get("QUESTKEEP_TRIAL", "no")
+if _trial not in ("yes", "no"):
+    raise ImproperlyConfigured("QUESTKEEP_TRIAL must be yes or no.")
+TRIAL = _trial == "yes"
+
 DEBUG = False
 SECRET_KEY = _secret("QUESTKEEP_SECRET_KEY")
 # The container asks itself for its own health by address.

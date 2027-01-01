@@ -849,3 +849,10 @@ def test_a_restore_ends_every_session_and_link() -> None:
     assert not Tries.objects.exists()
     assert send(device(), "POST", "/recover", recover_form(link))[0] == 404
     assert sign_in()[0] == 200
+
+
+@pytest.mark.django_db
+def test_a_trial_says_so_to_everyone(client: Client, settings: Any) -> None:
+    assert client.get("/api/session", headers=headers()).json()["trial"] is False
+    settings.TRIAL = True
+    assert client.get("/api/session", headers=headers()).json()["trial"] is True

@@ -252,3 +252,19 @@ for (const scheme of ['light', 'dark'] as const) {
     await check('a change to decide about, without a connection');
   });
 }
+
+test('a trial says so before and after someone signs in', async ({ page }) => {
+  await page.route('**/api/session', async (route) => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...await r.json(), trial: true } }); });
+  const notice = page.getByRole('complementary', { name: 'Trial' });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(notice).toContainText('Everything here will be deleted.');
+  await start(page);
+  await expect(notice).toBeVisible();
+  await go(page, 'settings');
+  await expect(notice).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await noSidewaysScroll(page, 'a trial at 320px');
+  await page.screenshot({ path: test.info().outputPath('trial.png') });
+});
