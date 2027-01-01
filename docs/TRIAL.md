@@ -30,7 +30,7 @@ Everyone installs Tailscale on their phone and signs in to the same network.
 
 ## Start it
 
-Make a file that holds the trial's settings. Change the last three lines inside it first: the folder of this repository, the key file, and the address. The address is the name from step 1 and the name of your network, which the DNS page shows. Then paste all of it into `bash`, which is Git Bash on Windows:
+Make a file that holds the trial's settings. Change the last three lines inside it first: the folder of this repository, the key file, and the address. The address is the name from step 1 and the name of your network, which the DNS page shows. Keep the quotes, because a folder name can hold a space. The two paths are written for Git Bash on Windows, where `/c/Users` means `C:\Users`. On Linux they look like `/home/you/questkeep`, and on a Mac like `/Users/you/questkeep`. Then paste all of it into `bash`:
 
 ```
 cat > ~/questkeep-trial.sh <<'END'
@@ -42,9 +42,9 @@ trial() (
   export QUESTKEEP_FRONT=172.30.92.0/24 QUESTKEEP_FRONT_OTHERS=172.30.92.128/25 QUESTKEEP_TAILSCALE_AT=172.30.92.2
   cd "$trial_folder/deploy" && docker compose "$@"
 )
-trial_folder=/path/to/questkeep
-trial_key=/path/to/the/key
-trial_address=https://questkeep-trial.your-network.ts.net
+trial_folder="/c/Users/you/questkeep"
+trial_key="/c/Users/you/questkeep-trial-key"
+trial_address="https://questkeep-trial.your-network.ts.net"
 END
 ```
 

@@ -12,6 +12,7 @@ old=questkeep_before_$(date -u +%Y%m%d_%H%M%S)
 arrived=/tmp/questkeep-restore
 stopped=
 trading=
+was_up=
 
 db() { docker compose exec -T postgres "$@"; }
 sql() { apart docker compose exec -T postgres psql -U questkeep -d "$1" -v ON_ERROR_STOP=1 -qAt -c "$2" </dev/null; }
@@ -27,8 +28,13 @@ finish() {
   [ -z "$trading" ] || [ "$replaced" != no ] || [ -n "$cleaned" ] || replaced=unknown
   apart docker compose exec -T postgres rm -f "$arrived" </dev/null >/dev/null 2>&1 || cleaned=
   # Before any message, because whoever would read it may have been cut off.
+  # Data that was not replaced may be newer than this version, so a server that was down before stays down.
   running=yes
-  [ -z "$stopped" ] || web_answers >/dev/null 2>&1 || running=no
+  if [ -n "$stopped" ] && { [ "$replaced" = yes ] || [ -n "$was_up" ]; }; then
+    web_answers >/dev/null 2>&1 || running=no
+  elif [ "$replaced" != yes ]; then
+    web_is_up || running=no
+  fi
   done_here
   case "$replaced" in
     yes)
@@ -50,12 +56,20 @@ finish() {
     echo "  docker compose exec postgres sh -c 'rm -f $arrived; dropdb -U questkeep --if-exists $new'" >&2
   fi
   if [ "$running" = no ]; then
-    echo "The server is not running. Find out why, then start it with: docker compose up -d" >&2
+    if [ "$replaced" = yes ]; then
+      echo "The server is not running. Find out why, then start it with: docker compose up -d" >&2
+    else
+      echo "The server is not running. Once the cause above is fixed, run this restore again. It starts the server." >&2
+      echo "If you are going back to an older version, do not run docker compose up or start before that." >&2
+      echo "The older version would then run on data that it does not know." >&2
+      echo "If you are not going back, this starts the server as it was: docker compose up -d" >&2
+    fi
     [ "$code" -ne 0 ] || code=1
   fi
   exit "$code"
 }
 begin "a restore"
+echo "This restore uses $(docker compose config --images migrate </dev/null | grep questkeep-server)."
 
 db sh -c "umask 077; cat >$arrived"
 if [ "$(db tail -c 26 "$arrived" </dev/null | tr -d '\0')" != questkeep-backup-complete ]; then
@@ -72,6 +86,7 @@ job python manage.py after_restore
 job python manage.py check_records || echo "The check of this backup did not pass. What it said is above. The backup is restored as it is." >&2
 
 no_way_back
+[ -z "$(docker compose ps -q --status running web </dev/null)" ] || was_up=yes
 stopped=yes
 apart docker compose stop web </dev/null
 trading=yes

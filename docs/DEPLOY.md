@@ -2,7 +2,30 @@
 
 For the owner, which here means whoever looks after the server. To try Questkeep on phones with made-up tasks first, use [A trial on your own phones](TRIAL.md). Do not use an install for real tasks yet. It has no shared spaces.
 
-Run the commands in `bash`, in the `deploy` folder. The settings are in [The household server](../server/README.md).
+Run the commands in `bash`, in the `deploy` folder.
+
+## Settings
+
+Every command here, and every script, reads the settings from one file in the `deploy` folder. [The household server](../server/README.md#run-it) says what it is called and lists every setting. Git ignores it, and no secret belongs in it. With Tailscale it holds these lines:
+
+```
+COMPOSE_PATH_SEPARATOR=:
+COMPOSE_FILE=compose.yml:tailscale/compose.yml
+QUESTKEEP_PUBLIC_URL=https://questkeep.your-network.ts.net
+QUESTKEEP_TAILSCALE_KEY_FILE=/home/you/questkeep-tailscale-key
+QUESTKEEP_VERSION=the-version
+```
+
+- **Write it before the first start.** Without the first two lines, `docker compose up` leaves Tailscale out, fails halfway, and can leave the server down.
+- **This is the one place for the version.** Do not `export` it or any other setting. An exported value wins over the file, and the next terminal does not have it.
+- On Windows, write the path to the key as `C:/Users/you/questkeep-tailscale-key`.
+- To use `compose.override.yml` as well, add `:compose.override.yml` to the second line. Once that line is there, Compose no longer finds the file by itself.
+
+This shows what the settings add up to. It must name the version you expect and, with Tailscale, `tailscale/tailscale`:
+
+```
+docker compose config --images
+```
 
 ## What needs the owner
 
@@ -36,22 +59,25 @@ With another proxy, leave that file out. Give the proxy a fixed address, name on
 
 ## Versions
 
-A version is a commit, or a tag once there are releases. Name the image after it, so you can always tell what runs and go back to it:
+A version is a commit, or a tag once there are releases. Name the image after it, so you can always tell what runs and go back to it. This prints the name for the files you have:
 
 ```
-export QUESTKEEP_VERSION=$(git describe --tags --always --dirty)
+git describe --tags --always --dirty
+```
+
+Put it after `QUESTKEEP_VERSION=` in the settings file. `-dirty` at the end means that the folder holds changes of your own. Do not run such an image for the household. Then build, and ask the image which version it holds:
+
+```
 docker compose build
-docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "questkeep-server:$QUESTKEEP_VERSION"
+docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' questkeep-server:the-version
 ```
-
-The last line prints the version from inside the image. `-dirty` at the end means that the folder holds changes of your own. Do not run such an image for the household.
 
 `docker compose images web` shows what runs now. Keep the image before the current one until you are sure.
 
 The same files build for Intel and AMD machines and for 64-bit ARM, such as a Raspberry Pi. Docker builds for the machine it is on. To build for the other kind, name it:
 
 ```
-docker buildx build --platform linux/arm64 --build-arg QUESTKEEP_VERSION="$QUESTKEEP_VERSION" -f ../server/Dockerfile -t "questkeep-server:$QUESTKEEP_VERSION-arm64" --load ..
+docker buildx build --platform linux/arm64 --build-arg QUESTKEEP_VERSION=the-version -f ../server/Dockerfile -t questkeep-server:the-version-arm64 --load ..
 ```
 
 ### Ready-made images: a proposal
@@ -66,34 +92,45 @@ Today each owner builds the image. Nothing publishes one, and no workflow for it
 
 ## Upgrade
 
-Take a backup, build the new version beside the old one, and switch. People cannot use Questkeep for the moment in between. Read what changed first.
+Build the new version while the old one still runs, then stop, back up, and switch. People cannot use Questkeep from the stop until the new version answers. Read what changed first.
 
-1. Write down what runs now. You need it to go back.
+1. Write down the version that runs now. You need it to go back. Then get the new files, and print the new version.
 
    ```
    docker compose images web
-   git describe --tags --always
+   git fetch
+   git checkout the-new-version
+   git describe --tags --always --dirty
    ```
 
-2. Take a backup, and write down the file it names. [Backups](BACKUP.md) explains the folder. Move the file into a subfolder, so the nightly script does not remove it after 14 days.
+   Change `QUESTKEEP_VERSION` in the [settings file](#settings) to what the last command printed, and check that this names it:
 
    ```
+   docker compose config --images
+   ```
+
+2. Build it. The old version keeps running. If the build fails, check out the old version and change the settings file back.
+
+   ```
+   docker compose build
+   ```
+
+3. Stop the server, and only then take the backup, so that it holds everything people saved. [Backups](BACKUP.md) explains the folder.
+
+   ```
+   docker compose stop web
    bash nightly-backup.sh /path/to/backups
    ```
 
-3. Get the new version and start it. If the build fails, the old version is still running.
+   Write down the file it names, and move it into a subfolder, so the nightly script does not remove it after 14 days. If the backup fails, do not go on. `docker compose start web` starts the old version again. Then check out the old version and change the settings file back.
+
+4. Start the new version.
 
    ```
-   git fetch
-   git checkout the-new-version
-   export QUESTKEEP_VERSION=$(git describe --tags --always --dirty)
-   docker compose build
    docker compose up -d --wait
    ```
 
-   If you keep `QUESTKEEP_VERSION` in the settings file, change it there too. Otherwise the next start uses the old one.
-
-4. Check it. The last line should be `Everything stored agrees.` Then open Questkeep, sign in, and finish one task.
+5. Check it. The last line should be `Everything stored agrees.` Then open Questkeep, sign in, and finish one task.
 
    ```
    docker compose ps
@@ -102,20 +139,32 @@ Take a backup, build the new version beside the old one, and switch. People cann
 
 ## Go back
 
-Going back means the old version with the backup from before the upgrade. An upgrade can change the database in ways the old version does not know. The old version would start on it anyway, so never switch the image alone. What people saved since the upgrade is set aside, not merged. Go back soon or not at all. Keep this page open, because the old files may not have it.
+Going back means the old version with the backup from the upgrade. An upgrade can change the database in ways the old version does not know. The old version would start on it anyway, so never switch the image alone. What people saved since the upgrade is set aside, not merged. Go back soon or not at all. Keep this page open, because the old files may not have it.
 
-1. Return to the old files and name the old image.
+1. Return to the old files.
 
    ```
    git checkout the-old-version
-   export QUESTKEEP_VERSION=the-old-version
+   ```
+
+   Change `QUESTKEEP_VERSION` in the settings file back to the old version, and check it:
+
+   ```
+   docker compose config --images
+   ```
+
+   Do not go on until this names the old version. With the new one, the restore would succeed and upgrade the backup again.
+
+2. Remove the new version's containers. The data stays.
+
+   ```
    docker compose rm -sf web migrate
    ```
 
-2. Restore the backup from step 2 above, as [Restore a backup](BACKUP.md#restore-a-backup) describes. The script starts the old version when the data is back. Starting it can take half a minute.
+3. Restore the backup from the upgrade, as [Restore a backup](BACKUP.md#restore-a-backup) describes. The script starts the old version when the data is back, which can take half a minute. If it fails, do not start the server yourself. Fix what it names and run it again.
 
-3. Check it in the same way as after an upgrade. Everybody signs in again.
+4. Check it in the same way as after an upgrade. Everybody signs in again.
 
 The data from after the upgrade stays in the database under another name, and the script prints that name. Keep it until you know that nobody misses anything.
 
-`deploy/rehearse-upgrade.sh` practices all of this on a throwaway install, from any older commit to the current one and back.
+`bash rehearse-upgrade.sh an-older-version` practices this on a throwaway install with a name of its own, from an older commit to the current one and back. It uses a port on your machine instead of Tailscale, and backups without encryption.
