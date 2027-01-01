@@ -14,10 +14,19 @@ export async function open(page: Page, time = NOW): Promise<string[]> {
   return problems;
 }
 
-/** The server for these tests goes by the clock of whichever page asks. */
+/** The server for these tests goes by the clock of whichever page asks. `asked` counts the questions that have no whole answer yet. */
 export const tellTime = (page: Page) => page.context().addInitScript(() => {
-  const real = window.fetch;
-  window.fetch = (at, how = {}) => real(at, { ...how, headers: { ...(how.headers as Record<string, string>), 'X-Test-Now': String(Date.now()) } });
+  const real = window.fetch, here = window as Window & { asked?: number };
+  here.asked = 0;
+  window.fetch = async (at, how = {}) => {
+    here.asked!++;
+    const over = () => { here.asked!--; };
+    try {
+      const r = await real(at, { ...how, headers: { ...(how.headers as Record<string, string>), 'X-Test-Now': String(Date.now()) } });
+      void r.clone().text().then(over, over);
+      return r;
+    } catch (e) { over(); throw e; }
+  };
 });
 
 /** Tests that need the demo's people and history belong to the browser build. */

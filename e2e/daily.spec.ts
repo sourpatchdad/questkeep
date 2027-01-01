@@ -151,6 +151,8 @@ test('a deleted task can be found and restored', async ({ page }) => {
 });
 
 test('forty tasks with long names stay readable and sortable', async ({ page }) => {
+  // Forty saves, one after the other.
+  test.slow(SERVER);
   await own(page);
   await go(page, 'inbox');
   // Added out of order, so only sorting can put them right.
