@@ -40,9 +40,15 @@ export async function held(page: Page): Promise<{ titles: string[]; coins: numbe
  * does not bring its answer sooner and may cut it off, and the next one takes the full five seconds. So wait for what it brings with `inTime` or `settled`, which jump again.
  */
 export const beat = (page: Page, ms = 5_100) => page.clock.fastForward(ms);
+/** The same once every question that is out has its answer, so the jump cuts off none of them. One that hangs is not waited for longer than three seconds. */
+async function beatAfterAnswers(page: Page): Promise<void> {
+  const until = Date.now() + 3_000;
+  while (Date.now() < until && await page.evaluate(() => (window as Window & { asked?: number }).asked)) await page.waitForTimeout(25);
+  await beat(page);
+}
 export const checking = (page: Page) => page.getByText('Checking whether this was saved:');
 /** Something that shows once the server has been asked again, however often that takes. */
-export const inTime = (page: Page, what: Locator) => expect(async () => { if (!(await what.count())) { await beat(page); throw new Error('Not yet'); } }).toPass({ timeout: 8_000, intervals: [100, 250, 500] });
+export const inTime = (page: Page, what: Locator) => expect(async () => { if (!(await what.count())) { await beatAfterAnswers(page); throw new Error('Not yet'); } }).toPass({ timeout: 8_000, intervals: [100, 250, 500] });
 /** Make a waiting change again, and stay until it is saved. The clock may not jump before that, because a jump cuts off a question that is out. */
 export async function makeAgain(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Make this change again' }).click();
@@ -50,8 +56,8 @@ export async function makeAgain(page: Page): Promise<void> {
 }
 /** Nothing waits any more, and the page is connected, without which it refuses to save. The app asks again every five seconds, so those are let pass quickly. */
 export const settled = (page: Page) => expect(async () => {
-  if (await page.getByRole('region', { name: 'Changes to look at' }).count()) { await beat(page); throw new Error('A change still waits'); }
-  if (await page.getByText('Not connected.').count()) { await beat(page); throw new Error('Not connected yet'); }
+  if (await page.getByRole('region', { name: 'Changes to look at' }).count()) { await beatAfterAnswers(page); throw new Error('A change still waits'); }
+  if (await page.getByText('Not connected.').count()) { await beatAfterAnswers(page); throw new Error('Not connected yet'); }
 }).toPass({ timeout: 8_000, intervals: [100, 250, 500] });
 
 /** A server and database of a test's own, which it may stop, restart, and restore. */
