@@ -82,7 +82,11 @@ def delete(actor: UUID, space_id: UUID) -> None:
     with changing(actor, spaces=[space_id]) as work:
         work.member(space_id, "owner")
         _shared(work, space_id)
-        SpaceInvitation.objects.filter(space_id=space_id).delete()
+        waiting = SpaceInvitation.objects.filter(space_id=space_id)
+        asked = [p for p in waiting.values_list("person_id", flat=True) if p]
+        waiting.delete()
+        # They are not in the space, so nothing else would tell them that it is gone.
+        _tell(*asked)
         Space.objects.filter(pk=space_id).update(deleted_at=clock.now())
         _note(Event.SPACE_DELETED, actor, actor)
 

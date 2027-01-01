@@ -232,13 +232,17 @@ def test_a_space_gets_another_owner(home: tuple[App, App, App]) -> None:  # noqa
 def test_a_deleted_space_is_gone_at_once_and_can_come_back(home: tuple[App, App, App]) -> None:  # noqa: F811
     robin, sam, _ = home
     kept = sam.add("Dishes", assigneeId=str(sam.me.pk), **RING)
+    who = person("jo")
+    jo = App(who, space((who, "owner"), kind="personal", personal_for=who))
     robin.ok("POST", f"/spaces/{robin.home.pk}/invitations", {"username": "jo"})
+    had = jo.ok("GET", "/changes")
     path = f"/spaces/{robin.home.pk}"
     assert [robin.ask("DELETE", path, key="same")[0] for _ in range(2)] == [200, 200]
     for who in (robin, sam):
         assert who.ask("GET", f"/tasks/{kept['task']['id']}")[0] == 404
         assert str(robin.home.pk) not in who.ok("GET", "/changes")["spaces"] if who is robin else True
     assert SpaceInvitation.objects.count() == 0
+    assert jo.ok("GET", "/changes") != had, "the device of someone who was asked in hears of it"
     Person.objects.filter(pk=sam.me.pk).update(is_active=False)
     out = StringIO()
     call_command("spaces", "list", stdout=out)
