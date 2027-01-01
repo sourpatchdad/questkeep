@@ -130,6 +130,8 @@ Build the new version while the old one still runs, then stop, back up, and swit
    docker compose up -d --wait
    ```
 
+   If this fails, [go back](#go-back).
+
 5. Check it. The last line should be `Everything stored agrees.` Then open Questkeep, sign in, and finish one task.
 
    ```
@@ -161,7 +163,7 @@ Going back means the old version with the backup from the upgrade. An upgrade ca
    docker compose rm -sf web migrate
    ```
 
-3. Restore the backup from the upgrade, as [Restore a backup](BACKUP.md#restore-a-backup) describes. The script starts the old version when the data is back, which can take half a minute. If it fails, do not start the server yourself. Fix what it names and run it again.
+3. Restore the backup from the upgrade, as [Restore a backup](BACKUP.md#restore-a-backup) describes. The server stays off until then. The script starts the old version when the data is back, which can take half a minute. Do not start the server yourself, even if it fails. Fix what it names and run it again.
 
 4. Check it in the same way as after an upgrade. Everybody signs in again.
 

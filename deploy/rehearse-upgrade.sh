@@ -17,8 +17,10 @@ git diff --quiet HEAD || fail "this practices with what is committed, and you ha
 there=$(docker ps -aq --filter "label=com.docker.compose.project=$project"; docker volume ls -q --filter "name=^${project}_"; docker network ls -q --filter "name=^${project}_")
 [ -z "$there" ] || fail "something named $project is already there. If it is left from a rehearsal that was cut off, remove it with: docker compose -p $project down -v"
 
+# A step of its own, so the script stops here when there is no room for one. Only this folder is ever removed.
+made=$(mktemp -d)
 # On Windows, a path that both bash and Docker understand.
-kept=$(cd "$(mktemp -d)" && { pwd -W 2>/dev/null || pwd; })
+kept=$(cd "$made" && { pwd -W 2>/dev/null || pwd; })
 ours=
 cleanup() {
   code=$?
@@ -28,7 +30,7 @@ cleanup() {
     for version in $ours; do docker image rm "questkeep-server:$version" >/dev/null 2>&1; done
   fi
   cd /
-  rm -rf "$kept"
+  rm -rf "$made"
   exit "$code"
 }
 trap cleanup EXIT

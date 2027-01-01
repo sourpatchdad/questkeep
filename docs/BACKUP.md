@@ -57,7 +57,7 @@ Trust the file only if it says `saved`. Keep it somewhere other than the databas
 
 ## Restore a backup
 
-Use the version of Questkeep that made the backup, or a newer one. An older one refuses it. A newer one upgrades it, so to go back to an old version, follow [Go back](DEPLOY.md#go-back) and check that `docker compose config --images` names the old version before you restore. The server must be running, with free disk space for a second copy of the data.
+Use the version of Questkeep that made the backup, or a newer one. An older one refuses it. A newer one upgrades it, so to go back to an old version, follow [Go back](DEPLOY.md#go-back) and check that `docker compose config --images` names the old version before you restore. The database must be running, with free disk space for a second copy of the data.
 
 The backup key can stay on your own computer. Open the backup there and send it to the server:
 
@@ -78,7 +78,7 @@ Every device notices the restore and loads everything again. Everybody signs in 
 
 A backup, a restore, and a change of secrets never run at the same time. The second one stops and says what is running. Do not upgrade Questkeep while one of them runs.
 
-After a power cut in the middle of one, run `docker compose up -d`, then the script again, even if the first command fails. If the script says that another is running, remove the folder it names.
+After a power cut in the middle of one, run `docker compose up -d`, then the script again, even if the first command fails. If the script says that another is running, remove the folder it names. In the middle of an upgrade or of going back, that command could start the wrong version. Start only the database instead, with `docker compose up -d --no-deps postgres`, and go on from the step you were in.
 
 The few seconds in which a restore stops the server cannot be interrupted with Ctrl+C.
 
