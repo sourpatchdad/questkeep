@@ -22,6 +22,8 @@ from .models import Tries
 
 WAIT = timedelta(minutes=15)
 PER_BOTH, PER_ADDRESS, PER_USERNAME = 5, 20, 50
+# Tailscale gives each device one address in here, and many devices can share a block.
+ONE_EACH = ip_network("fd7a:115c:a1e0::/48")
 HOUR, INVITATIONS = timedelta(hours=1), 30
 
 
@@ -42,7 +44,7 @@ def address(request: HttpRequest) -> str:
         except ValueError:
             break
     # One home or phone has a whole block of IPv6 addresses to pick from.
-    return str(ip_network((at, 64), strict=False)) if isinstance(at, IPv6Address) else str(at)
+    return str(ip_network((at, 64), strict=False)) if isinstance(at, IPv6Address) and at not in ONE_EACH else str(at)
 
 
 def _key(kind: str, value: str) -> str:

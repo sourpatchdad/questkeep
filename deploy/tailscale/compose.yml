@@ -1,0 +1,58 @@
+# Questkeep with an HTTPS name of its own on your Tailscale network, and no port open on this machine.
+# docs/TRIAL.md has the steps. Use it together with deploy/compose.yml.
+services:
+  tailscale:
+    image: tailscale/tailscale:v1.104.7
+    hostname: ${QUESTKEEP_TAILSCALE_NAME:-questkeep}
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: ${QUESTKEEP_TAILSCALE_NAME:-questkeep}
+      TS_AUTHKEY: file:/run/secrets/tailscale-key
+      # The key joins once. After that the machine knows itself from its state.
+      TS_AUTH_ONCE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /serve/serve.json
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale/serve:/serve:ro
+    secrets: [tailscale-key]
+    networks:
+      front: { ipv4_address: "${QUESTKEEP_TAILSCALE_AT:-172.30.91.2}" }
+    cap_drop: [ALL]
+    # To read the key, which belongs to whoever saved it.
+    cap_add: [DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9002/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      web: { condition: service_healthy }
+
+  web:
+    environment:
+      QUESTKEEP_PUBLIC_URL: ${QUESTKEEP_PUBLIC_URL:?Set it to the https name that Tailscale gives this machine}
+      # Only this one container may say where a request came from.
+      QUESTKEEP_TRUSTED_PROXIES: ${QUESTKEEP_TAILSCALE_AT:-172.30.91.2}
+    ports: !reset []
+
+networks:
+  front:
+    ipam:
+      config:
+        - subnet: "${QUESTKEEP_FRONT:-172.30.91.0/24}"
+          # Everything else gets an address from this half, so nothing takes the one above.
+          ip_range: "${QUESTKEEP_FRONT_OTHERS:-172.30.91.128/25}"
+
+volumes:
+  tailscale-state:
+
+secrets:
+  tailscale-key:
+    file: ${QUESTKEEP_TAILSCALE_KEY_FILE:?Set it to the file that holds the Tailscale auth key}

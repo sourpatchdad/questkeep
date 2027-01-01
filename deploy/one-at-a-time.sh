@@ -1,5 +1,7 @@
 # Read by the scripts beside it. Two of them at once could back up half a change or undo each other's work.
 # The caller defines finish, which begin has run on every way out. It must call done_here.
+# Git Bash on Windows would turn a path inside a container into one on this machine. Paths in settings still need that.
+export MSYS2_ARG_CONV_EXCL='*'
 lock=.maintenance
 held=
 
@@ -37,11 +39,13 @@ apart() { if command -v setsid >/dev/null 2>&1; then setsid "$@"; else "$@"; fi;
 # From here on the script cannot be stopped halfway, because the server is down until it ends.
 no_way_back() { trap '' INT TERM HUP; }
 
+web_is_up() { apart docker compose exec -T web python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/readyz', timeout=3)" </dev/null >/dev/null 2>&1; }
+
 # Start the server and wait until it answers. `start` keeps the settings it had. `up` also makes what is missing.
 web_answers() {
   apart docker compose start web </dev/null || apart docker compose up -d </dev/null
   tries=0
-  until apart docker compose exec -T web python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/readyz', timeout=3)" </dev/null 2>/dev/null; do
+  until web_is_up; do
     tries=$((tries + 1))
     [ "$tries" -lt 45 ] || return 1
     [ $((tries % 10)) -ne 5 ] || apart docker compose up -d </dev/null

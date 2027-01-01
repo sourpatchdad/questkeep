@@ -173,7 +173,7 @@ let keys = 0;
 export async function openTab(server: FakeServer, at: Browser = browser(), told: Partial<Told> = {}, box: Outbox = at.box) {
   const mine = new Set<string>(), heard = { data: 0, restored: 0, stopped: [] as string[] };
   const conn = connect({
-    ask: server.ask, session: { me: server.me(), csrf: 'x', epoch: server.epoch, now: Date.now() }, box, hold: at.hold(mine), newId: () => `key-${++keys}`, sleep: { hidden: () => false },
+    ask: server.ask, session: { me: server.me(), csrf: 'x', epoch: server.epoch, trial: false, now: Date.now() }, box, hold: at.hold(mine), newId: () => `key-${++keys}`, sleep: { hidden: () => false },
     told: { data: () => { heard.data++; }, status: () => undefined, restored: () => { heard.restored++; }, known: () => undefined, stopped: (code) => { heard.stopped.push(code); }, ...told },
   });
   await conn.services.session.load(null);

@@ -5,6 +5,7 @@ from typing import Annotated, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.http import HttpRequest
 from django.middleware.csrf import get_token
 from ninja import Router
@@ -42,6 +43,7 @@ class SessionAnswer(Shape):
     csrf: str
     epoch: str = Field(description="Which data this is. Every change sends it back, and a restore makes a new one.")
     now: int = Field(description="The server's time. Every change says when it was first sent, by this clock.")
+    trial: bool = Field(description="Everything here is for trying things out and will be deleted. Every page says so.")
 
 
 class SignInForm(Shape):
@@ -114,7 +116,8 @@ def me_wire(p: Person) -> Me:
 
 def _session(request: HttpRequest, person: Person | None) -> SessionAnswer:
     epoch = str(ServerState.objects.get().epoch)
-    return SessionAnswer(me=me_wire(person) if person else None, csrf=get_token(request), epoch=epoch, now=clock.to_ms(clock.now()))
+    me, now = me_wire(person) if person else None, clock.to_ms(clock.now())
+    return SessionAnswer(me=me, csrf=get_token(request), epoch=epoch, now=now, trial=settings.TRIAL)
 
 
 def given(form: Shape, field: str) -> Any:

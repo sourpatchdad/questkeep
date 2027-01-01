@@ -2055,13 +2055,19 @@
             "description": "The server's time. Every change says when it was first sent, by this clock.",
             "title": "Now",
             "type": "integer"
+          },
+          "trial": {
+            "description": "Everything here is for trying things out and will be deleted. Every page says so.",
+            "title": "Trial",
+            "type": "boolean"
           }
         },
         "required": [
           "me",
           "csrf",
           "epoch",
-          "now"
+          "now",
+          "trial"
         ],
         "title": "SessionAnswer",
         "type": "object"

@@ -408,6 +408,8 @@ export interface SessionAnswer {
   me: Me | null;
   /** The server's time. Every change says when it was first sent, by this clock. */
   now: number;
+  /** Everything here is for trying things out and will be deleted. Every page says so. */
+  trial: boolean;
 }
 
 export interface SettingsChange {

@@ -28,12 +28,21 @@ const PAGES: Pages = {
 const EPOCH = 'questkeep.epoch';
 
 export function ServerApp() {
+  const [trial, setTrial] = useState(false);
+  return <>
+    {trial && <aside className="trial" aria-label="Trial"><p><b>This is a trial.</b> Everything here will be deleted. Use made-up tasks only.</p></aside>}
+    <Rooms heard={(s) => setTrial(s.trial)} />
+  </>;
+}
+
+function Rooms({ heard }: { heard: (s: wire.SessionAnswer) => void }) {
   const [where, setWhere] = useState<Where>({ at: 'starting' });
-  const night = useMedia('(prefers-color-scheme: dark)');
+  const night = useMedia('(prefers-color-scheme: dark)'), hear = useRef(heard);
   useEffect(() => { if (where.at !== 'in') document.documentElement.dataset.theme = night ? 'dark' : 'light'; }, [night, where.at]);
   const start = useCallback(async () => {
     const r = await ask<wire.SessionAnswer>('GET', '/session');
     if (r.got === 'answer') finishLeaving(sessionStorage, outbox(localStorage), r.value.me?.id ?? null);
+    if (r.got === 'answer') hear.current(r.value);
     if (r.got === 'answer') setWhere(r.value.me ? { at: 'in', session: r.value as SignedIn } : { at: 'door' });
     else setWhere({ at: r.got === 'refusal' && r.code === 'update-needed' ? 'old' : 'away' });
   }, []);
