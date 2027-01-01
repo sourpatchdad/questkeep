@@ -21,6 +21,17 @@ export interface Belongings {
   wallet: Amount;
 }
 
+export interface Brought {
+  character: string | null;
+  finished: number;
+  /** Of the wallet, what was earned in spaces that stay behind. */
+  fromElsewhere: Amount;
+  items: number;
+  lists: number;
+  openTasks: number;
+  wallet: Amount;
+}
+
 export interface CalendarRule {
   end: Never | Until | Count;
   freq: "day" | "week" | "month" | "year";

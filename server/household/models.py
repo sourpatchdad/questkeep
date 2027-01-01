@@ -213,6 +213,7 @@ class LedgerEntry(models.Model):
         REWARD = "task-reward"
         REVERSAL = "task-reversal"
         PURCHASE = "purchase"
+        BROUGHT = "brought"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     person = models.ForeignKey(Person, on_delete=models.PROTECT)
@@ -234,7 +235,9 @@ class LedgerEntry(models.Model):
             models.CheckConstraint(
                 condition=Q(kind="task-reward", occurrence_id__isnull=False, reverses=None, coins__gte=0, xp__gte=0)
                 | Q(kind="task-reversal", occurrence_id__isnull=False, reverses__isnull=False, coins__lte=0, xp__lte=0)
-                | Q(kind="purchase", occurrence_id=None, reverses=None, item_id__isnull=False, coins__lte=0, xp=0),
+                | Q(kind="purchase", occurrence_id=None, reverses=None, item_id__isnull=False, coins__lte=0, xp=0)
+                # What someone had earned in the browser version, in spaces that stayed there.
+                | Q(kind="brought", occurrence_id=None, reverses=None, item_id=None, coins__gte=0, xp__gte=0),
                 name="ledger_kind_fits",
             ),
         ]

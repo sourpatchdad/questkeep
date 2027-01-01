@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DomainError } from '../../domain/errors.ts';
-import type { BackupPreview } from '../../services/backup.ts';
+import type { BackupPreview } from '../../services/backupFile.ts';
 import type { DeviceServices } from '../../services/api.ts';
 import { Dialog } from './kit.tsx';
 

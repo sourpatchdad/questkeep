@@ -92,6 +92,56 @@
         "title": "Belongings",
         "type": "object"
       },
+      "Brought": {
+        "additionalProperties": false,
+        "properties": {
+          "character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Character"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "integer"
+          },
+          "fromElsewhere": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Of the wallet, what was earned in spaces that stay behind."
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "lists": {
+            "title": "Lists",
+            "type": "integer"
+          },
+          "openTasks": {
+            "title": "Opentasks",
+            "type": "integer"
+          },
+          "wallet": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        },
+        "required": [
+          "openTasks",
+          "finished",
+          "lists",
+          "items",
+          "character",
+          "wallet",
+          "fromElsewhere"
+        ],
+        "title": "Brought",
+        "type": "object"
+      },
       "CalendarRule": {
         "additionalProperties": false,
         "description": "Fixed to the calendar. Finishing late never moves later dates.",
@@ -3879,6 +3929,79 @@
           }
         },
         "summary": "Place"
+      }
+    },
+    "/api/me/import": {
+      "post": {
+        "description": "The body is what src/remote/moving.ts makes from a backup file.",
+        "operationId": "questkeep_keep_bring",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Brought"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Bring"
+      }
+    },
+    "/api/me/import/preview": {
+      "post": {
+        "description": "What the import would bring. Nothing stays.",
+        "operationId": "questkeep_keep_preview_import",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Brought"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Preview Import"
       }
     },
     "/api/me/looks": {

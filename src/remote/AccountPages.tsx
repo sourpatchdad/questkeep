@@ -3,12 +3,14 @@ import { formatWithYear } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import { Icon } from '../ui/components/Icon.tsx';
 import { Dialog, Field, Menu } from '../ui/components/kit.tsx';
+import { BackupPicker } from '../ui/components/Restore.tsx';
 import { PageHead } from '../ui/components/Shell.tsx';
 import { DisplaySettings, KeyboardHelp, useSettings } from '../ui/pages/SharedPages.tsx';
 import { href } from '../ui/router.ts';
 import { useApp } from '../ui/state.tsx';
 import { Password, PASSWORD_HINT, WHO_CAN_SEE } from './Door.tsx';
 import type { Request } from './http.ts';
+import { pack, type Packed } from './moving.ts';
 import type { Server, Status } from './server.ts';
 import type { Typed } from './typed.ts';
 import type * as wire from './wire.ts';
@@ -60,9 +62,96 @@ export function SettingsPage() {
             <SignOut />
           </div>
         </section>
+        <BringOver />
         <KeyboardHelp />
       </div>
     </>
+  );
+}
+
+/** Only for an account with nothing in it yet, because two sets of tasks are never mixed. */
+function BringOver() {
+  const { space, belongings } = useApp();
+  const [text, setText] = useState<string | null>(null);
+  const empty = !space.tasks.some((t) => !t.deletedAt) && !belongings.wallet.coins && !belongings.wallet.xp && !belongings.inventory.length;
+  if (!empty && text === null) return null;
+  return (
+    <section>
+      <h2>Bring your tasks over</h2>
+      <p className="hint">If you used Questkeep in a browser without an account, save a backup there under Your data in Settings, and choose that file here. This works while your account is empty.</p>
+      <div className="actions"><BackupPicker label="Choose a backup" onPick={setText} /></div>
+      {text !== null && <BringDialog text={text} onClose={() => setText(null)} />}
+    </section>
+  );
+}
+
+/** Large files take a slow server a while. */
+const LONG = 180_000;
+
+function BringDialog({ text, onClose }: { text: string; onClose: () => void }) {
+  const { server } = useServer();
+  const { s, character, toast } = useApp();
+  const ask = useAsk();
+  const [found, setFound] = useState<{ packed: Packed; will: wire.Brought } | null>(null);
+  const [problem, setProblem] = useState<{ words: string; again: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  // One press and its repeats are one request, so the server does it once.
+  const [request] = useState(() => ({ 'Idempotency-Key': crypto.randomUUID(), 'Questkeep-Epoch': server.epoch(), 'Questkeep-First-Sent': String(s.clock.now()) }));
+  useEffect(() => {
+    let gone = false;
+    const look = async () => {
+      const packed = pack(text);
+      const will = await ask<wire.Brought>('POST', '/me/import/preview', { body: packed.body, within: LONG }, 'The server did not answer. Nothing was changed. Close this and try again in a moment.');
+      if (!gone) setFound({ packed, will });
+    };
+    look().catch((e: unknown) => {
+      if (!(e instanceof DomainError)) console.error(e);
+      if (!gone) setProblem({ words: e instanceof DomainError ? e.message : 'That did not work. Nothing was changed.', again: false });
+    });
+    return () => { gone = true; };
+  }, [text, ask]);
+  const bring = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await ask('POST', '/me/import', { body: found!.packed.body, headers: request, within: LONG }, 'The server did not answer, so your tasks may or may not be here. Try again. They are never brought over twice.');
+      onClose();
+      toast('Your tasks are here.');
+    } catch (e) {
+      if (!(e instanceof DomainError)) console.error(e);
+      setProblem({ words: e instanceof DomainError ? e.message : 'That did not work.', again: e instanceof DomainError && e.code === 'offline' });
+      setBusy(false);
+    }
+    void server.poll();
+  };
+  const n = (count: number, one: string) => `${count.toLocaleString('en-US')} ${count === 1 ? one : `${one}s`}`;
+  const { packed, will } = found ?? {};
+  return (
+    <Dialog title="Bring your tasks over" onClose={() => { if (!busy) onClose(); }}>
+      <div className="stack">
+        {!found && !problem && <p role="status">Reading the backup…</p>}
+        {packed && will && (
+          <>
+            <dl className="facts">
+              <div><dt>Saved</dt><dd>{packed.savedAt ? new Date(packed.savedAt).toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' }) : 'Date unknown'}</dd></div>
+              <div><dt>Brings</dt><dd>{n(will.openTasks, 'open task')}, {n(will.finished, 'finished task')}, {n(will.lists, 'list')}, {n(will.items, 'item')}</dd></div>
+              <div><dt>Balance</dt><dd>{n(will.wallet.coins, 'coin')}, {will.wallet.xp.toLocaleString('en-US')} XP</dd></div>
+              {packed.left.length > 0 && <div><dt>Stays behind</dt><dd>{packed.left.join(', ')}</dd></div>}
+            </dl>
+            {packed.left.length > 0 && <p>Only your personal space comes over. Coins and XP you earned in other spaces are part of the balance.</p>}
+            {character && will.character && <p>{will.character} takes the place of {character.name}, the character you have here.</p>}
+            {packed.warnings.map((w) => <p key={w} className="hint">{w}</p>)}
+            <p>Your settings come over too. The tasks in the other browser stay there. After this, changes in one place do not show in the other.</p>
+          </>
+        )}
+        {problem && <p className="problem" role="alert">{problem.words}</p>}
+        {busy && <p role="status">Bringing your tasks over…</p>}
+        <div className="actions">
+          <button type="button" className="button" disabled={busy} onClick={onClose}>{problem ? 'Close' : 'Cancel'}</button>
+          {found && (!problem || problem.again) && <button type="button" className="button primary" disabled={busy} onClick={() => void bring()}>{problem ? 'Try again' : 'Bring them over'}</button>}
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
