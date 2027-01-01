@@ -65,9 +65,11 @@ const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', 
 const LONG = fmt({ weekday: 'long', month: 'long', day: 'numeric' });
 const SHORT = fmt({ weekday: 'short', month: 'short', day: 'numeric' });
 const YEAR = fmt({ weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+const LONG_YEAR = fmt({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 const DAY = fmt({ weekday: 'long' });
 
-export const formatLong = (d: ISODate) => LONG.format(utc(d));
+/** With the year when it is not this one. */
+export const formatLong = (d: ISODate, today: ISODate) => (d.slice(0, 4) === today.slice(0, 4) ? LONG : LONG_YEAR).format(utc(d));
 export const formatWithYear = (d: ISODate) => YEAR.format(utc(d));
 export const formatShort = (d: ISODate, today?: ISODate) =>
   today && d.slice(0, 4) !== today.slice(0, 4) ? YEAR.format(utc(d)) : SHORT.format(utc(d));
