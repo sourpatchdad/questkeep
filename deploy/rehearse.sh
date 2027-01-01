@@ -263,4 +263,23 @@ same "tasks, coins, and belongings are on it" "$(work) $(agrees)" "$done_so_far 
 same "every row is on it" "$(rows)" "$every_row"
 same "nobody is signed in on it" "$(ways_in)" "0|0|0"
 same "the app still cannot change tables" "$(sql "SELECT has_schema_privilege('questkeep_app', 'public', 'CREATE')")" "f"
+
+# Backups that older versions made. 0005 is the one before backups of the browser version could be brought over, and
+# 0001 is the first server, which knew only people and spaces. Each steps the database back, saves it, and restores that.
+tables() { docker compose run --rm -T --no-deps migrate python manage.py migrate household "$1" </dev/null >/dev/null; }
+from_older() {
+  docker compose stop web </dev/null
+  tables "$1"
+  sh ./backup.sh >"$kept/older.dump"
+  tables "$(ls ../server/household/migrations | grep -E '^[0-9]{4}_' | tail -1 | cut -d. -f1)"
+  add after
+  docker compose start web </dev/null
+  sh ./restore.sh <"$kept/older.dump"
+  ready
+  same "a backup from version $1 is brought up to date" "$(names) $(agrees)" "before Everything stored agrees."
+  same "nobody is signed in after version $1" "$(ways_in)" "0|0|0"
+}
+from_older 0005
+same "tasks, coins, and belongings are in it" "$(work)" "$done_so_far"
+from_older 0001
 echo "Every recovery worked."

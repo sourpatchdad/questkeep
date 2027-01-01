@@ -31,7 +31,7 @@ PAGE = 50
 
 
 @contextmanager
-def _one_moment() -> Iterator[None]:
+def one_moment() -> Iterator[None]:
     """Coins, tasks, and the numbers that say how new they are all come from the same instant, whoever saves meanwhile."""
     if connection.in_atomic_block:  # Only in tests, which put everything they do in one transaction.
         yield
@@ -54,7 +54,7 @@ def _today(zone: str) -> str:
 
 def changes(actor: UUID) -> Wire:
     """Small and cheap, because every open screen asks every few seconds. A number that moved means there is something new."""
-    with _one_moment():
+    with one_moment():
         me = Person.objects.get(pk=actor)
         return {
             "epoch": str(ServerState.objects.get().epoch),
@@ -68,7 +68,7 @@ def changes(actor: UUID) -> Wire:
 
 def state(actor: UUID, wanted: UUID | None) -> Wire:
     """Everything one screen shows. A space they cannot see answers like one that does not exist: with their own."""
-    with _one_moment():
+    with one_moment():
         me, mine = Person.objects.get(pk=actor), _mine(actor)
         if not mine:
             raise Refused("not-found", NO_SPACE)
@@ -158,7 +158,7 @@ def history(actor: UUID, space_id: UUID, before: str | None = None, query: str =
 
     `before` is what the page before said. `list_id` is the list each was in that day.
     """
-    with _one_moment():
+    with one_moment():
         if not Membership.objects.filter(space_id=space_id, person_id=actor, space__deleted_at=None).exists():
             raise Refused("not-found", NO_SPACE)
         rows = Occurrence.objects.filter(space_id=space_id).exclude(status=Status.OPEN).order_by("-settled_at", "-pk")

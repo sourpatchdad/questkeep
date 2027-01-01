@@ -6,6 +6,7 @@ import { Dialog, Field, Menu } from '../ui/components/kit.tsx';
 import { BackupPicker } from '../ui/components/Restore.tsx';
 import { PageHead } from '../ui/components/Shell.tsx';
 import { DisplaySettings, KeyboardHelp, useSettings } from '../ui/pages/SharedPages.tsx';
+import { saveFile } from '../ui/files.ts';
 import { href } from '../ui/router.ts';
 import { useApp } from '../ui/state.tsx';
 import { Password, PASSWORD_HINT, WHO_CAN_SEE } from './Door.tsx';
@@ -62,10 +63,33 @@ export function SettingsPage() {
             <SignOut />
           </div>
         </section>
+        <TakeOut />
         <BringOver />
         <KeyboardHelp />
       </div>
     </>
+  );
+}
+
+/** Large files take a slow server a while. */
+const LONG = 180_000;
+
+function TakeOut() {
+  const { s, attempt } = useApp();
+  const ask = useAsk();
+  const [busy, setBusy] = useState(false);
+  const save = () => void attempt(async () => {
+    setBusy(true);
+    try {
+      saveFile(JSON.stringify(await ask('GET', '/me/export', { within: LONG }, 'The server did not answer, so there is no file. Try again in a moment.')), 'backup', s.clock.now());
+    } finally { setBusy(false); }
+  });
+  return (
+    <section>
+      <h2>Your data</h2>
+      <p className="hint">Save your personal space, your character, and your coins as a file. The version of Questkeep that runs without an account can open it. Anyone who has the file can read it.</p>
+      <div className="actions"><button type="button" className="button" disabled={busy} onClick={save}>Save a backup</button></div>
+    </section>
   );
 }
 
@@ -84,9 +108,6 @@ function BringOver() {
     </section>
   );
 }
-
-/** Large files take a slow server a while. */
-const LONG = 180_000;
 
 function BringDialog({ text, onClose }: { text: string; onClose: () => void }) {
   const { server } = useServer();

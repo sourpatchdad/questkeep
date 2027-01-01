@@ -5,10 +5,12 @@ import type { Stores } from '../data/db.ts';
 import { addDays } from '../domain/dates.ts';
 import { DomainError } from '../domain/errors.ts';
 import type { RecurrenceRule } from '../domain/recurrence.ts';
-import type { TaskDraft, TaskOccurrence } from '../domain/types.ts';
+import { occurrenceId } from '../domain/schedule.ts';
+import type { Task, TaskDraft, TaskOccurrence } from '../domain/types.ts';
 import { emptyDraft } from '../services/tasks.ts';
+import { openBackup } from '../services/backupFile.ts';
 import { kit, ZONE, type Kit } from '../services/testKit.ts';
-import { pack } from './moving.ts';
+import { pack, type Packed } from './moving.ts';
 
 const weekly: RecurrenceRule = { kind: 'calendar', freq: 'week', interval: 1, weekdays: ['TU', 'FR'], shortMonth: 'last-day', start: '2027-01-05', end: { type: 'never' } };
 const draft = (d: Partial<TaskDraft>): TaskDraft => ({ ...emptyDraft(ZONE), ...d });
@@ -124,3 +126,41 @@ describe('text that a server cannot hold', () => {
     expect(titles).toContain(`${'a'.repeat(289)}🎈 and more`);
   });
 });
+
+/* server/tests/test_export.py brings every case over and writes down the backup that comes out again. */
+describe('a backup from a server', () => {
+  const read = <T>(name: string) => JSON.parse(readFileSync(new URL(`../../contracts/cases/${name}.json`, import.meta.url), 'utf8')) as Record<string, T>;
+  const before = read<Packed['body']>('moving'), files = read<object>('exports');
+  it.each(Object.keys(before))('opens here with the same tasks and the same balance: %s', async (name) => {
+    const text = JSON.stringify(files[name]), { stores } = openBackup(text), tasks = new Map((stores.tasks as Task[]).map((t) => [t.id, t]));
+    for (const o of stores.occurrences as TaskOccurrence[]) {
+      // Dates are looked up by this name, so the next one that opens cannot collide with one that is there.
+      const task = tasks.get(o.taskId)!;
+      if (o.revision === task.revision) expect(o.id).toBe(occurrenceId(task, o.scheduledDate, o.position));
+    }
+    expect(outline(pack(text).body)).toEqual(outline(before[name]!));
+    // It also goes in, and work goes on from there.
+    const k = await kit();
+    await k.s.backup.importAll(text);
+    const me = (await k.db.get('meta', 'app'))!.actorId, hidden = (t: Task) => t.archivedAt !== null || t.deletedAt !== null;
+    for (const o of (stores.occurrences as TaskOccurrence[]).filter((x) => x.status === 'open' && !hidden(tasks.get(x.taskId)!))) await k.s.tasks.complete(me, o.id);
+    expect((await openBackupOf(k)).problems).toBe(0);
+  });
+});
+
+const openBackupOf = async (k: Kit) => ({ problems: openBackup(await k.s.backup.exportAll()) ? 0 : 1 });
+
+/** What has to be the same on the other side. Ids are new there. */
+function outline(b: Packed['body']) {
+  const title = new Map(b.tasks.map((t) => [t.id, t.draft.title])), list = new Map(b.lists.map((l) => [l.id, l.name]));
+  // A database keeps fields in an order of its own.
+  const inOrder = (_: string, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v);
+  const sorted = (rows: unknown[]) => rows.map((r) => JSON.stringify(r, inOrder)).sort();
+  return {
+    balance: [b.ledger.reduce((n, e) => n + e.coins, 0), b.ledger.reduce((n, e) => n + e.xp, 0)],
+    lists: sorted(b.lists.map(({ id: _, ...l }) => l)),
+    tasks: sorted(b.tasks.map(({ id: _, draft: { listId, assigneeId, ...draft }, ...t }) => ({ ...t, draft, list: listId && list.get(listId), mine: assigneeId === b.me }))),
+    dates: sorted(b.dates.map((d) => [title.get(d.taskId), d.revision, d.position, d.version, d.scheduledDate, d.dueDate, d.dueTime, d.status, d.settledAt, d.completions, d.override && { ...d.override, assigneeId: d.override.assigneeId === b.me }, d.record && { ...d.record, listId: null, assigneeId: d.record.assigneeId === b.me, approximate: false }])),
+    character: b.character, inventory: sorted(b.inventory), equipped: b.equipped, placed: [...b.placed].sort(), settings: b.settings,
+  };
+}

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { add, go, own, toast } from '../helpers.ts';
+import { add, go, own, saved, toast } from '../helpers.ts';
 import { connection, held } from './kit.ts';
 
 /* A backup of the browser version, brought into a new account. */
@@ -28,6 +28,9 @@ test('a backup shows what it brings, and brings it', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Bring your tasks over' })).toHaveCount(0);
   await page.reload();
   expect(await held(page)).toEqual(now);
+  const file = await saved(page, () => page.getByRole('button', { name: 'Save a backup' }).click());
+  // What it holds is checked in src/remote/moving.test.ts.
+  expect(JSON.parse(file)).toMatchObject({ app: 'questkeep', stores: { meta: [{ mode: 'own' }] } });
   expect(problems).toEqual([]);
 });
 

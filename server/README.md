@@ -1,6 +1,6 @@
 # The household server
 
-This is the start of the server described in [Household alpha](../docs/HOUSEHOLD-ALPHA.md). It has accounts, tasks, characters, the shop, the app that uses them, and a way to bring your personal space over from the browser version. It has no shared spaces and no notifications once the app is closed. Do not keep anything in it that you need, and do not put it where other people can reach it.
+This is the start of the server described in [Household alpha](../docs/HOUSEHOLD-ALPHA.md). It has accounts, tasks, characters, the shop, the app that uses them, and a way to bring your personal space over from the browser version and to take it out again. It has no shared spaces and no notifications once the app is closed. Do not keep anything in it that you need, and do not put it where other people can reach it.
 
 ## Run it
 

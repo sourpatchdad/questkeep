@@ -3864,6 +3864,28 @@
         "summary": "Equip"
       }
     },
+    "/api/me/export": {
+      "get": {
+        "description": "A backup file that the browser version opens.",
+        "operationId": "questkeep_keep_take_out",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take Out"
+      }
+    },
     "/api/me/garden/{item_id}": {
       "put": {
         "operationId": "questkeep_keep_place",

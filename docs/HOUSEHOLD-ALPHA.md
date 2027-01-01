@@ -505,6 +505,8 @@ Anyone can edit a backup file, so imported coins cannot be proven. Coins buy onl
 
 `GET /api/me/export` writes the same file format for the personal space, character, and ledger. Dates go out under the browser version's own ids, so its rules keep working on them. A test opens each export in the browser version. Tasks from shared spaces are left out, because they contain other people's names and work.
 
+Coins and XP earned in shared spaces are part of the balance. They go out as plain rewards of the amounts that tasks pay, and say nothing about which task.
+
 The export is built from a list of fields that belong in it, so a new column stays out until someone adds it. It never holds a password hash, a session, a link's token, a push key, or any of the server's own secrets. A test plants each of those and searches the file.
 
 ### Keeping the two date engines the same

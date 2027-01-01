@@ -73,6 +73,8 @@ KEEP_TABLE: dict[tuple[str, str], tuple[object, tuple[int, ...]]] = {
     ("PUT", "/me/garden/{item_id}"): ({"placed": False}, (401, 404, 404, 404, 404)),
     ("PUT", "/me/pets/{item_id}"): ({"name": "Biscuit"}, (401, 403, 403, 403, 403)),
     ("PUT", "/me/pets/{item_id}/coat"): ({"coat": "cream"}, (401, 404, 404, 404, 404)),
+    # The member was made without a personal space. Real accounts always have one.
+    ("GET", "/me/export"): (None, (401, 200, 200, 404, 200)),
     # An empty file. tests/test_moving.py has the real ones.
     ("POST", "/me/import/preview"): ({}, (401, 422, 422, 422, 422)),
     ("POST", "/me/import"): ({}, (401, 422, 422, 422, 422)),

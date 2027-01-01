@@ -9,7 +9,7 @@ from django.http import HttpRequest
 from ninja import Query, Router
 from pydantic import Field, ValidationError
 
-from household import accounts, belongings, lists, moving, reading
+from household import accounts, belongings, export, lists, moving, reading
 from household.writing import Asked, stop
 from rules.errors import Refused
 from rules.shapes import Shape, Text
@@ -354,6 +354,11 @@ def _understood(raw: bytes) -> moving.Moving:
         where = ", ".join(f"{'.'.join(str(x) for x in d['loc'] if x in moving.FIELDS)} {d['type']}" for d in found[:5])
         log.warning("a backup could not be read: %s", where)
         raise Refused("invalid", moving.UNKNOWN) from None
+
+
+@router.get("/me/export", response=dict[str, Any], description="A backup file that the browser version opens.")
+def take_out(request: HttpRequest) -> Any:
+    return export.backup(me_of(request))
 
 
 @router.post("/me/import/preview", response=Brought, by_alias=True, description="What the import would bring. Nothing stays.")
