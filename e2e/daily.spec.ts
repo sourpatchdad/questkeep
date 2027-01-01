@@ -144,6 +144,8 @@ test('a deleted task can be found and restored', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Restore' }).click();
   await toast(page, 'Restored “Old plan”.');
   await go(page, 'today');
+  // Without this the address can change twice before the page does, and All tasks stays open on Deleted.
+  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
   await go(page, 'all');
   await expect(finish(page, 'Old plan')).toBeVisible();
 });

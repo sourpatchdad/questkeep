@@ -7,6 +7,7 @@ import type { Outbox, Waiting, Why } from './outbox.ts';
 import type * as wire from './wire.ts';
 
 export const NOT_CONNECTED = 'Not connected. Changes cannot be saved right now.';
+const CLASH = 'Questkeep does not know yet whether your last change to this was saved. Settle that one first, at the top of the page.';
 const DAY = 24 * 3_600_000;
 /** How long the app keeps trying by itself before it offers to compare. */
 export const LONG = 60_000;
@@ -60,6 +61,8 @@ export function saver(a: Around) {
   const sending = new Set<string>();
   const promised = new Map<string, Promised>();
   const busy = new Set<string>();
+  /** What the person gave up on this page, for when they want it back. It goes with the page and with the session. */
+  const dropped = new Map<string, Waiting>();
   let wake: (() => void)[] = [], over = false, forgotten = false;
   /** Once it is over nothing wakes this any more, and the lock has to be free for whoever comes next. */
   const beat = () => (over ? Promise.resolve() : new Promise<void>((r) => { wake.push(r); }));
@@ -218,7 +221,7 @@ export function saver(a: Around) {
     return outcome;
   }
 
-  const halt = () => { over = true; const now = wake; wake = []; for (const f of now) f(); };
+  const halt = () => { over = true; dropped.clear(); const now = wake; wake = []; for (const f of now) f(); };
 
   /** Another tab changed the list. A change that tab settled is settled here too. */
   function heard() {
@@ -250,7 +253,7 @@ export function saver(a: Around) {
       const queued = () => !over && clash().some((w) => sending.has(w.key) || (w.step === 'asking' && a.now() - w.firstSent < 3000));
       if (queued()) await holdPage(async () => { while (queued()) await new Promise((r) => setTimeout(r, 30)); });
       if (gone()) throw new DomainError('signed-out', 'This was not saved, because you signed out.');
-      if (!over && clash().length) throw new DomainError('conflict', 'Questkeep does not know yet whether your last change to this was saved. Settle that one first, at the top of the page.');
+      if (!over && clash().length) throw new DomainError('conflict', CLASH);
       const outcome = start(fresh(kind, args, epoch), undefined, written) as Promise<Value<K>>;
       return outcome;
     },
@@ -307,6 +310,9 @@ export function saver(a: Around) {
         if (old?.step !== 'choose') return null;
         const look = await compared(old);
         if (find(key)?.step !== 'choose') return null;
+        // A change that came back with Undo can meet a newer one to the same thing. That one would land on top of this without a word.
+        const same = new Set(kindOf(old.kind)!.touches(old.args));
+        if (mine().some((w) => w.key !== key && w.step === 'asking' && kindOf(w.kind)?.touches(w.args).some((t) => same.has(t)))) throw new DomainError('conflict', CLASH);
         if (look.done) { settle(old, look.done); return 'saved'; }
         if (JSON.stringify([look.now, look.rows]) !== JSON.stringify([seen.now, seen.rows])) return look;
         if (!look.again) throw new DomainError('conflict', look.now);
@@ -324,10 +330,26 @@ export function saver(a: Around) {
       } finally { busy.delete(key); a.changed(); }
     },
 
-    /** Give a change up. Only the person does this. */
-    drop(key: string) {
+    /** Give a change up. Only the person does this. False when it was settled already. */
+    drop(key: string): boolean {
       const w = find(key);
-      if (w) settle(w, { error: new DomainError('dropped', 'You removed that change. It was not made again.') });
+      if (!w) return false;
+      settle(w, { error: new DomainError('dropped', 'You removed that change. It was not made again.') });
+      if (w.step === 'choose') dropped.set(key, w);
+      return true;
+    },
+
+    /**
+     * Take that back. The change is the person's to decide about again, as before, and nothing is sent.
+     * False when there is nothing to put back: another tab settled it, or this person signed out.
+     */
+    undrop(key: string): boolean {
+      const w = dropped.get(key), how = a.box.ended(a.who, key)?.how ?? 'dropped';
+      if (!w || over || gone() || how !== 'dropped' || find(key)) return false;
+      try { a.box.put(w); } catch { throw new DomainError('offline', 'This browser could not store the change, so it was not put back. Free up some space and try again.'); }
+      dropped.delete(key);
+      a.changed();
+      return true;
     },
 
     heard,

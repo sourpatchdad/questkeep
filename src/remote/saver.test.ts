@@ -858,3 +858,145 @@ it('a clock that is set back does not keep news away', async () => {
   await pass(12_000);
   expect(asked).toBeGreaterThan(0);
 });
+
+describe('a change the person dropped and wants back', () => {
+  /** A task that never arrived, dropped after the person looked at it. */
+  async function dropped(at = browser()) {
+    const t = await open(at);
+    server.fail(ADD, 'before');
+    // Or the app would ask again at once, and have it saved.
+    server.fail(/changes/, 'before');
+    void t.s.tasks.create(t.me, 'home', draft('Water plants')).catch(() => undefined);
+    await pass(0);
+    const key = t.list()[0]!.key;
+    await t.conn.saver.compare(key);
+    expect(t.conn.saver.drop(key)).toBe(true);
+    // Connected again, and nothing is left to send.
+    await pass(6_000);
+    expect([t.at.left, server.titles]).toEqual([0, []]);
+    return { t, key };
+  }
+
+  it('comes back as it was, for the person to decide about, and is not sent', async () => {
+    const { t, key } = await dropped();
+    const sent = server.arrived.length;
+    expect(t.conn.saver.undrop(key)).toBe(true);
+    await pass(MINUTE);
+    expect(t.list()).toMatchObject([{ key, words: 'Add “Water plants”', step: 'choose', why: 'stopped' }]);
+    expect([server.arrived.length - sent, server.titles]).toEqual([0, []]);
+  });
+
+  it('is made once, as a new request, when the person makes it again', async () => {
+    const { t, key } = await dropped();
+    t.conn.saver.undrop(key);
+    const sent = server.arrived.length;
+    await remake(t, key);
+    await pass(6_000);
+    expect([server.titles, t.at.left, server.acted.length]).toEqual([['Water plants'], 0, 1]);
+    expect(server.arrived.slice(sent)).not.toContain(key);
+  });
+
+  it('comes back once, however often Undo is pressed', async () => {
+    const { t, key } = await dropped();
+    expect([t.conn.saver.undrop(key), t.conn.saver.undrop(key), t.list().length]).toEqual([true, false, 1]);
+  });
+
+  it('does not come back after it was settled', async () => {
+    const { t, key } = await dropped();
+    t.conn.saver.undrop(key);
+    await remake(t, key);
+    expect([t.conn.saver.undrop(key), t.at.left]).toEqual([false, 0]);
+    // Also when the browser no longer remembers how it ended, because only the latest 50 are kept.
+    for (const k of [...t.at.kept.keys()]) if (k.startsWith('questkeep.settled.')) t.at.kept.delete(k);
+    expect([t.conn.saver.undrop(key), t.at.left, server.titles]).toEqual([false, 0, ['Water plants']]);
+  });
+
+  it.each([{ how: 'saved' }, { how: 'again', by: 'other' }] as const)('does not come back when another tab settled it: $how', async (ended) => {
+    const { t, key } = await dropped();
+    t.at.box.note(t.me, key, ended);
+    expect([t.conn.saver.undrop(key), t.at.left]).toEqual([false, 0]);
+  });
+
+  it('leaves the list when it turns out to be there', async () => {
+    const { t, key } = await dropped();
+    const id = 'there';
+    t.conn.saver.undrop(key);
+    const w = t.at.box.of(t.me)[0]!;
+    server.add((w.args as { id: string }).id ?? id, draft('Water plants'));
+    expect(await t.conn.saver.compare(key)).toBeNull();
+    expect([server.titles, t.at.left]).toEqual([['Water plants'], 0]);
+  });
+
+  it('is listed in the other tab too', async () => {
+    const at = browser(), two = await open(at), { t, key } = await dropped(at);
+    t.conn.saver.undrop(key);
+    expect(two.list()).toMatchObject([{ key, step: 'choose' }]);
+  });
+
+  it('does not come back once the session is over, for this person or anyone else', async () => {
+    const { t, key } = await dropped();
+    t.conn.close();
+    server.person = 'alex';
+    const other = await open(t.at);
+    expect([t.conn.saver.undrop(key), other.conn.saver.undrop(key), t.at.left, other.list()]).toEqual([false, false, 0, []]);
+  });
+
+  it('does not come back after this person signed out in another tab', async () => {
+    const { t, key } = await dropped();
+    t.at.box.leave(t.me);
+    expect([t.conn.saver.undrop(key), t.at.left]).toEqual([false, 0]);
+  });
+
+  it('can be tried again when the browser would not store it', async () => {
+    const { t, key } = await dropped();
+    const full = vi.spyOn(t.at.store, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    expect(() => t.conn.saver.undrop(key)).toThrow('could not');
+    full.mockRestore();
+    expect([t.conn.saver.undrop(key), t.list().length]).toEqual([true, 1]);
+  });
+
+  it('is not dropped twice, or after another tab settled it', async () => {
+    const { t, key } = await dropped();
+    expect(t.conn.saver.drop(key)).toBe(false);
+    t.conn.saver.undrop(key);
+    const two = await open(t.at);
+    await remake(two, key);
+    expect([t.conn.saver.drop(key), t.conn.saver.undrop(key), server.titles]).toEqual([false, false, ['Water plants']]);
+  });
+
+  it('is made once when it comes back while the other tab makes it again', async () => {
+    const at = browser(), { t, key } = await dropped(at);
+    t.conn.saver.undrop(key);
+    const two = await open(at), look = (await two.conn.saver.compare(key))!;
+    server.slow = 50;
+    const other = two.conn.saver.again(key, look);
+    await pass(10);
+    const gone = t.conn.saver.drop(key), back = t.conn.saver.undrop(key);
+    await pass(6_000);
+    await other;
+    expect([gone, back, server.titles, at.left, server.acted.length]).toEqual([true, true, ['Water plants'], 0, 1]);
+  });
+
+  it('is not made again while a newer change to the same thing is unknown', async () => {
+    const t = await open();
+    const name = (n: string) => t.s.people.updateSettings(t.me, { name: n }).catch(() => undefined);
+    server.fail(/PATCH \/me/, 'before');
+    server.fail(/changes/, 'before');
+    void name('Older');
+    await pass(0);
+    const key = t.list()[0]!.key;
+    await t.conn.saver.compare(key);
+    t.conn.saver.drop(key);
+    await pass(6_000);
+    server.fail(/PATCH \/me/, ...Array<'error'>(3).fill('error'));
+    void name('Newer');
+    await pass(0);
+    t.conn.saver.undrop(key);
+    const w = watch(remake(t, key));
+    await pass(10);
+    expect([w.state, w.error?.code]).toEqual(['failed', 'conflict']);
+    // Nothing is lost by that. It still waits for the person once the newer one is settled.
+    await pass(30_000);
+    expect([(server.settings as { name: string }).name, t.list()]).toMatchObject(['Newer', [{ key, step: 'choose' }]]);
+  });
+});

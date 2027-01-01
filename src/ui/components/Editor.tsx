@@ -4,11 +4,11 @@ import { DomainError } from '../../domain/errors.ts';
 import { sameRule } from '../../domain/recurrence.ts';
 import { holderOf, refusal } from '../../domain/permissions.ts';
 import { REWARDS, type Effort } from '../../domain/rewards.ts';
-import type { Priority, ReminderSpec, TaskDraft } from '../../domain/types.ts';
+import type { Priority, ReminderSpec, Task, TaskDraft } from '../../domain/types.ts';
 import { assigneeOf, openingDate, settlingDay } from '../../domain/schedule.ts';
 import { toRow } from '../../domain/views.ts';
 import { DRAFT, emptyDraft, type Expected } from '../../services/tasks.ts';
-import { useApp, type EditTarget, type KeptForm } from '../state.tsx';
+import { clip, decided, useApp, type EditTarget, type KeptForm } from '../state.tsx';
 import { Icon } from './Icon.tsx';
 import { Choice, Dialog, Field, NumberBox } from './kit.tsx';
 import { RecurrenceFields } from './RecurrenceFields.tsx';
@@ -42,9 +42,43 @@ interface Start { series: TaskDraft; one: TaskDraft | null }
 const isDirty = (start: Start, series: TaskDraft, one: TaskDraft | null, tags: { series: string; one: string }, step: string, target: EditTarget) =>
   JSON.stringify([series, one, tags]) !== JSON.stringify([start.series, start.one, { series: start.series.tags.join(', '), one: (start.one?.tags ?? []).join(', ') }]) || !!step.trim() || (target.kind === 'new' && !!target.only);
 
+/** Where forms wait whose save was refused when they were gone. */
+export const UNSAVED = 'unsaved';
+
+/** How to open a form that was kept. When its task is gone, the text becomes a new one, so nobody loses it. Null when its space is not loaded, which says nothing about the task. */
+export function reopened(kept: KeptForm, tasks: readonly Task[] | null): EditTarget {
+  if (kept.taskId && (!tasks || tasks.some((t) => t.id === kept.taskId))) return { kind: 'task', taskId: kept.taskId, spaceId: kept.spaceId, kept };
+  const series = kept.scope === 'one' && kept.one ? kept.one : kept.series;
+  return { kind: 'new', draft: series, only: true, spaceId: kept.spaceId, kept: { ...kept, taskId: null, scope: 'series', series, one: null, tags: { series: kept.tags?.[kept.scope] ?? '', one: '' }, by: { series: true, one: false } } };
+}
+
+/** In place of a form that could not be drawn. What was typed is here to copy, and only Discard discards it. */
+export function FormStopped({ had, onClose }: { /** What the form was opened with, for when the browser could not keep it. */ had?: KeptForm; onClose: () => void }) {
+  const { link, edit } = useApp();
+  // Read once. It may have been kept in a shape this version cannot draw, so nothing here relies on that.
+  const [kept] = useState(() => { const k = (link!.typed.get('editor') as KeptForm | undefined) ?? had; return k?.sent && link!.knows(k.sent) ? undefined : k; });
+  const [leaving, setLeaving] = useState(false);
+  const d = kept && ((kept.scope === 'one' && kept.one) || kept.series);
+  const words = [d?.title, d?.notes, ...(Array.isArray(d?.subtasks) ? d.subtasks.map((x) => x?.title) : []), kept?.step].filter((x) => typeof x === 'string' && x.trim()).join('\n');
+  const discard = () => { link!.typed.set('editor', null); onClose(); };
+  return (
+    <Dialog title="This form stopped working" onClose={() => (kept ? setLeaving(true) : onClose())}>
+      <div className="stack">
+        <p>The rest of the app still works. {!kept ? 'No unsaved text was found.' : words ? 'This is the text you had typed. Copy it, or open the form again, which also brings back dates and tags.' : 'What you changed is kept. Open the form again to go on.'}</p>
+        {words && <Field label="What you typed"><textarea rows={6} readOnly value={words} onFocus={(e) => e.target.select()} /></Field>}
+        <div className="actions">
+          {!kept ? <button type="button" className="button primary" onClick={onClose}>Close</button>
+            : leaving ? <><p role="alert">Discard what you typed?</p><button type="button" className="button" key="keep" autoFocus onClick={() => setLeaving(false)}>Keep it</button><button type="button" className="button danger" onClick={discard}>Discard</button></>
+              : <><button type="button" className="button" onClick={() => setLeaving(true)}>Discard</button><button type="button" className="button primary" key="open" autoFocus onClick={() => edit({ kind: 'new', spaceId: kept.spaceId, kept })}>Open it again</button></>}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 export function Editor({ target, onClose: shut }: { target: EditTarget; onClose: () => void }) {
   const app = useApp();
-  const { link, s, me, space, today, now, user, attempt, toast, edit } = app;
+  const { link, s, me, space, today, now, user, attempt, toast, edit, setSpace } = app;
   const game = useGameHere();
 
   // Read the task once when the editor opens, so a refresh in the background never wipes what is being typed.
@@ -94,10 +128,8 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
     return kept ? kept.by?.[part] || now !== JSON.stringify([kept[part], kept.tags[part]]) : now !== JSON.stringify([first, (first?.tags ?? []).join(', ')]);
   };
   const by = { series: changed('series'), one: changed('one') };
-  const keep = (sent: string | null) => {
-    const form: KeptForm = { taskId: start?.task?.id ?? null, spaceId: space.space.id, newId, scope, series, one, tags, step, expect, named, sent, by };
-    link?.typed.set('editor', typed ? form : null);
-  };
+  const form = (sent: string | null): KeptForm => ({ taskId: start?.task?.id ?? null, spaceId: space.space.id, newId, scope, series, one, tags, step, expect, named, sent, by });
+  const keep = (sent: string | null) => link?.typed.set('editor', typed ? form(sent) : null);
   useEffect(() => { if (link && start) keep(request); }, [link, start, space.space.id, newId, scope, series, one, tags, step, expect, named, request, typed, by.series, by.one]);
   // An answer can take minutes. By then this form may be closed and another one open, which is not this one's to close.
   const open = useRef(false);
@@ -143,7 +175,12 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
     };
     setSaving(true);
     setError(null);
-    const sent = (id: string) => { setRequest(id); keep(id); };
+    const sent = (id: string) => {
+      setRequest(id);
+      // The screen may have stopped working while this stood in line. The text is back in another form then, and may say more by now.
+      const now = open.current ? null : link?.typed.get('editor');
+      if (open.current || JSON.stringify(now) === JSON.stringify(form(null))) keep(id);
+    };
     const stay = () => { setSaving(false); setRequest(null); };
     try {
       if (start.task) {
@@ -157,6 +194,26 @@ export function Editor({ target, onClose: shut }: { target: EditTarget; onClose:
       onClose();
     } catch (e) {
       if (e instanceof DomainError && e.code === 'elsewhere') { onClose(); return; }
+      if (link && !open.current) {
+        // The screen stopped working while this was on its way, so there is no form left to say it. Unless the text came back by itself, hand it over.
+        if (decided(e) || (link.typed.get('editor') as KeptForm | undefined)?.newId === newId) return;
+        const typed = link.typed, mine = form(null), all = () => (typed.get(UNSAVED) as KeptForm[] | undefined) ?? [], found = () => all().find((k) => k.newId === newId);
+        const put = (forms: KeptForm[]) => typed.set(UNSAVED, forms.length ? forms : null), others = all().filter((k) => k.newId !== newId);
+        // Kept like any typed text, so a reload offers it too. When the browser has no room, this message holds the only copy.
+        put([...others, mine]);
+        const stored = !!found();
+        if (!stored) put(others);
+        toast(`“${clip(draft.title.trim(), 80)}” was not saved. ${e instanceof DomainError ? e.message : ''}`.trim(), { tone: 'error', stay: true, action: { label: 'Open it', run: () => {
+          // What is kept now may say more than this message knew. When it is gone, the form came back by itself.
+          const now = found() ?? (stored ? null : mine);
+          if (!now) return;
+          put(all().filter((k) => k.newId !== newId));
+          typed.set('editor', now);
+          setSpace(space.space.id);
+          edit({ kind: 'new', spaceId: space.space.id, kept: now });
+        } } });
+        return;
+      }
       const theirs = e instanceof DomainError && e.code === 'stale' ? e.details.shown as typeof dates : null;
       if (theirs) { setDates(theirs); stay(); return; }
       if (e instanceof DomainError && (e.code === 'stale' || (e.code === 'restored' && start.task))) { setStale(true); stay(); return; }
