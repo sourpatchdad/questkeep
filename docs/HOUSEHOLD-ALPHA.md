@@ -141,7 +141,6 @@ If the person was erased, their ledger went with them. The date reopens and retu
 | `repeat_request` | The answer already given for a request id, kept 48 hours |
 | `security_event` | Sign-ins, failures, recovery links, role changes, removals. Never task names, notes, tokens, or passwords. Kept 180 days |
 | `tries` | Failed tries for each username and address, as hashes |
-| `import_run` | Who imported which file (by hash), when, and how many of each record |
 | `server_state` | One row: a random `epoch`, the schema version, the version of the clock rules, and the worker's last heartbeat |
 
 ### Locking
@@ -216,7 +215,7 @@ Two calls change because the browser version did not need this. Checking a step 
 | `POST /api/recover` | token, new password | Ends every session, then signs in |
 | `PATCH /api/me` | name, zone, settings | |
 | `GET /api/me/export` | | A backup file the browser version can open |
-| `POST /api/me/import/check`, `POST /api/me/import` | file, choices | See [Bringing browser data over](#bringing-browser-data-over) |
+| `POST /api/me/import/preview`, `POST /api/me/import` | the personal space from a backup file | See [Bringing browser data over](#bringing-browser-data-over) |
 
 ### Server administration
 
@@ -489,20 +488,24 @@ New art, shared buildings, and interactions wait until a household has used the 
 ### Bringing browser data over
 
 1. The person signs in and picks "Bring my tasks over". They choose a backup file made by the browser version.
-2. The server runs the checks in `backupCheck.ts`, ported to Python, and shows the same preview as a restore does. Demo data is refused.
-3. The personal space moves. Any space where the person is the only member is offered as a separate choice.
-4. Everything gets new ids. Links between records, reward keys, and dates are rewritten to match, and the balance comes from the moved ledger.
-5. The whole import is one transaction. Afterward the server reads it back, runs the checks again, and undoes everything if one fails.
+2. The app opens the file with the code that wrote it, which also brings a file from an earlier version up to date and runs the checks in `backupCheck.ts`. Demo data is refused. Only the personal space is sent. Other spaces, and the people in them, never leave the device.
+3. The server shows what would arrive. That preview is the whole import, done and taken back, so the two cannot disagree.
+4. Everything gets new ids. Links between records, reward keys, and dates are rewritten to match, and the balance comes from the moved ledger. Coins and XP earned in spaces that stay behind arrive as one entry of the kind `brought`, so the balance is the same as before.
+5. The server checks every field as if someone had typed it into a form. The whole import is one transaction. At the end the server reads it back with the checks behind `questkeep check`, and undoes everything if one fails.
 
-Import works only into an account with no tasks and no coins, and refuses the same file twice. The browser copy stays until the person removes it.
+Import works only into an account with no tasks, no coins, and no items, which also means a file cannot arrive twice. Deleted tasks may be there, because nobody can remove one for good. The browser copy stays until the person removes it.
+
+Spaces with one member wait for shared spaces, in Phase 2. Until then they stay in the browser version.
 
 The old ids are not kept, because the browser version uses fixed ids such as `me`, two people could import copies of one file, and a hand-edited file could name someone else's record.
 
-Anyone can edit a backup file, so imported coins cannot be proven. Coins buy only outfits, which makes this a fair trade between people who know each other. A server admin can turn import off.
+Anyone can edit a backup file, so imported coins cannot be proven. Coins buy only outfits, which makes this a fair trade between people who know each other.
 
 ### Taking data out
 
 `GET /api/me/export` writes the same file format for the personal space, character, and ledger. Dates go out under the browser version's own ids, so its rules keep working on them. A test opens each export in the browser version. Tasks from shared spaces are left out, because they contain other people's names and work.
+
+Coins and XP earned in shared spaces are part of the balance. They go out as plain rewards of the amounts that tasks pay, and say nothing about which task.
 
 The export is built from a list of fields that belong in it, so a new column stays out until someone adds it. It never holds a password hash, a session, a link's token, a push key, or any of the server's own secrets. A test plants each of those and searches the file.
 
@@ -603,7 +606,7 @@ What we protect: private lists, shared lists, accounts, and proof of who did wha
 | Script injected through a task name | React escapes text. A content security policy allows scripts only from the app's own address |
 | A leaked invitation or recovery link | Works once, expires, stored as a hash, kept out of logs, recorded as an event |
 | A push address that points at an internal machine | Only HTTPS, only known push services by name, no redirects, no private addresses. The list is a setting |
-| A huge or hostile import file | 10 MB limit, strict checks, one transaction, one import at a time |
+| A huge or hostile import file | 12 MB limit, strict checks, one transaction, one file at a time in each worker |
 | Private text in logs | Logs hold method, route pattern, status, time, and a request id. Never bodies, names, or full addresses. A test looks for a planted task name in the logs |
 | A weakness in a library | Locked versions, weekly update checks, image scans in CI |
 | The app's database user is abused | It cannot change tables or edit the ledger. A separate user runs migrations |

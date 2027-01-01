@@ -3,7 +3,7 @@ import type { RecoveryCopy } from '../data/db.ts';
 import type { Clock } from '../domain/clock.ts';
 import type { ISODate, ISOTime } from '../domain/dates.ts';
 import type { Character, EquipSlot, Id, Membership, Role, SavedLook, SpaceKind, Task, TaskDraft, TaskList, TaskOccurrence, UserSettings, Wallet, Workspace } from '../domain/types.ts';
-import type { BackupPreview } from './backup.ts';
+import type { BackupPreview } from './backupFile.ts';
 import type { Loaded } from './load.ts';
 import type { DeliveryChannel, DueReminder, Snooze } from './reminders.ts';
 import type { CompletionResult, Expected } from './tasks.ts';

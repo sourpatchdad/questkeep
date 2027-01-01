@@ -5,9 +5,9 @@ at once. These check shape only. Whether a value makes sense is checked by
 `draft.py` and `recurrence.py`, which give a reason a person can act on.
 """
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypeVar
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, FailFast, Field
 from pydantic.alias_generators import to_camel
 
 
@@ -19,6 +19,10 @@ def _savable(v: str) -> str:
 
 
 Text = Annotated[str, AfterValidator(_savable)]
+# More than any form allows. Reading stops at the first bad entry, because noting every one could fill the memory.
+# Written the older way, because pydantic gives the newer one a name of its own in the description of the API.
+T = TypeVar("T")
+Many = Annotated[list[T], Field(max_length=100_000), FailFast()]
 
 Weekday = Literal["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 WEEKDAYS: tuple[Weekday, ...] = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
@@ -131,8 +135,8 @@ class TaskDraft(Shape):
     timezone: Text
     reminder: Reminder | None
     priority: int
-    tags: list[Text]
+    tags: Many[Text]
     assignee_id: Text | None
     effort: Text
-    subtasks: list[Step]
+    subtasks: Many[Step]
     recurrence: Rule | None

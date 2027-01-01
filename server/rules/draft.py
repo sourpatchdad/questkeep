@@ -1,13 +1,13 @@
 """Clean up and check what a person typed. The same rules and words as `checkDraft` in src/services/tasks.ts."""
 
 import re
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from .contracts import RULES
 from .dates import is_date, is_time, is_zone
 from .errors import Refused
 from .recurrence import problem_with
-from .shapes import Before, Exact, Step, TaskDraft
+from .shapes import Before, CalendarRule, Exact, Step, TaskDraft
 
 LIMITS: dict[str, int] = RULES["limits"]
 
@@ -16,7 +16,7 @@ SPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007
 _RUN = re.compile(f"[{SPACE}]+")
 
 
-def _length(text: str) -> int:
+def length(text: str) -> int:
     """Counted as the browser counts, where most emoji are two."""
     return len(text.encode("utf-16-le")) // 2
 
@@ -39,23 +39,37 @@ def _bad(message: str) -> NoReturn:
     raise Refused("invalid", message)
 
 
+def _plain_rule(rule: Any) -> Any:
+    """Each day once, and nothing that is empty. The browser version leaves those out, and refuses a backup with null."""
+    if not isinstance(rule, CalendarRule):
+        return rule
+    said = {f: getattr(rule, f) for f in rule.model_fields_set if getattr(rule, f) is not None}
+    if rule.weekdays:
+        said["weekdays"] = list(dict.fromkeys(rule.weekdays))
+    if rule.month and rule.month.mode == "dates":
+        said["month"] = rule.month.model_copy(update={"days": list(dict.fromkeys(rule.month.days))})
+    return CalendarRule.model_construct(**said)
+
+
 def check_draft(d: TaskDraft) -> TaskDraft:
     title = one_line(d.title)
     if not title:
         _bad("Give the task a name.")
-    if _length(title) > LIMITS["title"]:
+    if length(title) > LIMITS["title"]:
         _bad("Keep the task name to 300 characters.")
-    if _length(d.notes) > LIMITS["notes"]:
+    if length(d.notes) > LIMITS["notes"]:
         _bad("Keep notes to 10,000 characters.")
     steps = [Step(id=s.id, title=s.title.strip(SPACE)) for s in d.subtasks if s.title.strip(SPACE)]
     if len(steps) > LIMITS["steps"]:
         _bad("Keep a task to 200 steps.")
-    if any(_length(s.title) > LIMITS["step"] for s in steps):
+    if any(length(s.title) > LIMITS["step"] for s in steps):
         _bad("Keep each step to 500 characters.")
+    if any(not 1 <= length(s.id) <= 200 for s in steps):
+        _bad("Give each step an id of 1 to 200 characters.")
     tags = list(dict.fromkeys(filter(None, map(_tag, d.tags))))
     if len(tags) > LIMITS["tags"]:
         _bad("Keep a task to 12 tags.")
-    if any(_length(t) > LIMITS["tag"] for t in tags):
+    if any(length(t) > LIMITS["tag"] for t in tags):
         _bad("Keep each tag to 60 characters.")
     if not is_zone(d.timezone):
         _bad("Choose a valid time zone.")
@@ -88,5 +102,6 @@ def check_draft(d: TaskDraft) -> TaskDraft:
             "due_time": (d.due_time or None) if dated else None,
             "tags": tags,
             "subtasks": steps,
+            "recurrence": _plain_rule(d.recurrence),
         }
     )

@@ -31,7 +31,7 @@ from django.utils import timezone
 
 from rules.contracts import RULES
 from rules.dates import is_time, is_zone
-from rules.draft import one_line
+from rules.draft import length, one_line
 from rules.errors import Refused
 from rules.shapes import SettingsChange
 
@@ -75,7 +75,7 @@ def _name(typed: str) -> str:
     name = one_line(typed)
     if not name:
         raise Refused("invalid", "Enter a name.")
-    if len(name) > 40:
+    if length(name) > 40:
         raise Refused("invalid", "Keep the name to 40 characters.")
     return name
 

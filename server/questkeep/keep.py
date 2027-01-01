@@ -1,19 +1,25 @@
 """What a screen reads, lists, characters, and the shop over HTTP. The rules are in household/{reading,lists,belongings}.py."""
 
+import logging
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Annotated, Any
 from uuid import UUID
 
 from django.http import HttpRequest
 from ninja import Query, Router
-from pydantic import Field
+from pydantic import Field, ValidationError
 
-from household import accounts, belongings, lists, reading
+from household import accounts, belongings, export, lists, moving, reading
 from household.writing import Asked, stop
+from rules.errors import Refused
 from rules.shapes import Shape, Text
 
 from .accounts import Done, Me, MeChange, given, me_wire
 from .tasks import Amount, DateAnswer, Epoch, Key, Sent, TaskAnswer, me_of, write
 
+log = logging.getLogger("questkeep")
 router = Router()
 Cursor = Annotated[str | None, Query(max_length=100)]
 Words = Annotated[str, Query(max_length=200)]
@@ -312,3 +318,72 @@ def name_pet(request: HttpRequest, item_id: str, form: PetForm, key: Key, epoch:
 def choose_coat(request: HttpRequest, item_id: str, form: CoatForm, key: Key, epoch: Epoch, sent: Sent) -> Any:
     me = me_of(request)
     return write(request, (key, epoch, sent), None, form, lambda: belongings.choose_coat(me, item_id, form.coat))
+
+
+# Bringing tasks over from the browser version
+
+# Ten thousand finished dates are about ten million. Everything else the app sends stays within Django's own limit.
+LARGEST_FILE = 12_000_000
+# A file that large takes 140 MB for a moment, so each worker reads one at a time.
+_one_file = threading.Lock()
+
+
+@contextmanager
+def _alone() -> Iterator[None]:
+    """Nobody waits long for someone else's file, because whoever waits keeps other requests out."""
+    if not _one_file.acquire(timeout=2):
+        raise Refused("slow-down", "A backup is still being brought over. Try again in a minute.")
+    try:
+        yield
+    finally:
+        _one_file.release()
+
+
+class Brought(Shape):
+    open_tasks: int
+    finished: int
+    lists: int
+    items: int
+    character: str | None
+    wallet: Amount
+    from_elsewhere: Amount = Field(description="Of the wallet, what was earned in spaces that stay behind.")
+    shortened: int = Field(description="Finished and skipped dates with text longer than a task may have, which is cut.")
+
+
+def _sent_file(request: HttpRequest) -> bytes:
+    """Read here and not as a form, because it may be larger than anything else the app sends."""
+    raw = request.read(LARGEST_FILE + 1)
+    if len(raw) > LARGEST_FILE:
+        raise Refused("invalid", "That backup is too large to bring over.")
+    return raw
+
+
+def _understood(raw: bytes) -> moving.Moving:
+    try:
+        return moving.read(raw)
+    except ValidationError as e:
+        # Each one is written out in full, and a hostile file can have a great many.
+        found = e.errors(include_url=False, include_context=False, include_input=False) if e.error_count() <= 50 else []
+        where = ", ".join(f"{'.'.join(str(x) for x in d['loc'] if x in moving.FIELDS)} {d['type']}" for d in found[:5])
+        log.warning("a backup could not be read: %s", where)
+        raise Refused("invalid", moving.UNKNOWN) from None
+
+
+@router.get("/me/export", response=dict[str, Any], description="A backup file that the browser version opens.")
+def take_out(request: HttpRequest) -> Any:
+    return export.backup(me_of(request))
+
+
+@router.post("/me/import/preview", response=Brought, by_alias=True, description="What the import would bring. Nothing stays.")
+def preview_import(request: HttpRequest) -> Any:
+    raw = _sent_file(request)
+    with _alone():
+        return moving.preview(me_of(request), _understood(raw))
+
+
+@router.post("/me/import", response=Brought, by_alias=True, description="The body is what src/remote/moving.ts makes from a backup file.")
+def bring(request: HttpRequest, key: Key, epoch: Epoch, sent: Sent) -> Any:
+    me, raw = me_of(request), _sent_file(request)
+    with _alone():
+        file = _understood(raw)
+        return write(request, (key, epoch, sent), None, file, lambda: moving.bring(me, file))

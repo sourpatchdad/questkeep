@@ -36,6 +36,7 @@ from .models import (
 from .reminders import assignee_of
 from .tasks import FOR_ONE_DATE, RECORDED, draft_of, rule_of
 
+type Only = dict[str, Any]
 Kind = LedgerEntry.Kind
 Status = Occurrence.Status
 # Nowhere on earth is the day further along.
@@ -44,24 +45,25 @@ EARLIEST_MIDNIGHT = "Pacific/Kiritimati"
 LONGEST_SNOOZE = timedelta(days=3)
 
 
-def problems() -> list[str]:
-    return list(_all())
+def problems(space: UUID | None = None, person: UUID | None = None) -> list[str]:
+    """In the whole database, or only in someone's own space and belongings. Name both of those or neither."""
+    return list(_all({"space_id": space} if space else {}, {"person_id": person} if person else {}))
 
 
-def _all() -> Iterator[str]:
-    yield from _spaces()
-    members = set(Membership.objects.values_list("space_id", "person_id"))
-    paid = Payments()
+def _all(there: Only, whose: Only) -> Iterator[str]:
+    yield from _spaces(there)
+    members = set(Membership.objects.filter(**there).values_list("space_id", "person_id"))
+    paid = Payments(whose)
     yield from paid.problems
-    yield from _tasks(members, paid)
-    yield from _belongings()
+    yield from _tasks(members, paid, there)
+    yield from _belongings(whose)
 
 
-def _spaces() -> Iterator[str]:
+def _spaces(there: Only) -> Iterator[str]:
     roles: dict[UUID, list[tuple[str, UUID]]] = defaultdict(list)
-    for space_id, role, person_id in Membership.objects.values_list("space_id", "role", "person_id"):
+    for space_id, role, person_id in Membership.objects.filter(**there).values_list("space_id", "role", "person_id"):
         roles[space_id].append((role, person_id))
-    for space in Space.objects.filter(deleted_at=None):
+    for space in Space.objects.filter(deleted_at=None, **({"pk": there["space_id"]} if there else {})):
         here = roles[space.pk]
         if [r for r, _ in here].count("owner") != 1:
             yield f"space {space.pk} needs exactly one owner"
@@ -69,7 +71,7 @@ def _spaces() -> Iterator[str]:
             yield f"personal space {space.pk} does not belong to its person alone"
         if _blank(space.name):
             yield f"space {space.pk} has an empty name"
-    for x in TaskList.objects.all():
+    for x in TaskList.objects.filter(**there):
         if _blank(x.name) or x.color not in RULES["listColors"] or x.icon not in RULES["listIcons"]:
             yield f"list {x.pk} holds something no form could have saved"
 
@@ -77,11 +79,11 @@ def _spaces() -> Iterator[str]:
 class Payments:
     """What each date was paid, and whether every return matches its payment."""
 
-    def __init__(self) -> None:
+    def __init__(self, whose: Only) -> None:
         self.problems: list[str] = []
         self.standing: dict[UUID, list[LedgerEntry]] = defaultdict(list)
         self.times: dict[UUID, int] = defaultdict(int)
-        entries = list(LedgerEntry.objects.filter(kind__in=[Kind.REWARD, Kind.REVERSAL]))
+        entries = list(LedgerEntry.objects.filter(kind__in=[Kind.REWARD, Kind.REVERSAL], **whose))
         rewards = {e.pk: e for e in entries if e.kind == Kind.REWARD}
         amounts = [(r["coins"], r["xp"]) for r in RULES["rewards"].values()]
         returned = set()
@@ -101,16 +103,19 @@ class Payments:
                 self.standing[e.occurrence_id].append(e)
 
 
-def _tasks(members: set[tuple[UUID, UUID]], paid: Payments) -> Iterator[str]:
-    ringing = {r.pk: r for r in Reminder.objects.all()}
+def _tasks(members: set[tuple[UUID, UUID]], paid: Payments, there: Only) -> Iterator[str]:
+    ringing = {r.pk: r for r in Reminder.objects.filter(**there)}
     dates: dict[UUID, list[Occurrence]] = defaultdict(list)
-    for o in Occurrence.objects.all():
+    for o in Occurrence.objects.filter(**there):
         dates[o.task_id].append(o)
-    for task in Task.objects.all():
+    here: dict[UUID, reminders.Here] = {}
+    for task in Task.objects.filter(**there):
+        if task.space_id not in here:
+            here[task.space_id] = reminders.people_in(task.space_id)
         its = {o.pk: o for o in dates.pop(task.pk, [])}
         about = [paid.standing.pop(o, []) for o in its], [ringing.pop(o, None) for o in its]
         try:
-            yield from list(_task(task, its, *about, members))
+            yield from list(_task(task, its, *about, members, here[task.space_id]))
             for o in its.values():
                 if o.completions < paid.times[o.pk]:
                     yield f"date {o.pk} was finished more often than it says"
@@ -128,6 +133,7 @@ def _task(
     paid: list[list[LedgerEntry]],
     ringing: list[Reminder | None],
     members: set[tuple[UUID, UUID]],
+    here: reminders.Here,
 ) -> Iterator[str]:
     if not its:
         yield f"task {task.pk} has no dates at all"
@@ -143,7 +149,7 @@ def _task(
         yield f"task {task.pk} should have an open date"
     for o, its_pay, rings in zip(its.values(), paid, ringing, strict=True):
         yield from _date(task, o, its, now_open, members, its_pay)
-        yield from _ringing(task, o, rings)
+        yield from _ringing(task, o, rings, here)
 
 
 def _makes_sense(wire: dict[str, Any]) -> bool:
@@ -224,8 +230,8 @@ def _date(
             yield f"date {o.pk} was the last one, and another is open"
 
 
-def _ringing(task: Task, o: Occurrence, had: Reminder | None) -> Iterator[str]:
-    want = reminders.wanted(task, o)
+def _ringing(task: Task, o: Occurrence, had: Reminder | None, here: reminders.Here) -> Iterator[str]:
+    want = reminders.wanted(task, o, here)
     if not want or not had:
         # An archived task's reminder is worked out again when it comes back.
         if had:
@@ -244,36 +250,36 @@ def _ringing(task: Task, o: Occurrence, had: Reminder | None) -> Iterator[str]:
         yield f"the reminder for date {o.pk} waits longer than any snooze"
 
 
-def _belongings() -> Iterator[str]:
+def _belongings(whose: Only) -> Iterator[str]:
     """Everything owned was bought, everything bought is still owned, and what is worn or placed fits where it is."""
-    owned = set(InventoryItem.objects.values_list("person_id", "item_id"))
-    bought = set(LedgerEntry.objects.filter(kind=Kind.PURCHASE).values_list("person_id", "item_id"))
+    owned = set(InventoryItem.objects.filter(**whose).values_list("person_id", "item_id"))
+    bought = set(LedgerEntry.objects.filter(kind=Kind.PURCHASE, **whose).values_list("person_id", "item_id"))
     for person_id, item_id in sorted(owned ^ bought, key=str):
         yield f"person {person_id} {'owns something never bought' if (person_id, item_id) in owned else 'is missing something they bought'}"
-    for e in LedgerEntry.objects.filter(kind=Kind.PURCHASE):
+    for e in LedgerEntry.objects.filter(kind=Kind.PURCHASE, **whose):
         if e.key != f"purchase:{e.item_id}" or e.item_id not in ITEMS or not e.coins or not e.request_id:
             yield f"purchase {e.pk} is not one the shop makes"
     pets = [i for i, item in ITEMS.items() if item["slot"] == "pet"]
-    for pk in InventoryItem.objects.exclude(nickname=None).exclude(item_id__in=pets).values_list("pk", flat=True):
+    for pk in InventoryItem.objects.filter(**whose).exclude(nickname=None).exclude(item_id__in=pets).values_list("pk", flat=True):
         yield f"belonging {pk} has a name and is not a pet"
-    for i in InventoryItem.objects.all():
+    for i in InventoryItem.objects.filter(**whose):
         if _blank(i.nickname):
             yield f"belonging {i.pk} has an empty name"
         if i.item_id in ITEMS and not has_coat(ITEMS[i.item_id], i.coat):
             yield f"belonging {i.pk} has a coat it does not come in"
     worn: dict[UUID, dict[str, str]] = defaultdict(dict)
-    for x in Equipment.objects.all():
+    for x in Equipment.objects.filter(**whose):
         worn[x.person_id][x.slot] = x.item_id
     for person_id, outfit in worn.items():
         if not _fits(outfit):
             yield f"person {person_id} wears something that does not go there"
-    for d in Decoration.objects.all():
+    for d in Decoration.objects.filter(**whose):
         if ITEMS.get(d.item_id, {"slot": "?"})["slot"]:
             yield f"decoration {d.pk} does not belong in a garden"
-    for c in Character.objects.all():
+    for c in Character.objects.filter(**whose):
         if _blank(c.name) or not (isinstance(c.appearance, dict) and known_appearance(c.appearance)):
             yield f"the character of person {c.pk} has a name or a look nobody could have chosen"
-    for look in SavedLook.objects.all():
+    for look in SavedLook.objects.filter(**{f"character__{f}": v for f, v in whose.items()}):
         items = look.items if isinstance(look.items, dict) else {"?": "?"}
         if _blank(look.name):
             yield f"look {look.pk} has an empty name"
