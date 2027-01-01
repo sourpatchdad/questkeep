@@ -5,7 +5,7 @@ import os
 import re
 from itertools import count
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from django.conf import settings
@@ -18,7 +18,7 @@ from rules.contracts import FOLDER, RULES
 
 from .kit import device, space
 from .test_moving import BRING, CASES, LIVED, later  # noqa: F401 (a fixture)
-from .test_tasks import App, Hands, app, hands, home  # noqa: F401 (some are fixtures)
+from .test_tasks import App, Hands, app, draft, hands, home  # noqa: F401 (some are fixtures)
 
 pytestmark = pytest.mark.django_db
 EXPORT = "/me/export"
@@ -41,8 +41,6 @@ def test_the_browser_version_is_tested_with_these_files(hands: Hands, monkeypatc
         # Ids, names, and times are the same in every run, so the file is too. Rows from one moment go out by id.
         ids = count(1)
         monkeypatch.setattr("household.moving.uuid4", lambda ids=ids: UUID(int=next(ids)))
-        for kind in (Task, LedgerEntry):
-            monkeypatch.setattr(kind._meta.pk, "default", lambda ids=ids: UUID(int=next(ids)))
         who = Person.objects.create(username=f"p{len(made)}", name="Robin", timezone="America/Chicago")
         mine = space((who, "owner"), kind="personal", personal_for=who)
         Space.objects.filter(pk=mine.pk).update(created_at=clock.now())
@@ -122,3 +120,15 @@ def test_exporting_changes_nothing(app: App) -> None:  # noqa: F811
     before = (LedgerEntry.objects.count(), Person.objects.get(pk=app.me.pk).rev)
     app.ok("GET", EXPORT)
     assert (LedgerEntry.objects.count(), Person.objects.get(pk=app.me.pk).rev) == before
+
+
+def test_what_the_browser_version_cannot_read_is_refused_here(app: App) -> None:  # noqa: F811
+    rule = {"kind": "calendar", "freq": "week", "interval": 1, "shortMonth": "last-day", "start": "2027-01-05", "end": {"type": "never"}}
+    steps = [{"id": "", "title": "Front"}]
+    for wrong in ({"recurrence": {**rule, "weekdays": None}}, {"recurrence": {**rule, "month": None}},
+                  {"recurrence": {**rule, "weekdays": ["MO"] * 8}}, {"subtasks": steps}, {"timezone": "Factory"}):  # fmt: skip
+        form = {"id": str(uuid4()), "draft": draft(**{"dueDate": "2027-01-05", **wrong}), "shown": {"date": "2027-01-05", "here": None}}
+        assert app.ask("POST", f"/spaces/{app.home.pk}/tasks", form)[0] == 422, wrong
+    # Most emoji count as two, as in the browser.
+    assert app.ask("PATCH", "/me", {"name": "\N{BALLOON}" * 21})[0] == 422
+    assert app.ask("PATCH", "/me", {"name": "\N{BALLOON}" * 20})[0] == 200

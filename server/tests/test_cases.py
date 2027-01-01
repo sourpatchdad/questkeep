@@ -183,7 +183,7 @@ RIGHT_RRULES, RIGHT_FOLLOWING = recurrence.to_rrules, recurrence.following_date
         (schedule, "date_after", lambda rule, day: None, "lives"),
         (dates, "to_instant", _second_of_two, "instants"),
         (schedule, "to_instant", _second_of_two, "reminders"),
-        (draft, "_length", len, "drafts"),
+        (draft, "length", len, "drafts"),
         (draft, "SPACE", " \t\n", "drafts"),
     ],
 )

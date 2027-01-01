@@ -11,6 +11,7 @@ import pytest
 from household import ledger, moving
 from household.check import problems
 from household.models import Character, InventoryItem, LedgerEntry, Occurrence, Reminder, SavedLook, Space, Task, TaskList
+from questkeep import keep
 from rules.contracts import FOLDER
 
 from .kit import device, headers, send, space, together
@@ -113,7 +114,7 @@ def test_only_into_an_empty_account_and_only_once(app: App) -> None:  # noqa: F8
 @pytest.mark.django_db(transaction=True)
 def test_two_presses_at_once_bring_it_once(app: App, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     # Two workers do not share this.
-    monkeypatch.setattr("questkeep.keep._one_file", nullcontext())
+    monkeypatch.setattr("questkeep.keep._alone", nullcontext)
     other = device(app.me, "Tablet")
     answers = together(lambda: app.ask("POST", BRING, LIVED)[0], lambda: send(other, "POST", BRING, LIVED, **headers())[0])
     assert sorted(answers) == [200, 409]
@@ -295,3 +296,10 @@ def test_signed_out_nobody_gets_in() -> None:
 
 def test_the_names_in_the_log_are_ours() -> None:
     assert {"tasks", "draft", "occurrenceId"} <= moving.FIELDS
+
+
+def test_a_second_large_file_does_not_wait_for_long(app: App) -> None:  # noqa: F811
+    with keep._one_file:
+        code, said = app.ask("POST", BRING, LIVED)
+    assert (code, said["code"]) == (429, "slow-down")
+    assert app.ask("POST", BRING, LIVED)[0] == 200

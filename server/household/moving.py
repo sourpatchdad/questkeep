@@ -9,7 +9,7 @@ at the end `check.problems` reads what was stored. Either all of it stays or non
 import json
 import logging
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
@@ -317,7 +317,7 @@ class _Bringing:
     def _tasks(self) -> None:
         for t in self.file.tasks:
             task = Task(
-                space=self.home, version=t.version, revision=t.revision, created_by=self.me,
+                id=uuid4(), space=self.home, version=t.version, revision=t.revision, created_by=self.me,
                 created_at=self._past(t.created_at), updated_at=self._past(t.updated_at),
                 archived_at=None if t.archived_at is None else self._past(t.archived_at),
                 deleted_at=None if t.deleted_at is None else self._past(t.deleted_at),
@@ -361,7 +361,7 @@ class _Bringing:
                 request = (e.request_id or f"brought-{uuid4()}")[:80]
                 rows.append(self._entry(e, Kind.PURCHASE, f"purchase:{e.item_id}", item_id=e.item_id, request_id=request, use=e.use))
         if any(elsewhere.values()):
-            rows.append(LedgerEntry(person=self.me, kind=Kind.BROUGHT, key="brought", created_at=self.now, **elsewhere))
+            rows.append(LedgerEntry(id=uuid4(), person=self.me, kind=Kind.BROUGHT, key="brought", created_at=self.now, **elsewhere))
         keys = [r.key for r in (*rows, *later)]
         if len(set(keys)) != len(keys):
             raise _damaged()
@@ -398,7 +398,9 @@ class _Bringing:
         return rewards, returns
 
     def _entry(self, e: OldEntry, kind: str, key: str, **more: Any) -> LedgerEntry:
-        return LedgerEntry(person=self.me, kind=kind, coins=e.coins, xp=e.xp, key=key, created_at=self._past(e.created_at), **more)
+        return LedgerEntry(
+            id=uuid4(), person=self.me, kind=kind, coins=e.coins, xp=e.xp, key=key, created_at=self._past(e.created_at), **more
+        )
 
     def _dates(self) -> None:
         keys, rows = self._keys(), []
@@ -551,8 +553,10 @@ class _Bringing:
         SavedLook.objects.filter(character_id=me.pk).delete()
         said = {"name": name, "pronouns": clean(c.pronouns, 24), "appearance": c.appearance, "created_at": self._past(c.created_at)}
         mine, _ = Character.objects.update_or_create(person=me, defaults=said)
+        # A moment apart, because they are listed by when they were made.
+        first = self._past(c.created_at) - timedelta(milliseconds=len(c.looks))
         for n, look in enumerate(c.looks):
             worn = {slot: item for slot, item in look.items.items() if item}
             SavedLook.objects.create(
-                character=mine, name=clean(look.name, 24) or f"Look {n + 1}", items=worn, created_at=self._past(c.created_at)
+                character=mine, name=clean(look.name, 24) or f"Look {n + 1}", items=worn, created_at=first + timedelta(milliseconds=n)
             )

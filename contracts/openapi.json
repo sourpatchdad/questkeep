@@ -245,7 +245,7 @@
                   ],
                   "type": "string"
                 },
-                "maxItems": 40,
+                "maxItems": 7,
                 "type": "array"
               },
               {
@@ -2277,6 +2277,8 @@
         "additionalProperties": false,
         "properties": {
           "id": {
+            "maxLength": 100,
+            "minLength": 1,
             "title": "Id",
             "type": "string"
           },

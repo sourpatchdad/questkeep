@@ -16,7 +16,7 @@ SPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007
 _RUN = re.compile(f"[{SPACE}]+")
 
 
-def _length(text: str) -> int:
+def length(text: str) -> int:
     """Counted as the browser counts, where most emoji are two."""
     return len(text.encode("utf-16-le")) // 2
 
@@ -43,19 +43,19 @@ def check_draft(d: TaskDraft) -> TaskDraft:
     title = one_line(d.title)
     if not title:
         _bad("Give the task a name.")
-    if _length(title) > LIMITS["title"]:
+    if length(title) > LIMITS["title"]:
         _bad("Keep the task name to 300 characters.")
-    if _length(d.notes) > LIMITS["notes"]:
+    if length(d.notes) > LIMITS["notes"]:
         _bad("Keep notes to 10,000 characters.")
     steps = [Step(id=s.id, title=s.title.strip(SPACE)) for s in d.subtasks if s.title.strip(SPACE)]
     if len(steps) > LIMITS["steps"]:
         _bad("Keep a task to 200 steps.")
-    if any(_length(s.title) > LIMITS["step"] for s in steps):
+    if any(length(s.title) > LIMITS["step"] for s in steps):
         _bad("Keep each step to 500 characters.")
     tags = list(dict.fromkeys(filter(None, map(_tag, d.tags))))
     if len(tags) > LIMITS["tags"]:
         _bad("Keep a task to 12 tags.")
-    if any(_length(t) > LIMITS["tag"] for t in tags):
+    if any(length(t) > LIMITS["tag"] for t in tags):
         _bad("Keep each tag to 60 characters.")
     if not is_zone(d.timezone):
         _bad("Choose a valid time zone.")

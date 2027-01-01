@@ -39,7 +39,8 @@ def is_time(v: str) -> bool:
 
 @cache
 def _zones() -> frozenset[str]:
-    return frozenset(zoneinfo.available_timezones())
+    # Browsers do not know this one. It stands for a computer whose zone was never set.
+    return frozenset(zoneinfo.available_timezones() - {"Factory"})
 
 
 def is_zone(v: str) -> bool:

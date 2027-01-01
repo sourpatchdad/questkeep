@@ -52,6 +52,8 @@ async function lived(): Promise<string> {
   await s.shop.buy(me, 'knit-cap', 'r1', { use: true });
   await s.shop.buy(me, 'decor-bench', 'r2', { use: true });
   await s.people.saveLook(me, 'Winter', { head: 'knit-cap' });
+  await s.people.saveLook(me, 'At home', {});
+  await s.people.saveLook(me, 'Autumn', { head: 'knit-cap' });
   await s.people.updateSettings(me, { theme: 'dark', allDayReminderTime: '07:45' });
   return s.backup.exportAll();
 }

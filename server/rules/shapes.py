@@ -7,7 +7,7 @@ at once. These check shape only. Whether a value makes sense is checked by
 
 from typing import Annotated, Any, Literal, TypeVar
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, FailFast, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, FailFast, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -71,11 +71,19 @@ class CalendarRule(Shape):
     kind: Literal["calendar"]
     freq: Literal["day", "week", "month", "year"]
     interval: int
-    weekdays: list[Weekday] | None = Field(default=None, max_length=40)
+    weekdays: list[Weekday] | None = Field(default=None, max_length=7)
     month: Annotated[MonthDates | MonthOrdinal, Field(discriminator="mode")] | None = None
     short_month: Literal["last-day", "skip"]
     start: Text
     end: End
+
+    @field_validator("weekdays", "month", mode="before")
+    @classmethod
+    def _left_out(cls, v: object) -> object:
+        """The browser version knows these as given or left out. A backup with null would be refused there."""
+        if v is None:
+            raise ValueError("leave it out instead")
+        return v
 
 
 class CompletionRule(Shape):
@@ -110,7 +118,8 @@ Reminder = Annotated[AtDue | Before | Exact, Field(discriminator="type")]
 
 
 class Step(Shape):
-    id: Text
+    # The browser version reads ids up to 200 long, and counts most emoji as two.
+    id: Annotated[Text, Field(min_length=1, max_length=100)]
     title: Text
 
 

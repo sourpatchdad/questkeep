@@ -2,6 +2,8 @@
 
 import logging
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -326,6 +328,17 @@ LARGEST_FILE = 12_000_000
 _one_file = threading.Lock()
 
 
+@contextmanager
+def _alone() -> Iterator[None]:
+    """Nobody waits long for someone else's file, because whoever waits keeps other requests out."""
+    if not _one_file.acquire(timeout=2):
+        raise Refused("slow-down", "Someone else is bringing a backup over. Try again in a minute.")
+    try:
+        yield
+    finally:
+        _one_file.release()
+
+
 class Brought(Shape):
     open_tasks: int
     finished: int
@@ -364,13 +377,13 @@ def take_out(request: HttpRequest) -> Any:
 @router.post("/me/import/preview", response=Brought, by_alias=True, description="What the import would bring. Nothing stays.")
 def preview_import(request: HttpRequest) -> Any:
     raw = _sent_file(request)
-    with _one_file:
+    with _alone():
         return moving.preview(me_of(request), _understood(raw))
 
 
 @router.post("/me/import", response=Brought, by_alias=True, description="The body is what src/remote/moving.ts makes from a backup file.")
 def bring(request: HttpRequest, key: Key, epoch: Epoch, sent: Sent) -> Any:
     me, raw = me_of(request), _sent_file(request)
-    with _one_file:
+    with _alone():
         file = _understood(raw)
         return write(request, (key, epoch, sent), None, file, lambda: moving.bring(me, file))
