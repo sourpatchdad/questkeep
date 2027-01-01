@@ -170,12 +170,38 @@ def test_long_text_in_a_task_is_refused_by_name_because_it_can_be_edited(app: Ap
 def test_a_file_of_mistakes_is_refused_without_a_list_of_them(rows: str, app: App) -> None:  # noqa: F811
     for field in ("tasks", "dates", "ledger", "placed"):
         text = json.dumps({**LIVED, field: "HERE"}).replace('"HERE"', "[" + ",".join([rows] * 90_000) + "]")
+        # What the file itself holds takes up to 50 MB. A note about each mistake would come on top.
         tracemalloc.start()
         answer = app.browser.generic("POST", f"/api{PREVIEW}", text, content_type="application/json", headers=headers())
         peak = tracemalloc.get_traced_memory()[1]
         tracemalloc.stop()
         assert answer.status_code == 422
-        assert peak < 20_000_000
+        assert peak < 60_000_000
+
+
+def test_a_large_file_without_its_fields_is_refused_in_little_memory(app: App) -> None:  # noqa: F811
+    """A note about each missing field once held a copy of everything around it."""
+    task = {**LIVED["tasks"][0], "draft": {"subtasks": "HERE"}}
+    for file in ({"placed": "HERE"}, lived(tasks=[task])):
+        for how_many, most in ((250_000, 60_000_000), (1_500_000, 20_000_000)):
+            text = json.dumps(file).replace('"HERE"', "[" + ",".join(["[]"] * how_many) + "]")
+            tracemalloc.start()
+            answer = app.browser.generic("POST", f"/api{PREVIEW}", text, content_type="application/json", headers=headers())
+            peak = tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+            assert answer.status_code == 422
+            assert peak < most
+
+
+def test_something_odd_from_before_does_not_refuse_a_good_file(app: App) -> None:  # noqa: F811
+    saved = app.add("Old")
+    Task.objects.update(subtasks=[{"id": "x" * 201, "title": "Front"}], timezone="Factory")
+    app.ok("PUT", f"/tasks/{saved['task']['id']}/state", {"state": "deleted"})
+    had = problems()
+    app.ok("POST", BRING, LIVED)
+    assert problems() == had
+    # The checks after a test expect nothing odd.
+    Task.objects.filter(pk=saved["task"]["id"]).update(subtasks=[], timezone="UTC")
 
 
 def test_a_record_with_a_great_many_fields_or_steps_is_refused_early(app: App) -> None:  # noqa: F811

@@ -40,12 +40,14 @@ def _bad(message: str) -> NoReturn:
 
 
 def _plain_rule(rule: Any) -> Any:
-    """Each weekday once, and nothing that is empty. The browser version leaves those out, and refuses a backup with null."""
+    """Each day once, and nothing that is empty. The browser version leaves those out, and refuses a backup with null."""
     if not isinstance(rule, CalendarRule):
         return rule
     said = {f: getattr(rule, f) for f in rule.model_fields_set if getattr(rule, f) is not None}
     if rule.weekdays:
         said["weekdays"] = list(dict.fromkeys(rule.weekdays))
+    if rule.month and rule.month.mode == "dates":
+        said["month"] = rule.month.model_copy(update={"days": list(dict.fromkeys(rule.month.days))})
     return CalendarRule.model_construct(**said)
 
 

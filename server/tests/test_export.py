@@ -147,9 +147,21 @@ def test_odd_values_from_before_still_load_and_leave_in_a_plain_form(app: App) -
     Task.objects.filter(title="Sweep").update(
         recurrence={**WEEKLY, "weekdays": ["TU"] * 8, "month": None}, timezone="Factory", subtasks=[{"id": "x" * 201, "title": "Front"}]
     )
+    Occurrence.objects.filter(task__title="Sweep").update(done_steps=["x" * 201])
     app.ok("GET", "/state")
     stores = app.ok("GET", "/me/export")["stores"]
     assert (stores["users"][0]["name"], stores["users"][0]["timezone"]) == ("\N{BALLOON}" * 20, "UTC")
     assert [o["record"]["settledByName"] for o in stores["occurrences"] if o["record"]] == ["\N{BALLOON}" * 20]
     sweep = next(t for t in stores["tasks"] if t["title"] == "Sweep")
     assert (sweep["recurrence"], sweep["timezone"]) == ({**WEEKLY, "weekdays": ["TU"]}, "UTC")
+    [step] = sweep["subtasks"]
+    assert 1 <= len(step["id"]) <= 200
+    assert [o["doneSubtasks"] for o in stores["occurrences"] if o["taskId"] == sweep["id"]] == [[step["id"]]]
+
+
+def test_a_day_of_the_month_counts_once(app: App) -> None:  # noqa: F811
+    monthly = {**{f: v for f, v in WEEKLY.items() if f != "weekdays"}, "freq": "month", "month": {"mode": "dates", "days": [5] * 33}}
+    saved = app.add("Rent", dueDate="2027-01-05", recurrence=monthly)
+    assert saved["task"]["recurrence"]["month"]["days"] == [5]
+    Task.objects.update(recurrence=monthly)
+    assert app.ok("GET", "/me/export")["stores"]["tasks"][0]["recurrence"]["month"]["days"] == [5]

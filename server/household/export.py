@@ -4,13 +4,14 @@ Each field that goes in is named here, so a new column stays out until someone
 adds it. Tasks in shared spaces stay out, because other people wrote them too.
 """
 
+import hashlib
 from datetime import UTC
 from typing import Any
 from uuid import UUID
 
 from rules.contracts import RULES
 from rules.dates import is_zone
-from rules.draft import shorten
+from rules.draft import length, shorten
 from rules.errors import Refused
 
 from . import belongings, clock
@@ -55,18 +56,29 @@ def _zone(said: str) -> str:
     return said if is_zone(said) else "UTC"
 
 
+def _step(said: str) -> str:
+    """The browser version takes ids of 1 to 200 characters. The same odd one gets the same plain one wherever it is."""
+    return said if 1 <= length(said) <= 200 else f"step-{hashlib.sha256(said.encode()).hexdigest()[:32]}"
+
+
+def _steps(row: Wire) -> Wire:
+    return {**row, "subtasks": [{**s, "id": _step(s["id"])} for s in row["subtasks"]]} if "subtasks" in row else row
+
+
 def _task(t: Task) -> Wire:
     row = _only(TASK, task_wire(t))
     if rule := row["recurrence"]:
         rule = {f: v for f, v in rule.items() if v is not None}
         if rule.get("weekdays"):
             rule["weekdays"] = list(dict.fromkeys(rule["weekdays"]))
-    return {**row, "recurrence": rule, "timezone": _zone(t.timezone)}
+        if (rule.get("month") or {}).get("days"):
+            rule["month"] = {**rule["month"], "days": list(dict.fromkeys(rule["month"]["days"]))}
+    return {**_steps(row), "recurrence": rule, "timezone": _zone(t.timezone)}
 
 
 def _record(said: Wire) -> Wire:
     row = _only(RECORD, said)
-    return {**row, "timezone": _zone(row["timezone"]), "settledByName": _name(row["settledByName"])}
+    return {**_steps(row), "timezone": _zone(row["timezone"]), "settledByName": _name(row["settledByName"])}
 
 
 def backup(actor: UUID) -> Wire:
@@ -103,7 +115,8 @@ def _date(task: Task, o: Occurrence, zone: str, ids: dict[UUID, str]) -> Wire:
         **_only(DATE, date_wire(task, o, zone)),
         "id": ids[o.pk],
         "successorId": ids.get(o.successor_id) if o.successor_id else None,
-        "override": o.override and {f: v for f, v in o.override.items() if f in ABOUT},
+        "doneSubtasks": [_step(s) for s in o.done_steps],
+        "override": o.override and _steps({f: v for f, v in o.override.items() if f in ABOUT}),
         "record": o.record and _record(o.record),
     }
 

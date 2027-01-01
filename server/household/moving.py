@@ -189,20 +189,32 @@ FIELDS = {
 
 
 MOST_FIELDS = 100
+# The largest file the app may send has about 600,000 values in 160,000 records and lists. Tiny ones take far more memory than room.
+MOST_VALUES, MOST_RECORDS = 1_000_000, 300_000
 
 
-def _few(pairs: list[tuple[str, Any]]) -> None:
+def _few(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     if len(pairs) > MOST_FIELDS:
         raise ValueError("no record has that many fields")
+    return dict(pairs)
+
+
+def _no_number(said: str) -> None:
+    raise ValueError(f"{said} is not a number")
 
 
 def read(raw: bytes) -> Moving:
-    """A record with a great many fields is turned away first, because a note about each unknown one would fill the memory."""
+    """A file with a great many values or fields is turned away first, because they and a note about each would fill the memory.
+
+    The check gets what was read here, and not the text. From the text it would copy all of it into every note about a missing field.
+    """
+    if raw.count(b",") > MOST_VALUES or raw.count(b"{") + raw.count(b"[") > MOST_RECORDS:
+        raise Refused("invalid", UNKNOWN)
     try:
-        json.loads(raw, object_pairs_hook=_few)
+        data = json.loads(raw, object_pairs_hook=_few, parse_constant=_no_number)
     except ValueError, RecursionError:
         raise Refused("invalid", UNKNOWN) from None
-    return Moving.model_validate_json(raw)
+    return Moving.model_validate(data)
 
 
 def _damaged() -> Refused:
@@ -217,10 +229,12 @@ def bring(actor: UUID, file: Moving) -> dict[str, Any]:
     with changing(actor, spaces=spaces, people=[actor]) as work:
         me, home = work.people[actor], work.spaces[home_id]
         _nothing_here_yet(me, home)
+        # Something odd from before, such as in a deleted task, is not the fault of the file.
+        before = set(check.problems(space=home_id, person=actor))
         said = _Bringing(me, home, file).all()
         # A rule between two tables is otherwise looked at only when everything is saved, which a preview never reaches.
         connection.check_constraints()
-        if wrong := check.problems(space=home_id, person=actor):
+        if wrong := [x for x in check.problems(space=home_id, person=actor) if x not in before]:
             log.warning("a backup was refused: %s", "; ".join(wrong[:5]))
             raise _damaged()
         return said
