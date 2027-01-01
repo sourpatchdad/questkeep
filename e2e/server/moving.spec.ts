@@ -46,6 +46,11 @@ test('an import without an answer says so, and trying again brings it once', asy
   const once = await held(page);
   expect(once.titles.length).toBeGreaterThan(0);
   line.writes('open');
+  // The first try can still be running on the server.
+  const busy = 'A backup is still being brought over. Try again in a minute.';
+  await page.route('**/api/me/import', (r) => r.fulfill({ status: 429, headers: { 'Questkeep-Version': 'test' }, json: { code: 'slow-down', message: busy } }), { times: 1 });
+  await dialog(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog(page).getByRole('alert')).toContainText(busy);
   await dialog(page).getByRole('button', { name: 'Try again' }).click();
   await toast(page, 'Your tasks are here.');
   expect(await held(page)).toEqual(once);

@@ -140,7 +140,7 @@ function BringDialog({ text, onClose }: { text: string; onClose: () => void }) {
       toast('Your tasks are here.');
     } catch (e) {
       if (!(e instanceof DomainError)) console.error(e);
-      setProblem({ words: e instanceof DomainError ? e.message : 'That did not work.', again: e instanceof DomainError && e.code === 'offline' });
+      setProblem({ words: e instanceof DomainError ? e.message : 'That did not work.', again: e instanceof DomainError && (e.code === 'offline' || e.code === 'slow-down') });
       setBusy(false);
     }
     void server.poll();

@@ -9,6 +9,8 @@ from typing import Any
 from uuid import UUID
 
 from rules.contracts import RULES
+from rules.dates import is_zone
+from rules.draft import shorten
 from rules.errors import Refused
 
 from . import belongings, clock
@@ -43,6 +45,30 @@ def _only(fields: tuple[str, ...], row: Wire) -> Wire:
     return {f: row[f] for f in fields}
 
 
+def _name(said: str | None) -> str | None:
+    """A name from before both versions counted alike can be too long for the browser version."""
+    return said and shorten(said, 40)
+
+
+def _zone(said: str) -> str:
+    """No browser knows "Factory", which keeps the same time as UTC."""
+    return said if is_zone(said) else "UTC"
+
+
+def _task(t: Task) -> Wire:
+    row = _only(TASK, task_wire(t))
+    if rule := row["recurrence"]:
+        rule = {f: v for f, v in rule.items() if v is not None}
+        if rule.get("weekdays"):
+            rule["weekdays"] = list(dict.fromkeys(rule["weekdays"]))
+    return {**row, "recurrence": rule, "timezone": _zone(t.timezone)}
+
+
+def _record(said: Wire) -> Wire:
+    row = _only(RECORD, said)
+    return {**row, "timezone": _zone(row["timezone"]), "settledByName": _name(row["settledByName"])}
+
+
 def backup(actor: UUID) -> Wire:
     with one_moment():
         me, home = Person.objects.get(pk=actor), Space.objects.filter(personal_for=actor).first()
@@ -58,11 +84,11 @@ def backup(actor: UUID) -> Wire:
         settings = {**_only(SETTINGS, {**RULES["settings"], **me.settings}), "browserNotifications": False}
         stores = {
             "meta": [{"key": "app", "mode": "own", "actorId": mine, "schema": SCHEMA}],
-            "users": [{"id": mine, "name": me.name, "timezone": me.timezone, "settings": settings}],
+            "users": [{"id": mine, "name": _name(me.name), "timezone": _zone(me.timezone), "settings": settings}],
             "workspaces": [_only(SPACE, space_wire(home))],
             "memberships": [{"id": f"{home.pk}:{mine}", "workspaceId": str(home.pk), "userId": mine, **ALONE}],
             "lists": [{**_only(LIST, list_wire(x)), "archivedAt": None} for x in lists],
-            "tasks": [_only(TASK, task_wire(t)) for t in tasks.values()],
+            "tasks": [_task(t) for t in tasks.values()],
             "occurrences": [_date(tasks[o.task_id], o, me.timezone, ids) for o in dates],
             "reminders": [_reminder(r, ids) for r in rings],
             **_belongings(actor),
@@ -78,7 +104,7 @@ def _date(task: Task, o: Occurrence, zone: str, ids: dict[UUID, str]) -> Wire:
         "id": ids[o.pk],
         "successorId": ids.get(o.successor_id) if o.successor_id else None,
         "override": o.override and {f: v for f, v in o.override.items() if f in ABOUT},
-        "record": o.record and _only(RECORD, o.record),
+        "record": o.record and _record(o.record),
     }
 
 

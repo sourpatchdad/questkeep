@@ -1,13 +1,13 @@
 """Clean up and check what a person typed. The same rules and words as `checkDraft` in src/services/tasks.ts."""
 
 import re
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from .contracts import RULES
 from .dates import is_date, is_time, is_zone
 from .errors import Refused
 from .recurrence import problem_with
-from .shapes import Before, Exact, Step, TaskDraft
+from .shapes import Before, CalendarRule, Exact, Step, TaskDraft
 
 LIMITS: dict[str, int] = RULES["limits"]
 
@@ -39,6 +39,16 @@ def _bad(message: str) -> NoReturn:
     raise Refused("invalid", message)
 
 
+def _plain_rule(rule: Any) -> Any:
+    """Each weekday once, and nothing that is empty. The browser version leaves those out, and refuses a backup with null."""
+    if not isinstance(rule, CalendarRule):
+        return rule
+    said = {f: getattr(rule, f) for f in rule.model_fields_set if getattr(rule, f) is not None}
+    if rule.weekdays:
+        said["weekdays"] = list(dict.fromkeys(rule.weekdays))
+    return CalendarRule.model_construct(**said)
+
+
 def check_draft(d: TaskDraft) -> TaskDraft:
     title = one_line(d.title)
     if not title:
@@ -52,6 +62,8 @@ def check_draft(d: TaskDraft) -> TaskDraft:
         _bad("Keep a task to 200 steps.")
     if any(length(s.title) > LIMITS["step"] for s in steps):
         _bad("Keep each step to 500 characters.")
+    if any(not 1 <= length(s.id) <= 200 for s in steps):
+        _bad("Give each step an id of 1 to 200 characters.")
     tags = list(dict.fromkeys(filter(None, map(_tag, d.tags))))
     if len(tags) > LIMITS["tags"]:
         _bad("Keep a task to 12 tags.")
@@ -88,5 +100,6 @@ def check_draft(d: TaskDraft) -> TaskDraft:
             "due_time": (d.due_time or None) if dated else None,
             "tags": tags,
             "subtasks": steps,
+            "recurrence": _plain_rule(d.recurrence),
         }
     )

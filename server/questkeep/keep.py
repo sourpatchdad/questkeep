@@ -332,7 +332,7 @@ _one_file = threading.Lock()
 def _alone() -> Iterator[None]:
     """Nobody waits long for someone else's file, because whoever waits keeps other requests out."""
     if not _one_file.acquire(timeout=2):
-        raise Refused("slow-down", "Someone else is bringing a backup over. Try again in a minute.")
+        raise Refused("slow-down", "A backup is still being brought over. Try again in a minute.")
     try:
         yield
     finally:

@@ -18,10 +18,11 @@ from rules.contracts import FOLDER, RULES
 
 from .kit import device, space
 from .test_moving import BRING, CASES, LIVED, later  # noqa: F401 (a fixture)
-from .test_tasks import App, Hands, app, draft, hands, home  # noqa: F401 (some are fixtures)
+from .test_tasks import App, Hands, app, draft, hands, home, rule  # noqa: F401 (some are fixtures)
 
 pytestmark = pytest.mark.django_db
 EXPORT = "/me/export"
+WEEKLY = rule(freq="week", weekdays=["TU"], start="2027-01-05")
 
 
 OPENED = FOLDER / "cases" / "exports.json"
@@ -122,13 +123,33 @@ def test_exporting_changes_nothing(app: App) -> None:  # noqa: F811
     assert (LedgerEntry.objects.count(), Person.objects.get(pk=app.me.pk).rev) == before
 
 
-def test_what_the_browser_version_cannot_read_is_refused_here(app: App) -> None:  # noqa: F811
-    rule = {"kind": "calendar", "freq": "week", "interval": 1, "shortMonth": "last-day", "start": "2027-01-05", "end": {"type": "never"}}
-    steps = [{"id": "", "title": "Front"}]
-    for wrong in ({"recurrence": {**rule, "weekdays": None}}, {"recurrence": {**rule, "month": None}},
-                  {"recurrence": {**rule, "weekdays": ["MO"] * 8}}, {"subtasks": steps}, {"timezone": "Factory"}):  # fmt: skip
-        form = {"id": str(uuid4()), "draft": draft(**{"dueDate": "2027-01-05", **wrong}), "shown": {"date": "2027-01-05", "here": None}}
-        assert app.ask("POST", f"/spaces/{app.home.pk}/tasks", form)[0] == 422, wrong
+def test_what_the_browser_version_cannot_read_does_not_get_in(app: App) -> None:  # noqa: F811
+    for wrong in (
+        {"subtasks": [{"id": "", "title": "Front"}]},
+        {"subtasks": [{"id": "x" * 201, "title": "Front"}]},
+        {"timezone": "Factory"},
+    ):
+        form = {"id": str(uuid4()), "draft": draft(**wrong), "shown": {"date": "?", "here": None}}
+        assert app.ask("POST", f"/spaces/{app.home.pk}/tasks", form)[1]["code"] == "invalid", wrong
+    odd = app.add("Sweep", dueDate="2027-01-05", recurrence={**WEEKLY, "weekdays": ["TU"] * 8, "month": None})
+    assert app.look(odd)["task"]["recurrence"] == {**WEEKLY, "weekdays": ["TU"]}
+    plain = app.add("Rake", dueDate="2027-01-05", recurrence={**WEEKLY, "weekdays": None})
+    assert app.look(plain)["task"]["recurrence"] == {f: v for f, v in WEEKLY.items() if f != "weekdays"}
     # Most emoji count as two, as in the browser.
     assert app.ask("PATCH", "/me", {"name": "\N{BALLOON}" * 21})[0] == 422
     assert app.ask("PATCH", "/me", {"name": "\N{BALLOON}" * 20})[0] == 200
+
+
+def test_odd_values_from_before_still_load_and_leave_in_a_plain_form(app: App) -> None:  # noqa: F811
+    Person.objects.filter(pk=app.me.pk).update(name="\N{BALLOON}" * 40, timezone="Factory")
+    app.finish_next(app.add("Paint"))
+    app.add("Sweep", dueDate="2027-01-05", recurrence=WEEKLY)
+    Task.objects.filter(title="Sweep").update(
+        recurrence={**WEEKLY, "weekdays": ["TU"] * 8, "month": None}, timezone="Factory", subtasks=[{"id": "x" * 201, "title": "Front"}]
+    )
+    app.ok("GET", "/state")
+    stores = app.ok("GET", "/me/export")["stores"]
+    assert (stores["users"][0]["name"], stores["users"][0]["timezone"]) == ("\N{BALLOON}" * 20, "UTC")
+    assert [o["record"]["settledByName"] for o in stores["occurrences"] if o["record"]] == ["\N{BALLOON}" * 20]
+    sweep = next(t for t in stores["tasks"] if t["title"] == "Sweep")
+    assert (sweep["recurrence"], sweep["timezone"]) == ({**WEEKLY, "weekdays": ["TU"]}, "UTC")
