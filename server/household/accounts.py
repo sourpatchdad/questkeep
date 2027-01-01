@@ -359,10 +359,9 @@ def change_person(actor: UUID, person_id: UUID, active: bool | None, admin: bool
         # Spaces first, as everywhere, or this and a save in one of them could wait for each other forever.
         shared = Space.objects.filter(membership__person_id=person_id, deleted_at=None).exclude(kind=Space.Kind.PERSONAL)
         theirs = [] if active is None else list(Space.objects.select_for_update().filter(pk__in=shared.values("pk")).order_by("pk"))
-        if active is False:
-            sharing.withdraw([s.pk for s in theirs], person_id)
-        person = Person.objects.select_for_update(no_key=True).filter(pk=person_id).first()
-        if not person:
+        asked = sharing.withdraw([s.pk for s in theirs], person_id) if active is False else []
+        rows = Person.objects.select_for_update(no_key=True).filter(pk__in=[person_id, *asked]).order_by("pk")
+        if not (person := next((p for p in rows if p.pk == person_id), None)):
             raise Refused("not-found", NO_PERSON)
         if active is not None and {s.pk for s in theirs} != set(shared.values_list("pk", flat=True)):
             raise Refused("conflict", "This person just came into a space or left one. Try again.")
@@ -377,6 +376,7 @@ def change_person(actor: UUID, person_id: UUID, active: bool | None, admin: bool
             _note(Event.MADE_ADMIN if admin else Event.NO_LONGER_ADMIN, person, actor)
         person.rev = F("rev") + 1
         person.save(update_fields=["is_active", "is_admin", "rev"])
+        Person.objects.filter(pk__in=asked).update(rev=F("rev") + 1)
         if not Person.objects.filter(is_admin=True, is_active=True).exists():
             raise Refused("conflict", "Someone has to look after this server. Make another person an admin first.")
         if not person.is_active:

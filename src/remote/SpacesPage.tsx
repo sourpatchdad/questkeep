@@ -48,7 +48,7 @@ export function SpacesPage() {
                       ...(role === 'owner' ? [{ label: m.role === 'admin' ? 'Make a member' : 'Make an admin', onSelect: () => void attempt(() => s.people.setRole(me, x.id, m.userId, m.role === 'admin' ? 'member' : 'admin')) }] : []),
                       ...(role === 'owner' && !m.off ? [{ label: 'Make the owner', onSelect: () => setSure({
                         title: `Make ${m.name} the owner?`, button: 'Make the owner', danger: false, text: `Only the owner can change roles and delete the space. You stay in ${x.name} as an admin, and only ${m.name} can change that back.`,
-                        run: async () => { await sharing.handOver(x.id, m.userId); toast(`${m.name} owns ${x.name} now.`); },
+                        run: async () => { await sharing.handOver(x.id, m.userId); lookAt('members'); toast(`${m.name} owns ${x.name} now.`); },
                       }) }] : []),
                       m.userId === me ? { label: 'Leave this space', danger: true, onSelect: () => setSure(leave()) } : { label: `Remove ${m.name}`, danger: true, onSelect: () => setSure({
                         title: `Remove ${m.name} from ${x.name}?`, button: 'Remove', danger: true, text: `${m.name} stops seeing this space at once. Open tasks assigned to ${m.name} go back to everyone.${m.role === 'admin' ? ` Invitations that ${m.name} sent end too.` : ''} What ${m.name} finished stays in the history.`,
@@ -204,7 +204,8 @@ export function useSpaceNews() {
     // That page shows them already. And one message for all, which goes when none are left, so nobody can fill a screen with these.
     if (page === 'spaces' || !received.length) { toast(null, { about: 'invitations' }); return; }
     const [i] = received;
-    if (fresh) toast(received.length > 1 ? 'You are invited to more than one space.' : `${i!.from} invites you to ${i!.space}.`, { about: 'invitations', stay: true, action: { label: 'Look', run: () => go('spaces') } });
+    // One that somebody closed stays closed until another invitation comes.
+    toast(received.length > 1 ? 'You are invited to more than one space.' : `${i!.from} invites you to ${i!.space}.`, { about: 'invitations', onlyInPlace: !fresh, stay: true, action: { label: 'Look', run: () => go('spaces') } });
   }, [received, page, toast]);
   useEffect(() => {
     const before = was.current;

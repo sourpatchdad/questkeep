@@ -142,15 +142,16 @@ def cancel(actor: UUID, invitation_id: UUID) -> None:
             _tell(x.person_id)
 
 
-def withdraw(spaces: Iterable[UUID], person_id: UUID) -> None:
+def withdraw(spaces: Iterable[UUID], person_id: UUID) -> list[UUID]:
     """Someone who may not invite any more has no invitations out either. Otherwise they could come back in through one.
 
-    Call it with the spaces locked, and before locking the person.
+    Call it with the spaces locked. The people it gives back have to hear of it. Lock them together with everyone else
+    in the same write, or two writes that each hold the other's person wait forever.
     """
     sent = SpaceInvitation.objects.filter(space_id__in=list(spaces), invited_by_id=person_id)
     asked = [p for p in sent.values_list("person_id", flat=True) if p]
     sent.delete()
-    _tell(*asked)
+    return asked
 
 
 def received(actor: UUID) -> list[Wire]:
@@ -208,7 +209,7 @@ def set_role(actor: UUID, space_id: UUID, person_id: UUID, role: str) -> None:
         if found.role != role:
             Membership.objects.filter(pk=found.pk).update(role=role)
             if role == Role.MEMBER:
-                withdraw([space_id], person_id)
+                _tell(*withdraw([space_id], person_id))
             _note(Event.ROLE_CHANGED, person_id, actor)
 
 
@@ -240,10 +241,10 @@ def remove(actor: UUID, space_id: UUID, person_id: UUID) -> None:
         found = _member(space_id, person_id)
         if found.role == Role.OWNER:
             raise Refused("conflict", "The owner cannot leave. Hand the space to someone else first.")
-        withdraw([space_id], person_id)
+        asked = withdraw([space_id], person_id)
         release([space_id], person_id)
         found.delete()
-        _tell(person_id)
+        _tell(person_id, *asked)
         _note(Event.LEFT if actor == person_id else Event.REMOVED, person_id, actor)
 
 

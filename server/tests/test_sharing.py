@@ -2,10 +2,11 @@
 
 import json
 import re
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterable
 from datetime import timedelta
 from io import StringIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from django.core.management import CommandError, call_command
@@ -505,3 +506,30 @@ def test_coming_back_and_turning_off_agree(home: tuple[App, App, App]) -> None: 
         Task.objects.filter(title="Dishes").update(assignee=sam.me)
         with transaction.atomic():
             reminders.settle(robin.home.pk)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("other", ["removed", "turned off"])
+def test_two_who_invited_each_other_go_at_once(other: str, home: tuple[App, App, App], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Sam, an admin here, invited Jo. Jo, an admin elsewhere, invited Sam. Neither write may wait for the other forever."""
+    robin, sam, _ = home
+    jo, kim = person("jo"), person("kim")
+    Person.objects.filter(pk=robin.me.pk).update(is_admin=True)
+    Membership.objects.filter(space=robin.home, person=sam.me).update(role="admin")
+    oak = space((kim, "owner"), (jo, "admin"))
+    sharing.invite(sam.me.pk, robin.home.pk, "jo")
+    sharing.invite(jo.pk, oak.pk, "sam")
+    real = sharing.withdraw
+
+    def slow(spaces: Iterable[UUID], person_id: UUID) -> list[UUID]:
+        asked = real(spaces, person_id)
+        time.sleep(0.4)
+        return asked
+
+    monkeypatch.setattr(sharing, "withdraw", slow)
+    got = together(
+        lambda: sharing.remove(robin.me.pk, robin.home.pk, sam.me.pk),
+        lambda: sharing.remove(kim.pk, oak.pk, jo.pk) if other == "removed" else accounts.change_person(robin.me.pk, jo.pk, False, None),
+    )
+    assert got == [None, None]
+    assert not SpaceInvitation.objects.exists()

@@ -173,6 +173,7 @@ test('an owner hands a space over, leaves it, and the new owner deletes it', asy
   await manage(robin.page, 'Sam', 'Make the owner');
   await robin.page.getByRole('dialog').getByRole('button', { name: 'Make the owner' }).click();
   await toast(robin.page, 'Sam owns Maple Street now.');
+  await expect(robin.page.getByRole('heading', { name: 'People in Maple Street' })).toBeFocused();
   await expect(person(robin.page, 'Sam')).toContainText('Owner');
   await manage(robin.page, 'Robin', 'Leave this space');
   await robin.page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
