@@ -25,6 +25,7 @@ Dates are in UTC. GitHub deletes old logs, so each cause has to make sense witho
 
 | Test | Failed in | Cause | Settled by |
 |---|---|---|---|
+| A deleted task can be found and restored | [WebKit, January 1, 2027](https://github.com/sourpatchdad/questkeep/actions/runs/53079493907) | Test. It went to Today and straight back to All tasks. Both can happen before the page is drawn again, so All tasks stayed open and still showed deleted tasks only. Reproduced by changing the address twice at once. The test now waits for Today | `4c320bd` |
 | A late answer closes only the form it belongs to | [Chromium with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/53016615424) | Test. It moved the clock while a question to the server was out. That did nothing, and the next question came after the test had stopped waiting. Reproduced with slow answers. The test now waits without moving the clock | `9659a05` |
 | An invitation makes one account | [Firefox with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52993943217) | App. The list of people loaded and pushed the button down during a press. The movement was reproduced, the failed run itself was not | `efc47d8` |
 | Every third Tuesday, quarterly | [Firefox with the server, December 31, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52903999318) | App. Today opened before the character had loaded and then moved. The lost press itself was not reproduced | `decb63f` |
@@ -37,4 +38,4 @@ Dates are in UTC. GitHub deletes old logs, so each cause has to make sense witho
 | Turning off repeats shows who will have the task | [WebKit, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52764587776) | Test. It probably pressed a choice before the form had settled. Not reproduced | `62c2ac3` |
 | A read that fails is an error with a retry | [Chromium, December 30, 2026](https://github.com/sourpatchdad/questkeep/actions/runs/52679526786), and [the next run](https://github.com/sourpatchdad/questkeep/actions/runs/52680151717) | Test. It most likely reloaded before the task was saved. Not reproduced | `0c8f236` |
 
-In five of these eleven, something most likely moved while a test pressed it. When you add something that loads after its page, put it where it moves nothing a person may be pressing.
+In five of these twelve, something most likely moved while a test pressed it. When you add something that loads after its page, put it where it moves nothing a person may be pressing.
