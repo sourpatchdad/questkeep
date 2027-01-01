@@ -219,7 +219,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.setViewportSize(size);
     };
     for (const [path, title] of [['/', 'Sign in'], ['/join#made-up', 'Join Questkeep'], ['/recover#made-up', 'Choose a new password']] as const) {
-      await page.goto('about:blank');
+      // No blank page in between: in WebKit, a page with our headers sometimes never arrives after one.
       await page.goto(path);
       await expect(page.getByRole('heading', { name: title })).toBeVisible();
       await check(title);
