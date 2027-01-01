@@ -38,7 +38,7 @@ docker compose down
 | `QUESTKEEP_BIND` | `127.0.0.1` | The address on this machine that accepts connections |
 | `QUESTKEEP_PORT` | `8080` | The port on this machine. If you change it for local use, change the public address to match |
 | `QUESTKEEP_TRUSTED_PROXIES` | None | The address of your proxy, such as `172.18.0.5`. Give the proxy a fixed address and name only that one. A whole Docker network includes its gateway, and then anyone who reaches the server past the proxy can claim any address. Sign-in slows down after many wrong tries from one address. Without this, everyone behind the proxy counts as one address |
-| `QUESTKEEP_VERSION` | `local` | The image tag |
+| `QUESTKEEP_VERSION` | `local` | The image tag, and the version written inside the image. See [Versions](../docs/DEPLOY.md#versions) |
 | `QUESTKEEP_TRIAL` | `no` | `yes` says on every page that this is a trial and that everything in it will be deleted. [A trial on your own phones](../docs/TRIAL.md) uses it |
 
 Put them in `deploy/.env`, one `NAME=value` per line. Compose and the scripts read it wherever they are started from, and Git ignores it. None of these is a secret, and no secret belongs in that file. Put anything else that belongs to one machine in `deploy/compose.override.yml`, which Git ignores and Compose reads by itself. The server speaks plain HTTP and expects a proxy in front of it for HTTPS.

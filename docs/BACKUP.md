@@ -42,7 +42,7 @@ It writes one encrypted file with the date and time in its name. A backup that s
 
 Copy the folder to another machine or a storage service every day. The files are already encrypted, so the other place never sees anyone's tasks. A copy on the same disk does not count. Have the scheduler tell you when the script fails, and look at the newest file's date now and then.
 
-Run the same command by hand before every upgrade, and write down which version of Questkeep was running.
+Run the same command by hand before every [upgrade](DEPLOY.md#upgrade), and write down which version of Questkeep was running.
 
 ## Keep a copy of the signing key, if you want one
 

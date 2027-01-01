@@ -532,9 +532,9 @@ A backup file from a browser does hold moments. An import keeps the dates and ti
 
 ### Changing the server's own schema
 
-- Django migrations run in a separate job before `web` and `worker` start. Both refuse to start on a schema older than they need, or more than one release newer.
+- Django migrations run in a separate job before `web` and `worker` start. Both refuse to start on a schema older than they need. Refusing one that is more than one release newer comes with the first releases.
 - A change that removes or renames something takes two releases: add and fill first, remove later. The previous image can therefore run on the new schema.
-- Every upgrade starts with a database dump. Going back means starting the previous image. The dump is for the case where that is not enough.
+- Every upgrade starts with a database dump. Until there are releases that keep the rule above, going back means the previous image with that dump. [Run a server](DEPLOY.md#go-back) has the steps.
 - CI upgrades a filled database from every released version.
 - A new PostgreSQL major version is a dump and a restore into a new volume, with written steps.
 
@@ -578,7 +578,7 @@ The restore is practiced before real data goes in, and then every quarter. The f
 - `/healthz` says the process is up. `/readyz` says the database answers and its schema matches. The worker reports a heartbeat, and the admin page warns when it stops.
 - Images carry a version number and are pinned by it. CI builds them for AMD and ARM.
 
-HTTPS is required, because secure cookies, installing, and push all depend on it. The app leaves it to a proxy and works with any. The guide has two worked examples: Caddy with a domain name, and Tailscale.
+HTTPS is required, because secure cookies, installing, and push all depend on it. The app leaves it to a proxy and works with any. [Run a server](DEPLOY.md#https) shows it with Tailscale. An example with Caddy and a domain name is still to come.
 
 ### The first host
 

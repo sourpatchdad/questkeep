@@ -291,6 +291,9 @@ def test_guessing_many_names_from_one_address_slows_down() -> None:
         ("10.0.0.0/8", "::ffff:10.0.0.1", "1.2.3.4", "1.2.3.4"),
         ("", "2001:db8:1:2:3:4:5:6", "", "2001:db8:1:2::/64"),
         ("", "::ffff:5.6.7.8", "", "5.6.7.8"),
+        ("10.0.0.0/8", "10.0.0.1", "fd7a:115c:a1e0::1234", "fd7a:115c:a1e0::1234"),
+        ("10.0.0.0/8", "10.0.0.1", "fd7a:115c:a1e0::1:5678", "fd7a:115c:a1e0::1:5678"),
+        ("10.0.0.0/8", "10.0.0.1", "fd7a:115c:a1e1::1234", "fd7a:115c:a1e1::/64"),
     ],
 )
 def test_only_a_trusted_proxy_can_say_where_a_request_came_from(settings: Any, trusted: str, peer: str, said: str, counts_as: str) -> None:

@@ -7,6 +7,8 @@ x-app: &app
   build:
     context: ..
     dockerfile: server/Dockerfile
+    args:
+      QUESTKEEP_VERSION: ${QUESTKEEP_VERSION:-local}
   read_only: true
   tmpfs: [/tmp]
   cap_drop: [ALL]

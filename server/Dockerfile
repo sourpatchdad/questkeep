@@ -1,5 +1,6 @@
 # Build from the top of the repository: docker build -f server/Dockerfile .
-FROM node:24-slim AS app
+# The app is the same files on every kind of machine, so it is built once, without emulation.
+FROM --platform=$BUILDPLATFORM node:24-slim AS app
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -22,6 +23,9 @@ COPY --from=build /app/server/.venv .venv
 COPY contracts /app/contracts
 COPY --from=app /app/dist-server /app/dist-server
 COPY server ./
+# Last, so that a new version alone rebuilds nothing.
+ARG QUESTKEEP_VERSION=local
+LABEL org.opencontainers.image.title=Questkeep org.opencontainers.image.version=$QUESTKEEP_VERSION org.opencontainers.image.source=https://github.com/sourpatchdad/questkeep
 USER 10001:10001
 EXPOSE 8080
 CMD ["sh", "-c", "python manage.py ready && exec gunicorn questkeep.wsgi"]
