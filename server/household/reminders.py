@@ -39,9 +39,15 @@ def assignee_of(task: Task, occ: Occurrence) -> UUID | None:
     return task.assignee_id
 
 
-def _recipient(task: Task, occ: Occurrence) -> Person | None:
+type Here = dict[UUID, Membership]
+
+
+def people_in(space_id: UUID) -> Here:
+    return {m.person_id: m for m in Membership.objects.filter(space_id=space_id).select_related("person")}
+
+
+def _recipient(task: Task, occ: Occurrence, here: Here) -> Person | None:
     """Its assignee, or whoever added it. If they have left the space, its owner."""
-    here = {m.person_id: m for m in Membership.objects.filter(space_id=task.space_id).select_related("person")}
     owner = next((m.person_id for m in here.values() if m.role == "owner"), None)
     return next((here[x].person for x in (assignee_of(task, occ), task.created_by_id, owner) if x in here), None)
 
@@ -58,11 +64,11 @@ def _moment(task: Task, occ: Occurrence, who: Person) -> datetime | None:
     return None if due is None else clock.from_ms(due)
 
 
-def wanted(task: Task, occ: Occurrence) -> tuple[Person, datetime] | None:
-    """The reminder this date should have, if any."""
+def wanted(task: Task, occ: Occurrence, here: Here | None = None) -> tuple[Person, datetime] | None:
+    """The reminder this date should have, if any. `here` saves a look at who is in the space, for work on many dates."""
     if occ.status != Occurrence.Status.OPEN or not task.reminder:
         return None
-    who = _recipient(task, occ)
+    who = _recipient(task, occ, people_in(task.space_id) if here is None else here)
     due_at = who and _moment(task, occ, who)
     return (who, due_at) if who and due_at else None
 

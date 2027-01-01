@@ -29,6 +29,8 @@ export interface Brought {
   items: number;
   lists: number;
   openTasks: number;
+  /** Finished and skipped dates with text longer than a task may have, which is cut. */
+  shortened: number;
   wallet: Amount;
 }
 
@@ -211,6 +213,10 @@ export interface LookForm {
   items: { [key: string]: string | null };
   name: string;
 }
+
+export type Many_Annotated_str__AfterValidator__ = string[];
+
+export type Many_Step_ = Step[];
 
 export interface Me {
   admin: boolean;
@@ -474,8 +480,8 @@ export interface TaskAnswer {
   recurrence: CalendarRule | CompletionRule | null;
   reminder: AtDue | Before | Exact | null;
   revision: number;
-  subtasks: Step[];
-  tags: string[];
+  subtasks: Many_Step_;
+  tags: Many_Annotated_str__AfterValidator__;
   timezone: string;
   title: string;
   updatedAt: number;
@@ -500,8 +506,8 @@ export interface TaskDraft {
   priority: number;
   recurrence: CalendarRule | CompletionRule | null;
   reminder: AtDue | Before | Exact | null;
-  subtasks: Step[];
-  tags: string[];
+  subtasks: Many_Step_;
+  tags: Many_Annotated_str__AfterValidator__;
   timezone: string;
   title: string;
 }

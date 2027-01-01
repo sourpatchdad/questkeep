@@ -129,7 +129,8 @@ function BringDialog({ text, onClose }: { text: string; onClose: () => void }) {
   return (
     <Dialog title="Bring your tasks over" onClose={() => { if (!busy) onClose(); }}>
       <div className="stack">
-        {!found && !problem && <p role="status">Reading the backup…</p>}
+        {/* Always here, so that a screen reader says each change. */}
+        <p role="status" className={found && !busy ? 'sr' : undefined}>{busy ? 'Bringing your tasks over…' : will && !problem ? `The backup is ready. It brings ${n(will.openTasks, 'open task')} and ${n(will.finished, 'finished task')}.` : problem ? '' : 'Reading the backup…'}</p>
         {packed && will && (
           <>
             <dl className="facts">
@@ -140,12 +141,12 @@ function BringDialog({ text, onClose }: { text: string; onClose: () => void }) {
             </dl>
             {packed.left.length > 0 && <p>Only your personal space comes over. Coins and XP you earned in other spaces are part of the balance.</p>}
             {character && will.character && <p>{will.character} takes the place of {character.name}, the character you have here.</p>}
+            {will.shortened > 0 && <p>{n(will.shortened, 'finished task')} had very long text. The end of it is cut off.</p>}
             {packed.warnings.map((w) => <p key={w} className="hint">{w}</p>)}
             <p>Your settings come over too. The tasks in the other browser stay there. After this, changes in one place do not show in the other.</p>
           </>
         )}
         {problem && <p className="problem" role="alert">{problem.words}</p>}
-        {busy && <p role="status">Bringing your tasks over…</p>}
         <div className="actions">
           <button type="button" className="button" disabled={busy} onClick={onClose}>{problem ? 'Close' : 'Cancel'}</button>
           {found && (!problem || problem.again) && <button type="button" className="button primary" disabled={busy} onClick={() => void bring()}>{problem ? 'Try again' : 'Bring them over'}</button>}

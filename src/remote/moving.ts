@@ -26,8 +26,11 @@ export function pack(text: string): Packed {
   const mine = new Set((stores.memberships as Membership[]).filter((m) => m.userId === actorId).map((m) => m.workspaceId));
   const spaces = stores.workspaces as Workspace[], home = spaces.find((s) => s.kind === 'personal' && mine.has(s.id));
   if (!home) throw new DomainError('invalid', 'That backup has no personal space to bring.');
-  return { savedAt: preview.savedAt, left: spaces.filter((s) => s !== home).map((s) => s.name), warnings: preview.warnings, body: bodyOf(stores as never, home, actorId) };
+  return { savedAt: preview.savedAt, left: spaces.filter((s) => s !== home).map((s) => s.name), warnings: preview.warnings, body: savable(bodyOf(stores as never, home, actorId)) };
 }
+
+/** A server cannot hold half an emoji or a zero byte. The browser version can have cut a name through the middle of one. */
+const savable = <T>(body: T): T => JSON.parse(JSON.stringify(body), (_, v: unknown) => (typeof v === 'string' ? v.replace(/[\0\p{Surrogate}]/gu, '') : v)) as T;
 
 interface Rows {
   users: User[]; lists: TaskList[]; tasks: Task[]; occurrences: TaskOccurrence[]; reminders: Reminder[]; characters: Character[];

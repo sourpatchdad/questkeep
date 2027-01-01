@@ -2,6 +2,7 @@
 
 import copy
 import json
+import tracemalloc
 from contextlib import nullcontext
 from typing import Any
 
@@ -12,7 +13,7 @@ from household.check import problems
 from household.models import Character, InventoryItem, LedgerEntry, Occurrence, Reminder, SavedLook, Space, Task, TaskList
 from rules.contracts import FOLDER
 
-from .kit import device, headers, send, together
+from .kit import device, headers, send, space, together
 from .test_tasks import App, Hands, app, hands, home  # noqa: F401 (some are fixtures)
 
 pytestmark = pytest.mark.django_db
@@ -119,6 +120,89 @@ def test_two_presses_at_once_bring_it_once(app: App, monkeypatch: pytest.MonkeyP
     assert Task.objects.count() == len(LIVED["tasks"])
 
 
+def test_a_balance_below_zero_comes_over_as_it_is(app: App) -> None:  # noqa: F811
+    file, large = lived(), {"coins": -20, "xp": -20}
+    for e in [e for e in file["ledger"] if e["kind"] == "task-reward" and e["coins"] == 20 and "@once:1" in e["key"]]:
+        if not any(x["key"] == e["key"].replace("reward", "reversal") for x in file["ledger"]):
+            file["ledger"].append(
+                {**e, **large, "id": "back" + e["id"], "kind": "task-reversal", "key": e["key"].replace("reward", "reversal")}
+            )
+    assert sum(e["coins"] for e in file["ledger"]) < 0
+    said = app.ok("POST", BRING, file)
+    assert said["wallet"]["coins"] == ledger.balance(app.me.pk)["coins"] < 0
+
+
+def test_a_new_hour_for_all_day_reminders_moves_the_ones_already_here(app: App) -> None:  # noqa: F811
+    other = space((app.me, "owner"))
+    shared = app.add("Shared", home=other, dueDate="2027-02-01", reminder={"type": "at-due"})
+    gone = app.add("Gone", dueDate="2027-02-01", reminder={"type": "at-due"})
+    app.ok("PUT", f"/tasks/{gone['task']['id']}/state", {"state": "deleted"})
+    app.ok("POST", BRING, LIVED)
+    assert problems() == []
+    assert Reminder.objects.get(occurrence__task=shared["task"]["id"]).due_at.isoformat() == "2027-02-01T13:45:00+00:00"
+
+
+def test_lists_made_here_stay(app: App) -> None:  # noqa: F811
+    app.ok("POST", f"/spaces/{app.home.pk}/lists", {"name": "Mine", "color": "lake", "icon": "book"})
+    app.ok("POST", BRING, LIVED)
+    assert set(TaskList.objects.values_list("name", flat=True)) == {"Mine", "Garden"}
+
+
+def test_long_text_in_history_is_cut_and_counted(app: App) -> None:  # noqa: F811
+    file = lived()
+    date = next(d for d in file["dates"] if d["status"] == "done")
+    date["record"].update(title="x" * 400, tags=["y" * 90], subtasks=[{"id": str(n), "title": "z" * 600} for n in range(201)])
+    date["override"] = {"title": "x" * 400}
+    assert app.ok("POST", BRING, file)["shortened"] == 1
+    kept = next(o.record for o in Occurrence.objects.filter(status="done") if o.record and o.record["title"][0] == "x")
+    assert (len(kept["title"]), len(kept["tags"][0]), len(kept["subtasks"]), len(kept["subtasks"][0]["title"])) == (300, 60, 200, 500)
+    assert problems() == []
+
+
+def test_long_text_in_a_task_is_refused_by_name_because_it_can_be_edited(app: App) -> None:  # noqa: F811
+    file = lived()
+    file["tasks"][0]["draft"]["title"] = "Too long " * 50
+    assert "“Too long Too long" in app.no("POST", PREVIEW, file)[1]
+
+
+@pytest.mark.parametrize("rows", ["{}", '{"a":1}', "7", '{"id":{"b":[1]}}'])
+def test_a_file_of_mistakes_is_refused_without_a_list_of_them(rows: str, app: App) -> None:  # noqa: F811
+    for field in ("tasks", "dates", "ledger", "placed"):
+        text = json.dumps({**LIVED, field: "HERE"}).replace('"HERE"', "[" + ",".join([rows] * 90_000) + "]")
+        tracemalloc.start()
+        answer = app.browser.generic("POST", f"/api{PREVIEW}", text, content_type="application/json", headers=headers())
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert answer.status_code == 422
+        assert peak < 20_000_000
+
+
+def test_a_record_with_a_great_many_fields_or_steps_is_refused_early(app: App) -> None:  # noqa: F811
+    fields, steps = ",".join(f'"k{n}":0' for n in range(100_000)), ",".join(["{}"] * 100_001)
+    deep = "[" * 200_000
+    for instead in ("{" + fields + "}", "[" + steps + "]", deep):
+        for where in ("steps", "equipped"):
+            file = lived()
+            if where == "steps":
+                file["tasks"][0]["draft"]["subtasks"] = "HERE"
+            else:
+                file["equipped"] = "HERE"
+            text = json.dumps(file).replace('"HERE"', instead)
+            assert (
+                app.browser.generic("POST", f"/api{PREVIEW}", text, content_type="application/json", headers=headers()).status_code == 422
+            )
+
+
+def test_a_great_many_reminders_do_not_take_a_question_each(app: App, django_assert_max_num_queries: Any) -> None:  # noqa: F811
+    file = lived()
+    task, date = (next(x for x in file[k] if "All day" in json.dumps(x) or x.get("dueDate") == "2027-02-01") for k in ("tasks", "dates"))
+    for n in range(300):
+        file["tasks"].append({**task, "id": f"many{n}"})
+        file["dates"].append({**date, "id": f"many{n}@once", "taskId": f"many{n}"})
+    with django_assert_max_num_queries(90):
+        moving.preview(app.me.pk, moving.Moving.model_validate_json(json.dumps(file)))
+
+
 def test_two_people_can_bring_copies_of_one_file(home: tuple[App, App, App]) -> None:  # noqa: F811
     robin, sam, _ = home
     for who in (robin, sam):
@@ -140,6 +224,10 @@ DAMAGE: dict[str, Any] = {
     "a purchase that cost nothing": lambda f: next(e for e in f["ledger"] if e["kind"] == "purchase").update(coins=0),
     "a hat on the feet": lambda f: f.update(equipped={"feet": "knit-cap"}),
     "a slot that does not exist": lambda f: f.update(equipped={"tail-of-a-long-name": "knit-cap"}),
+    "an item with a very long name": lambda f: next(e for e in f["ledger"] if e["kind"] == "purchase").update(itemId="x" * 100),
+    "a purchase of nothing": lambda f: next(e for e in f["ledger"] if e["kind"] == "purchase").update(itemId=None),
+    "a purchase that pays": lambda f: next(e for e in f["ledger"] if e["kind"] == "purchase").update(coins=5),
+    "a purchase that teaches": lambda f: next(e for e in f["ledger"] if e["kind"] == "purchase").update(xp=5),
     "an item that is not for sale yet": lambda f: f["inventory"][0].update(itemId="pet-doodle", coat="cream"),
     "someone else's task": lambda f: f["tasks"][0]["draft"].update(assigneeId="stranger"),
     "a date of no task": lambda f: f["dates"][0].update(taskId="nothing"),

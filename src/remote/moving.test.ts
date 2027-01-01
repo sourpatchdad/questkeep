@@ -113,3 +113,14 @@ describe('packing what goes to a server', () => {
     expect(() => pack(JSON.stringify(hurt))).toThrow('damaged');
   });
 });
+
+describe('text that a server cannot hold', () => {
+  it('loses half an emoji and nothing else', async () => {
+    const k = await kit();
+    const long = await k.s.tasks.create(k.me, k.space, draft({ title: `${'a'.repeat(289)}🎈 and more` }));
+    await k.s.tasks.duplicate(k.me, long.id);
+    const text = await k.s.backup.exportAll(), titles = pack(text).body.tasks.map((t) => t.draft.title);
+    expect(titles.some((t) => /\p{Surrogate}/u.test(t))).toBe(false);
+    expect(titles).toContain(`${'a'.repeat(289)}🎈 and more`);
+  });
+});

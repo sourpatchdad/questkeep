@@ -108,11 +108,14 @@ def _tasks(members: set[tuple[UUID, UUID]], paid: Payments, there: Only) -> Iter
     dates: dict[UUID, list[Occurrence]] = defaultdict(list)
     for o in Occurrence.objects.filter(**there):
         dates[o.task_id].append(o)
+    here: dict[UUID, reminders.Here] = {}
     for task in Task.objects.filter(**there):
+        if task.space_id not in here:
+            here[task.space_id] = reminders.people_in(task.space_id)
         its = {o.pk: o for o in dates.pop(task.pk, [])}
         about = [paid.standing.pop(o, []) for o in its], [ringing.pop(o, None) for o in its]
         try:
-            yield from list(_task(task, its, *about, members))
+            yield from list(_task(task, its, *about, members, here[task.space_id]))
             for o in its.values():
                 if o.completions < paid.times[o.pk]:
                     yield f"date {o.pk} was finished more often than it says"
@@ -130,6 +133,7 @@ def _task(
     paid: list[list[LedgerEntry]],
     ringing: list[Reminder | None],
     members: set[tuple[UUID, UUID]],
+    here: reminders.Here,
 ) -> Iterator[str]:
     if not its:
         yield f"task {task.pk} has no dates at all"
@@ -145,7 +149,7 @@ def _task(
         yield f"task {task.pk} should have an open date"
     for o, its_pay, rings in zip(its.values(), paid, ringing, strict=True):
         yield from _date(task, o, its, now_open, members, its_pay)
-        yield from _ringing(task, o, rings)
+        yield from _ringing(task, o, rings, here)
 
 
 def _makes_sense(wire: dict[str, Any]) -> bool:
@@ -226,8 +230,8 @@ def _date(
             yield f"date {o.pk} was the last one, and another is open"
 
 
-def _ringing(task: Task, o: Occurrence, had: Reminder | None) -> Iterator[str]:
-    want = reminders.wanted(task, o)
+def _ringing(task: Task, o: Occurrence, had: Reminder | None, here: reminders.Here) -> Iterator[str]:
+    want = reminders.wanted(task, o, here)
     if not want or not had:
         # An archived task's reminder is worked out again when it comes back.
         if had:

@@ -6,6 +6,7 @@ gets a new id, every field is checked as if it had been typed into a form, and
 at the end `check.problems` reads what was stored. Either all of it stays or none.
 """
 
+import json
 import logging
 from collections import defaultdict
 from datetime import datetime
@@ -18,10 +19,10 @@ from pydantic.alias_generators import to_camel
 
 from rules.contracts import RULES
 from rules.dates import is_date, is_time, is_zone
-from rules.draft import check_draft
+from rules.draft import LIMITS, check_draft, shorten
 from rules.errors import Refused
 from rules.schedule import occurrence_key
-from rules.shapes import SettingsChange, Shape, Step, TaskDraft, Text
+from rules.shapes import Many, SettingsChange, Shape, Step, TaskDraft, Text
 
 from . import check, clock, ledger, reminders
 from .belongings import ITEMS, MOST_LOOKS, clean, has_coat, known_appearance
@@ -45,6 +46,7 @@ from .tasks import _fill as fill
 from .writing import changing
 
 log = logging.getLogger("questkeep")
+UNKNOWN = "That backup holds something this server does not know. Nothing was changed."
 Kind = LedgerEntry.Kind
 Status = Occurrence.Status
 
@@ -79,20 +81,20 @@ class ForOneDate(Shape):
     title: Text = ""
     notes: Text = ""
     priority: int = 0
-    tags: list[Text] = Field(default_factory=list)
+    tags: Many[Text] = Field(default_factory=list)
     effort: Text = ""
     assignee_id: Text | None = None
-    subtasks: list[Step] = Field(default_factory=list)
+    subtasks: Many[Step] = Field(default_factory=list)
 
 
 class Record(Shape):
     title: Text
     notes: Text
     priority: int
-    tags: list[Text]
+    tags: Many[Text]
     effort: Text
     assignee_id: Text | None
-    subtasks: list[Step]
+    subtasks: Many[Step]
     list_id: Text | None
     list_name: Annotated[Text, Field(max_length=40)] | None
     timezone: Text
@@ -111,7 +113,7 @@ class OldDate(Shape):
     due_time: Text | None
     status: Literal["open", "done", "skipped"]
     override: ForOneDate | None
-    done_subtasks: list[Text]
+    done_subtasks: Many[Text]
     settled_at: Moment | None
     settled_by: Id | None
     completions: Count
@@ -167,15 +169,15 @@ class Moving(Shape):
     name: Text
     plain: bool
     settings: SettingsChange
-    lists: list[List]
-    tasks: list[OldTask]
-    dates: list[OldDate]
-    reminders: list[OldReminder]
+    lists: Many[List]
+    tasks: Many[OldTask]
+    dates: Many[OldDate]
+    reminders: Many[OldReminder]
     character: OldCharacter | None
-    inventory: list[OldItem]
+    inventory: Many[OldItem]
     equipped: dict[Text, Text]
-    placed: list[Text]
-    ledger: list[OldEntry]
+    placed: Many[Text]
+    ledger: Many[OldEntry]
 
 
 # The only names that may be logged when a file cannot be read. Any other came from the file.
@@ -186,6 +188,23 @@ FIELDS = {
 }
 
 
+MOST_FIELDS = 100
+
+
+def _few(pairs: list[tuple[str, Any]]) -> None:
+    if len(pairs) > MOST_FIELDS:
+        raise ValueError("no record has that many fields")
+
+
+def read(raw: bytes) -> Moving:
+    """A record with a great many fields is turned away first, because a note about each unknown one would fill the memory."""
+    try:
+        json.loads(raw, object_pairs_hook=_few)
+    except ValueError, RecursionError:
+        raise Refused("invalid", UNKNOWN) from None
+    return Moving.model_validate_json(raw)
+
+
 def _damaged() -> Refused:
     return Refused("invalid", "That backup does not agree with itself, so nothing was changed.")
 
@@ -193,7 +212,9 @@ def _damaged() -> Refused:
 def bring(actor: UUID, file: Moving) -> dict[str, Any]:
     """Everything in the file becomes the actor's, or nothing does."""
     home_id = Space.objects.values_list("pk", flat=True).get(personal_for=actor)
-    with changing(actor, spaces=[home_id], people=[actor]) as work:
+    # Their hour for all-day reminders comes along, and that moves reminders in each of their spaces.
+    spaces = Space.objects.visible_to(actor).values_list("pk", flat=True)
+    with changing(actor, spaces=spaces, people=[actor]) as work:
         me, home = work.people[actor], work.spaces[home_id]
         _nothing_here_yet(me, home)
         said = _Bringing(me, home, file).all()
@@ -226,6 +247,7 @@ class _Bringing:
         self.lists = self._ids(file.lists)
         self.dates = self._ids(file.dates)
         self.tasks: dict[str, Task] = {}
+        self.shortened = 0
         self._ids(file.tasks)
 
     @staticmethod
@@ -267,6 +289,7 @@ class _Bringing:
             "character": file.character.name if file.character else None,
             "wallet": ledger.balance(self.me.pk),
             "fromElsewhere": brought,
+            "shortened": self.shortened,
         }
 
     def _space(self) -> None:
@@ -278,8 +301,8 @@ class _Bringing:
             raise _damaged()
         me.settings = {**me.settings, **settings}
         me.save(update_fields=["settings"])
-        # Lists made here hold nothing but deleted tasks, and those keep theirs.
-        TaskList.objects.filter(space=home, task=None).delete()
+        # Before the new ones are here, so this touches only what was.
+        reminders.refresh(me.pk)
         TaskList.objects.bulk_create(
             TaskList(id=self.lists[x.id], space=home, position=x.position, **checked_list(x.name, x.color, x.icon)) for x in file.lists
         )
@@ -332,6 +355,8 @@ class _Bringing:
                 self.paid[old] = row
         for e in self.file.ledger:
             if e.kind == "purchase":
+                if e.item_id not in ITEMS or e.coins > 0 or e.xp != 0:
+                    raise _damaged()
                 # The first version did not keep which request it was.
                 request = (e.request_id or f"brought-{uuid4()}")[:80]
                 rows.append(self._entry(e, Kind.PURCHASE, f"purchase:{e.item_id}", item_id=e.item_id, request_id=request, use=e.use))
@@ -344,7 +369,8 @@ class _Bringing:
         LedgerEntry.objects.bulk_create(later, batch_size=500)
         now = ledger.balance(self.me.pk)
         said = {"coins": sum(e.coins for e in self.file.ledger), "xp": sum(e.xp for e in self.file.ledger)}
-        if now != said or min(now.values()) < 0:
+        # Below zero is fine. Reopening a task after spending its coins does that.
+        if now != said:
             raise _damaged()
         return elsewhere
 
@@ -376,9 +402,10 @@ class _Bringing:
 
     def _dates(self) -> None:
         keys, rows = self._keys(), []
+        self.here = reminders.people_in(self.home.pk)
         for d in self.file.dates:
             task = self.tasks[d.task_id]
-            override = self._override(task, d.override)
+            override = self._override(task, d.override, d.status != "open")
             steps = {s["id"] for s in (override or {}).get("subtasks", task.subtasks)}
             # A finished date that was reopened can keep a step that the task has lost since. No page shows it.
             done = [x for x in dict.fromkeys(d.done_subtasks) if d.status != "open" or x in steps]
@@ -425,10 +452,22 @@ class _Bringing:
                 made[d.id] = key[:40]
         return made
 
-    def _override(self, task: Task, change: ForOneDate | None) -> dict[str, Any] | None:
+    @staticmethod
+    def _shorter(about: dict[str, Any]) -> dict[str, Any]:
+        """History cannot be edited, and the first version set no limits. So what is too long there is cut instead of refused."""
+        most, had = LIMITS, {"title": "", "notes": "", "tags": [], "subtasks": [], **about}
+        cut = {
+            "title": shorten(had["title"], most["title"]),
+            "notes": shorten(had["notes"], most["notes"]),
+            "tags": [shorten(t, most["tag"]) for t in had["tags"]],
+            "subtasks": [{**s, "title": shorten(s["title"], most["step"])} for s in had["subtasks"][: most["steps"]]],
+        }
+        return {**about, **{f: v for f, v in cut.items() if f in about}}
+
+    def _override(self, task: Task, change: ForOneDate | None, settled: bool) -> dict[str, Any] | None:
         if change is None:
             return None
-        said = change.wire()
+        said = self._shorter(change.wire()) if settled else change.wire()
         own = {app: getattr(task, ours) for app, ours in FOR_ONE_DATE.items()}
         whole = self._draft(self._plain({**own, **said})).wire()
         if "assigneeId" in said:
@@ -456,7 +495,9 @@ class _Bringing:
         if r.approximate and pay:
             # These copied the task as it was at an upgrade. What was paid says what the effort was on that day.
             about["effort"] = next(e for e, a in RULES["rewards"].items() if (a["coins"], a["xp"]) == (pay.coins, pay.xp))
-        whole = self._draft(self._plain(about)).wire()
+        short = self._shorter(about)
+        self.shortened += short != about
+        whole = self._draft(self._plain(short)).wire()
         listed, who = self.lists.get(r.list_id or ""), self._person(r.assignee_id)
         return {
             **{f: whole[f] for f in about}, "assigneeId": str(who) if who else None, "listId": str(listed) if listed else None,
@@ -465,7 +506,7 @@ class _Bringing:
 
     def _ring(self, occ: Occurrence, had: OldReminder | None) -> Reminder | None:
         """Worked out again by this server's clock rules. What someone did about it stays done."""
-        want = reminders.wanted(occ.task, occ)
+        want = reminders.wanted(occ.task, occ, self.here)
         if not want:
             return None
         who, due_at = want

@@ -334,30 +334,38 @@ class Brought(Shape):
     character: str | None
     wallet: Amount
     from_elsewhere: Amount = Field(description="Of the wallet, what was earned in spaces that stay behind.")
+    shortened: int = Field(description="Finished and skipped dates with text longer than a task may have, which is cut.")
 
 
-def _file(request: HttpRequest) -> moving.Moving:
+def _sent_file(request: HttpRequest) -> bytes:
     """Read here and not as a form, because it may be larger than anything else the app sends."""
     raw = request.read(LARGEST_FILE + 1)
     if len(raw) > LARGEST_FILE:
         raise Refused("invalid", "That backup is too large to bring over.")
+    return raw
+
+
+def _understood(raw: bytes) -> moving.Moving:
     try:
-        return moving.Moving.model_validate_json(raw)
+        return moving.read(raw)
     except ValidationError as e:
-        where = ", ".join(f"{'.'.join(str(x) for x in d['loc'] if x in moving.FIELDS)} {d['type']}" for d in e.errors()[:5])
+        # Each one is written out in full, and a hostile file can have a great many.
+        found = e.errors(include_url=False, include_context=False, include_input=False) if e.error_count() <= 50 else []
+        where = ", ".join(f"{'.'.join(str(x) for x in d['loc'] if x in moving.FIELDS)} {d['type']}" for d in found[:5])
         log.warning("a backup could not be read: %s", where)
-        raise Refused("invalid", "That backup holds something this server does not know. Nothing was changed.") from None
+        raise Refused("invalid", moving.UNKNOWN) from None
 
 
 @router.post("/me/import/preview", response=Brought, by_alias=True, description="What the import would bring. Nothing stays.")
 def preview_import(request: HttpRequest) -> Any:
+    raw = _sent_file(request)
     with _one_file:
-        return moving.preview(me_of(request), _file(request))
+        return moving.preview(me_of(request), _understood(raw))
 
 
 @router.post("/me/import", response=Brought, by_alias=True, description="The body is what src/remote/moving.ts makes from a backup file.")
 def bring(request: HttpRequest, key: Key, epoch: Epoch, sent: Sent) -> Any:
-    me = me_of(request)
+    me, raw = me_of(request), _sent_file(request)
     with _one_file:
-        file = _file(request)
+        file = _understood(raw)
         return write(request, (key, epoch, sent), None, file, lambda: moving.bring(me, file))

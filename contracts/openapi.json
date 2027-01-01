@@ -126,6 +126,11 @@
             "title": "Opentasks",
             "type": "integer"
           },
+          "shortened": {
+            "description": "Finished and skipped dates with text longer than a task may have, which is cut.",
+            "title": "Shortened",
+            "type": "integer"
+          },
           "wallet": {
             "$ref": "#/components/schemas/Amount"
           }
@@ -137,7 +142,8 @@
           "items",
           "character",
           "wallet",
-          "fromElsewhere"
+          "fromElsewhere",
+          "shortened"
         ],
         "title": "Brought",
         "type": "object"
@@ -1139,6 +1145,20 @@
         ],
         "title": "LookForm",
         "type": "object"
+      },
+      "Many_Annotated_str__AfterValidator__": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100000,
+        "type": "array"
+      },
+      "Many_Step_": {
+        "items": {
+          "$ref": "#/components/schemas/Step"
+        },
+        "maxItems": 100000,
+        "type": "array"
       },
       "Me": {
         "additionalProperties": false,
@@ -2469,18 +2489,10 @@
             "type": "integer"
           },
           "subtasks": {
-            "items": {
-              "$ref": "#/components/schemas/Step"
-            },
-            "title": "Subtasks",
-            "type": "array"
+            "$ref": "#/components/schemas/Many_Step_"
           },
           "tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tags",
-            "type": "array"
+            "$ref": "#/components/schemas/Many_Annotated_str__AfterValidator__"
           },
           "timezone": {
             "title": "Timezone",
@@ -2681,18 +2693,10 @@
             "title": "Reminder"
           },
           "subtasks": {
-            "items": {
-              "$ref": "#/components/schemas/Step"
-            },
-            "title": "Subtasks",
-            "type": "array"
+            "$ref": "#/components/schemas/Many_Step_"
           },
           "tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tags",
-            "type": "array"
+            "$ref": "#/components/schemas/Many_Annotated_str__AfterValidator__"
           },
           "timezone": {
             "title": "Timezone",
