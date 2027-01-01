@@ -61,8 +61,10 @@ export function Frame({ s, device, link, data, setSpace, frame: { target, edit, 
       // A save that was refused when its form was gone.
       const [first, ...rest] = (link.typed.get(UNSAVED) as KeptForm[] | undefined) ?? [];
       if (!first) return;
-      link.typed.set('editor', first);
+      // Taken out first, because the browser may not have room for both. Put back when it has no room for this one either.
       link.typed.set(UNSAVED, rest.length ? rest : null);
+      link.typed.set('editor', first);
+      if (!link.typed.get('editor')) link.typed.set(UNSAVED, [first, ...rest]);
       kept = first;
     }
     edit({ kind: 'new', spaceId: kept.spaceId, kept });
@@ -70,7 +72,7 @@ export function Frame({ s, device, link, data, setSpace, frame: { target, edit, 
   const open = target && target.me === data.session.actorId && target.spaceId === data.space.space.id ? target : null;
   const editor = open && <Editor key={open.n} target={open.what} onClose={() => edit(null)} />;
   // A form that cannot be drawn must not take the app with it, or its text would do so again on every page.
-  const form = open && link ? <Guard place={String(open.n)} fallback={<FormStopped onClose={() => edit(null)} />}>{editor}</Guard> : editor;
+  const form = open && link ? <Guard place={String(open.n)} fallback={<FormStopped had={open.what.kept} onClose={() => edit(null)} />}>{editor}</Guard> : editor;
   return (
     <AppProvider key={data.session.actorId} s={s} device={device} link={link} data={data} setSpace={setSpace} edit={edit} toast={toasts.toast}>
       <Shell banner={banner}><Page name={page} pages={pages} /></Shell>{ready && form}<Toasts list={toasts.list} drop={toasts.drop} />

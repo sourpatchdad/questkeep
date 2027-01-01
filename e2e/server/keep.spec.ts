@@ -203,6 +203,25 @@ test('refused text can be opened when the browser has no room to keep it', async
   await expect(page.getByLabel('Notes')).toHaveValue('Ten minutes of typing');
 });
 
+test('handed back text is not lost when there is room for one copy and its form stops working', async ({ page }) => {
+  await refusedLater(page);
+  // A shape this version cannot draw, and a browser with no room for the same text twice.
+  await page.evaluate(() => { const k = Object.keys(sessionStorage).find((x) => x.endsWith('.unsaved'))!; sessionStorage.setItem(k, JSON.stringify((JSON.parse(sessionStorage.getItem(k)!) as object[]).map((f) => ({ ...f, tags: null })))); });
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k.endsWith('.editor') && Object.keys(this).some((x) => x.endsWith('.unsaved'))) throw new DOMException('full', 'QuotaExceededError');
+      set.call(this, k, v);
+    };
+  });
+  page.on('dialog', (d) => void d.accept());
+  const form = page.getByRole('dialog', { name: 'This form stopped working' });
+  for (let i = 0; i < 2; i++) {
+    await page.reload();
+    await expect(form.getByLabel('What you typed')).toHaveValue(/Ten minutes of typing/);
+  }
+});
+
 test('a save that stood in line never covers what was typed since', async ({ page }) => {
   await own(page);
   await add(page, 'Paint the fence');

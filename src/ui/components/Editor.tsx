@@ -53,10 +53,10 @@ export function reopened(kept: KeptForm, tasks: readonly Task[] | null): EditTar
 }
 
 /** In place of a form that could not be drawn. What was typed is here to copy, and only Discard discards it. */
-export function FormStopped({ onClose }: { onClose: () => void }) {
+export function FormStopped({ had, onClose }: { /** What the form was opened with, for when the browser could not keep it. */ had?: KeptForm; onClose: () => void }) {
   const { link, edit } = useApp();
   // Read once. It may have been kept in a shape this version cannot draw, so nothing here relies on that.
-  const [kept] = useState(() => { const k = link!.typed.get('editor') as KeptForm | undefined; return k?.sent && link!.knows(k.sent) ? undefined : k; });
+  const [kept] = useState(() => { const k = (link!.typed.get('editor') as KeptForm | undefined) ?? had; return k?.sent && link!.knows(k.sent) ? undefined : k; });
   const [leaving, setLeaving] = useState(false);
   const d = kept && ((kept.scope === 'one' && kept.one) || kept.series);
   const words = [d?.title, d?.notes, ...(Array.isArray(d?.subtasks) ? d.subtasks.map((x) => x?.title) : []), kept?.step].filter((x) => typeof x === 'string' && x.trim()).join('\n');
