@@ -7,7 +7,7 @@ from uuid import UUID
 
 import tzdata
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from pydantic import TypeAdapter
 
 from rules.contracts import RULES
@@ -43,7 +43,9 @@ type Here = dict[UUID, Membership]
 
 
 def people_in(space_id: UUID) -> Here:
-    return {m.person_id: m for m in Membership.objects.filter(space_id=space_id).select_related("person")}
+    """Whom a reminder can go to. An account that is off hears nothing in a shared space. Its own space waits for it."""
+    found = Membership.objects.filter(Q(person__is_active=True) | Q(space__kind="personal"), space_id=space_id)
+    return {m.person_id: m for m in found.select_related("person")}
 
 
 def _recipient(task: Task, occ: Occurrence, here: Here) -> Person | None:
@@ -73,7 +75,9 @@ def wanted(task: Task, occ: Occurrence, here: Here | None = None) -> tuple[Perso
     return (who, due_at) if who and due_at else None
 
 
-def sync(task: Task, occ: Occurrence, *, reopened: bool = False, keep_rung: bool = False, retimed: bool = False) -> None:
+def sync(
+    task: Task, occ: Occurrence, *, reopened: bool = False, keep_rung: bool = False, retimed: bool = False, here: Here | None = None
+) -> None:
     """Bring one date's reminder in line with its task. Call it with the space locked.
 
     When it would still go to the same person at the same moment, the stored one
@@ -81,7 +85,7 @@ def sync(task: Task, occ: Occurrence, *, reopened: bool = False, keep_rung: bool
     already rang. With `retimed`, someone just gave the date this moment, so if
     it is still ahead it rings.
     """
-    want = wanted(task, occ)
+    want = wanted(task, occ, here)
     had = Reminder.objects.filter(pk=occ.pk).first()
     if not want:
         if had:
@@ -120,6 +124,19 @@ def refresh(person_id: UUID) -> None:
     """Their zone or their hour for all-day reminders changed. Call it with every space of theirs locked."""
     for r in Reminder.objects.filter(person_id=person_id).select_related("occurrence__task"):
         sync(r.occurrence.task, r.occurrence, keep_rung=True)
+
+
+def settle(space_id: UUID, without: UUID | None = None) -> None:
+    """Someone came, went, or became the owner, so a reminder may be for someone else now. Call it with the space locked.
+
+    `without` is a person who is about to leave.
+    """
+    here = {k: v for k, v in people_in(space_id).items() if k != without}
+    dates = Occurrence.objects.filter(space_id=space_id, status="open").exclude(task__reminder=None)
+    for o in dates.filter(task__archived_at=None, task__deleted_at=None).select_related("task"):
+        sync(o.task, o, keep_rung=True, here=here)
+    # An archived task's reminder is worked out again when it comes back.
+    Reminder.objects.filter(space_id=space_id).exclude(person_id__in=here).delete()
 
 
 def _mine(actor: UUID, date_id: UUID) -> UUID:

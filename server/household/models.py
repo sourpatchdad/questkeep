@@ -96,6 +96,21 @@ class Membership(models.Model):
         ]
 
 
+class SpaceInvitation(models.Model):
+    """Someone asked into a space. A name that belongs to no account is kept too, so that the answer gives nothing away."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    space = models.ForeignKey(Space, on_delete=models.CASCADE)
+    username = models.CharField(max_length=40, help_text="As it was typed, in lower case.")
+    person = models.ForeignKey(Person, null=True, on_delete=models.CASCADE, related_name="+")
+    invited_by = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        constraints: ClassVar = [models.UniqueConstraint(fields=["space", "username"], name="invitation_once")]
+
+
 class TaskList(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     space = models.ForeignKey(Space, on_delete=models.PROTECT)
@@ -353,6 +368,13 @@ class SecurityEvent(models.Model):
         TURNED_ON = "turned-on"
         MADE_ADMIN = "made-admin"
         NO_LONGER_ADMIN = "no-longer-admin"
+        CAME_IN = "came-into-space"
+        LEFT = "left-space"
+        REMOVED = "removed-from-space"
+        ROLE_CHANGED = "role-changed"
+        HANDED_OVER = "space-handed-over"
+        SPACE_DELETED = "space-deleted"
+        SPACE_BACK = "space-brought-back"
 
     at = models.DateTimeField(auto_now_add=True, db_index=True)
     kind = models.CharField(max_length=20, choices=Kind)

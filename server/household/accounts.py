@@ -35,8 +35,8 @@ from rules.draft import length, one_line
 from rules.errors import Refused
 from rules.shapes import SettingsChange
 
-from . import limits, reminders
-from .models import Link, Membership, Person, RepeatRequest, SecurityEvent, ServerState, SignIn, Space, Tries
+from . import limits, reminders, sharing
+from .models import Link, Membership, Person, RepeatRequest, SecurityEvent, ServerState, SignIn, Space, SpaceInvitation, Tries
 from .writing import changing
 
 log = logging.getLogger("questkeep")
@@ -346,9 +346,14 @@ def _recovery_link(actor: UUID | None, who: Any) -> tuple[str, datetime]:
 
 def change_person(actor: UUID, person_id: UUID, active: bool | None, admin: bool | None) -> None:
     with _looking_after(actor):
+        # Spaces first, as everywhere, or this and a save in one of them could wait for each other forever.
+        shared = Space.objects.filter(membership__person_id=person_id, deleted_at=None).exclude(kind=Space.Kind.PERSONAL)
+        theirs = [] if active is None else list(Space.objects.select_for_update().filter(pk__in=shared.values("pk")).order_by("pk"))
         person = Person.objects.select_for_update(no_key=True).filter(pk=person_id).first()
         if not person:
             raise Refused("not-found", NO_PERSON)
+        if active is not None and {s.pk for s in theirs} != set(shared.values_list("pk", flat=True)):
+            raise Refused("conflict", "This person just came into a space or left one. Try again.")
         if active is not None and active != person.is_active:
             owns = Space.objects.filter(deleted_at=None, membership__person=person, membership__role="owner")
             if not active and owns.exclude(kind=Space.Kind.PERSONAL).exists():
@@ -365,6 +370,10 @@ def change_person(actor: UUID, person_id: UUID, active: bool | None, admin: bool
         if not person.is_active:
             Link.objects.filter(person=person).delete()
             _end_all(person)
+        if theirs:
+            for s in theirs:
+                sharing.release([s.pk], person.pk) if active is False else reminders.settle(s.pk)
+            Space.objects.filter(pk__in=[s.pk for s in theirs]).update(rev=F("rev") + 1)
         if not (person.is_active and person.is_admin):
             Link.objects.filter(made_by=person).delete()
 
@@ -385,6 +394,7 @@ def tidy() -> None:
         Tries.objects.filter(until__lte=now).delete()
         SecurityEvent.objects.filter(at__lte=now - KEEP_EVENTS).delete()
         RepeatRequest.objects.filter(created_at__lte=now - KEEP_ANSWERS).delete()
+        SpaceInvitation.objects.filter(expires_at__lte=now).delete()
 
 
 def after_restore() -> None:

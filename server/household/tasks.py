@@ -197,7 +197,7 @@ def _references(space_id: UUID, draft: TaskDraft) -> tuple[UUID | None, UUID | N
     list_id, assignee_id = _reference(draft.list_id, no_list), _reference(draft.assignee_id, no_person)
     if list_id and not TaskList.objects.filter(pk=list_id, space_id=space_id).exists():
         raise Refused("invalid", no_list)
-    if assignee_id and not Membership.objects.filter(space_id=space_id, person_id=assignee_id).exists():
+    if assignee_id and not Membership.objects.filter(space_id=space_id, person_id=assignee_id, person__is_active=True).exists():
         raise Refused("invalid", no_person)
     return list_id, assignee_id
 

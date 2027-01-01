@@ -20,6 +20,20 @@
         "title": "Amount",
         "type": "object"
       },
+      "AnswerForm": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accept"
+        ],
+        "title": "AnswerForm",
+        "type": "object"
+      },
       "AtDue": {
         "additionalProperties": false,
         "properties": {
@@ -264,6 +278,28 @@
           "end"
         ],
         "title": "CalendarRule",
+        "type": "object"
+      },
+      "CameIn": {
+        "additionalProperties": false,
+        "properties": {
+          "space": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where they are a member now. Null after saying no.",
+            "title": "Space"
+          }
+        },
+        "required": [
+          "space"
+        ],
+        "title": "CameIn",
         "type": "object"
       },
       "Changes": {
@@ -973,6 +1009,81 @@
         ],
         "type": "string"
       },
+      "Invitation": {
+        "additionalProperties": false,
+        "description": "An invitation for the person who is signed in.",
+        "properties": {
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "integer"
+          },
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "space": {
+            "title": "Space",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "space",
+          "kind",
+          "from",
+          "expiresAt"
+        ],
+        "title": "Invitation",
+        "type": "object"
+      },
+      "InviteForm": {
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "maxLength": 1000,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "title": "InviteForm",
+        "type": "object"
+      },
+      "Invited": {
+        "additionalProperties": false,
+        "description": "Someone who was asked in. It never says whether an account has that name.",
+        "properties": {
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "expiresAt"
+        ],
+        "title": "Invited",
+        "type": "object"
+      },
       "JoinForm": {
         "additionalProperties": false,
         "properties": {
@@ -1222,6 +1333,12 @@
       "Member": {
         "additionalProperties": false,
         "properties": {
+          "active": {
+            "default": true,
+            "description": "False while their account is turned off.",
+            "title": "Active",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1571,6 +1688,21 @@
         "title": "Owned",
         "type": "object"
       },
+      "OwnerForm": {
+        "additionalProperties": false,
+        "properties": {
+          "person": {
+            "format": "uuid",
+            "title": "Person",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person"
+        ],
+        "title": "OwnerForm",
+        "type": "object"
+      },
       "PasswordForm": {
         "additionalProperties": false,
         "properties": {
@@ -1834,6 +1966,21 @@
           "returned"
         ],
         "title": "Reopened",
+        "type": "object"
+      },
+      "RoleForm": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "maxLength": 1000,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "RoleForm",
         "type": "object"
       },
       "Saved": {
@@ -2109,6 +2256,32 @@
         "title": "SpaceChange",
         "type": "object"
       },
+      "SpaceForm": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "maxLength": 1000,
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "plain": {
+            "title": "Plain",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "plain"
+        ],
+        "title": "SpaceForm",
+        "type": "object"
+      },
       "SpaceRow": {
         "additionalProperties": false,
         "properties": {
@@ -2156,6 +2329,14 @@
       "SpaceView": {
         "additionalProperties": false,
         "properties": {
+          "invited": {
+            "description": "Invitations that wait for an answer. Empty for someone who may not invite.",
+            "items": {
+              "$ref": "#/components/schemas/Invited"
+            },
+            "title": "Invited",
+            "type": "array"
+          },
           "lists": {
             "items": {
               "$ref": "#/components/schemas/ListAnswer"
@@ -2201,6 +2382,7 @@
           "me",
           "zone",
           "members",
+          "invited",
           "lists",
           "tasks",
           "occurrences"
@@ -2226,6 +2408,13 @@
                 "type": "null"
               }
             ]
+          },
+          "invitations": {
+            "items": {
+              "$ref": "#/components/schemas/Invitation"
+            },
+            "title": "Invitations",
+            "type": "array"
           },
           "me": {
             "$ref": "#/components/schemas/Me"
@@ -2255,7 +2444,8 @@
           "belongings",
           "spaces",
           "space",
-          "reminders"
+          "reminders",
+          "invitations"
         ],
         "title": "State",
         "type": "object"
@@ -3450,6 +3640,138 @@
           }
         },
         "summary": "Set Step"
+      }
+    },
+    "/api/invitations/{invitation_id}": {
+      "delete": {
+        "operationId": "questkeep_keep_cancel_invitation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Cancel Invitation"
+      },
+      "put": {
+        "operationId": "questkeep_keep_answer_invitation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameIn"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Answer Invitation"
       }
     },
     "/api/join": {
@@ -4727,7 +5049,129 @@
         "summary": "Sign In"
       }
     },
+    "/api/spaces": {
+      "post": {
+        "operationId": "questkeep_keep_add_space",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpaceForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add Space"
+      }
+    },
     "/api/spaces/{space_id}": {
+      "delete": {
+        "operationId": "questkeep_keep_delete_space",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Delete Space"
+      },
       "patch": {
         "operationId": "questkeep_keep_change_space",
         "parameters": [
@@ -4874,6 +5318,78 @@
         "summary": "History"
       }
     },
+    "/api/spaces/{space_id}/invitations": {
+      "post": {
+        "operationId": "questkeep_keep_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invited"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Invite"
+      }
+    },
     "/api/spaces/{space_id}/lists": {
       "post": {
         "operationId": "questkeep_keep_add_list",
@@ -4944,6 +5460,230 @@
           }
         },
         "summary": "Add List"
+      }
+    },
+    "/api/spaces/{space_id}/members/{person_id}": {
+      "delete": {
+        "operationId": "questkeep_keep_remove_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Remove Member"
+      },
+      "patch": {
+        "operationId": "questkeep_keep_set_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set Role"
+      }
+    },
+    "/api/spaces/{space_id}/owner": {
+      "put": {
+        "operationId": "questkeep_keep_hand_over",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-Epoch",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Questkeep-Epoch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Questkeep-First-Sent",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000,
+              "minimum": 0,
+              "title": "Questkeep-First-Sent",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Hand Over"
       }
     },
     "/api/spaces/{space_id}/tasks": {
