@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { findItem, SLOTS } from '../../domain/catalog.ts';
-import { formatLong, formatShort, formatTime } from '../../domain/dates.ts';
+import { formatShort, formatTime } from '../../domain/dates.ts';
 import { levelFor } from '../../domain/rewards.ts';
 import { openRows } from '../../domain/views.ts';
 import { paintBush, paintTree, FOLIAGE } from '../../art/world/paint.ts';
@@ -213,5 +213,3 @@ export function Shell({ children, banner }: { children: ReactNode; /** Above eve
     </div>
   );
 }
-
-export const longToday = (d: string) => formatLong(d);

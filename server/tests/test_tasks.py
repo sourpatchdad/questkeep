@@ -781,3 +781,14 @@ def test_the_database_holds_the_rules_too(home: tuple[App, App, App]) -> None:
 
 def test_dates_hold_uuids_the_app_can_send_back(app: App) -> None:
     assert UUID(app.add()["open"]["id"])
+
+
+def test_a_year_ends_between_two_finishes(app: App, hands: Hands) -> None:
+    hands.set("2028-01-01T05:59:59+00:00")
+    eve = app.open(app.add("Walk", dueDate="2027-12-31", recurrence=rule(start="2027-12-31")))
+    assert app.finish(eve)["next"]["dueDate"] == "2028-01-01"
+    assert app.ok("GET", "/changes")["today"] == "2027-12-31"
+    hands.on(seconds=2)
+    assert app.ok("GET", "/changes")["today"] == "2028-01-01"
+    assert app.finish(eve) == {"changed": False, "reward": {"coins": 0, "xp": 0}, "next": None}, "the same date is paid once"
+    assert ledger.balance(app.me.pk)["coins"] == 10
