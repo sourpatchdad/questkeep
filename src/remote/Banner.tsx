@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react';
 import { DomainError } from '../domain/errors.ts';
-import { useApp } from '../ui/state.tsx';
+import { clip, useApp } from '../ui/state.tsx';
 import { ServerContext } from './AccountPages.tsx';
 import type { Look } from './kinds.ts';
 import { NOT_CONNECTED, type Listed } from './saver.ts';
@@ -71,6 +71,11 @@ function Choose({ w }: { w: Listed }) {
     const other = await saver.again(w.key, look!);
     if (other === 'saved') toast('Saved.'); else if (other) { setLook(other); setMoved(true); }
   });
+  // The list can move under a finger, and this may be the only copy. So the message names the change and stays.
+  // Long notes would push its buttons off the screen. Undo brings back all of it.
+  const undo = () => toast(`Dropped, and not made again: ${clip(w.words, 120)}`, { stay: true, action: { label: 'Undo', run: () => void attempt(async () => {
+    try { if (!saver.undrop(w.key)) toast('That change was not put back, because it was settled or you signed out.'); } catch (e) { undo(); throw e; }
+  }) } });
   return (
     <div className="notice">
       <h2>{w.words}</h2>
@@ -86,7 +91,7 @@ function Choose({ w }: { w: Listed }) {
       {problem && <p role="alert">What is there now could not be read. This tries again when the connection is back.</p>}
       <div className="actions">
         {look?.again !== null && <button type="button" className="button small primary" disabled={!look || w.busy || !connected} onClick={again}>Make this change again</button>}
-        <button type="button" className="button small" disabled={w.busy} onClick={() => { saver.drop(w.key); toast('Dropped. It was not made again.'); }}>Drop it</button>
+        <button type="button" className="button small" disabled={w.busy} onClick={() => { if (saver.drop(w.key)) undo(); }}>Drop it</button>
       </div>
     </div>
   );
