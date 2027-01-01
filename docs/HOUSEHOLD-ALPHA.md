@@ -1,6 +1,6 @@
 # Household alpha: architecture
 
-Status: a design for review, written December 30, 2026. The owner approved the direction, the choices under [Decisions made](#decisions-made), and the start of Phase 0. Phases 1 to 4 are not built. It replaces an earlier, shorter plan for the next stage.
+Status: a design for review, written December 30, 2026. The owner approved the direction, the choices under [Decisions made](#decisions-made), and the start of Phase 0. Phases 0 to 2 are built, except that deleted spaces are not erased after 30 days and spaces with one member cannot be brought over yet. Phases 3 and 4 are not built. It replaces an earlier, shorter plan for the next stage.
 
 ## Summary
 

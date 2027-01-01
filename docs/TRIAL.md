@@ -15,7 +15,7 @@ It runs on any computer with Docker. Phones reach it over [Tailscale](https://ta
 | It passes when | Every row under [What to try](#what-to-try) did what it should on an iPhone and an Android phone, nothing anyone saved went missing, and `check_records` agrees at the end |
 | It stops early when | Someone sees another person's tasks, or something saved is lost or paid twice. Keep the install and write down what happened before you end it |
 
-A trial that passes does not start real use. That waits for shared spaces and a practiced restore.
+A trial that passes does not start real use. That waits for a practiced restore.
 
 ## Before you start
 
@@ -97,9 +97,13 @@ Write down the phone, its system version, what happened, and what `git rev-parse
 | Use VoiceOver or TalkBack to add a task and finish it | Each step is read out. Two questions are not announced yet, see [Accessibility](ACCESSIBILITY.md) |
 | Save a backup under Settings. Open the browser version, and restore the file there | The same tasks and the same coins |
 | Ask for a recovery link for someone, and use it | They choose a new password, and their other devices are signed out |
-| Look for someone else's tasks in your account | You find none |
+| Make a shared space under Settings and then Spaces, and invite the other person by username | Their app shows the invitation, and you see them in the space once they join |
+| Give them a task there, and have them finish it | You see that it is done, and the coins go to them |
+| Change the same task on both phones at about the same time | Nobody's change goes missing without a word |
+| Remove the other person from the space | The space leaves their app, and its open tasks belong to everyone again |
+| Look for someone else's personal tasks in your account | You find none |
 
-There are no shared spaces yet and no notifications while the app is closed.
+There are no notifications while the app is closed.
 
 ## End it
 

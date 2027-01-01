@@ -1,6 +1,6 @@
 # Run a server for your household
 
-For the owner, which here means whoever looks after the server. To try Questkeep on phones with made-up tasks first, use [A trial on your own phones](TRIAL.md). Do not use an install for real tasks yet. It has no shared spaces.
+For the owner, which here means whoever looks after the server. To try Questkeep on phones with made-up tasks first, use [A trial on your own phones](TRIAL.md). Do not use an install for real tasks before you have done such a trial and [practiced a restore](BACKUP.md).
 
 Run the commands in `bash`, in the `deploy` folder.
 
