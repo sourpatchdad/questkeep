@@ -169,6 +169,8 @@ test('the preview tucks away while browsing and returns to try something on', as
   await demo(page);
   await go(page, 'shop');
   const stage = page.locator('.shop-stage'), bottom = async () => stage.evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
+  // Each page starts at its top. The title changes in the same step, so a scroll after that stays.
+  await expect(page).toHaveTitle(/^Shop/);
   await page.evaluate(() => window.scrollTo(0, 1500));
   await expect.poll(bottom).toBeLessThanOrEqual(0);
   const item = page.locator('.item').filter({ visible: true }).nth(18);
